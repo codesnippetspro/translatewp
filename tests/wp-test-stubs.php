@@ -725,6 +725,7 @@ function get_posts( array $args = [] ) {
 	$post_type = (string) $post_type;
 
 	if ( 'lexicon' === $post_type ) {
+		$GLOBALS['wp_test_lexicon_reads'] = (int) ( $GLOBALS['wp_test_lexicon_reads'] ?? 0 ) + 1;
 		$posts = $GLOBALS['wp_test_lexicon_posts'] ?? [];
 		$ids   = array_keys( $posts );
 		if ( isset( $args['orderby'] ) && 'ID' === $args['orderby'] ) {
