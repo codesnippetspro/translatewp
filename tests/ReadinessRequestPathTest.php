@@ -107,8 +107,9 @@ rrp_check( $scheduled_before === count( $GLOBALS['wp_test_scheduled_log'] ?? [] 
 
 /* The pass, not the request, decides how soon the next check is due. */
 
+delete_transient( ReadinessReconcile::CHECK_TRANSIENT );
 $reconcile->run();
-rrp_check( rrp_ttl() > 30 && rrp_ttl() <= 60, 'A site larger than one pass is checked again within a minute, got ' . rrp_ttl() );
+rrp_check( rrp_ttl() > 30 && rrp_ttl() <= 60, 'A site larger than one pass is checked again within a minute of its pass, got ' . rrp_ttl() );
 
 wp_test_reset( [ 'site' => [ 'id' => 'site', 'token' => 'secret' ] ] );
 $queue   = new IndexQueue();

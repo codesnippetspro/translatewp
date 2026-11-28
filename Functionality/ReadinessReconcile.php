@@ -44,8 +44,7 @@ class ReadinessReconcile {
 			return;
 		}
 		// This runs on every request, so it does no work that grows with the
-		// site, and it records the check before scheduling so that requests
-		// arriving together do not each repeat it. The pass sets the real wait.
+		// site. The pass sets the real wait once it has counted the batches.
 		$this->record_check( self::CATCH_UP_SECONDS );
 		if ( ! wp_next_scheduled( self::HOOK ) ) {
 			wp_schedule_single_event( time(), self::HOOK );
@@ -61,7 +60,8 @@ class ReadinessReconcile {
 		$batches = TranslationReadiness::batch_count( $this->indexer->page_rows() );
 		// A site larger than one pass is walked a pass a minute until it is
 		// covered; a site one pass covers keeps the steady ten minutes.
-		$this->record_check( $batches <= self::batches_per_pass( $batches ) ? self::CHECK_SECONDS : self::CATCH_UP_SECONDS );
+		$covered = $batches <= self::batches_per_pass( $batches );
+		$this->record_check( $covered ? self::CHECK_SECONDS : self::CATCH_UP_SECONDS );
 		$per_pass = static fn ( int $value ): int => max( $value, self::batches_per_pass( $batches ) );
 		$seconds  = static fn ( float $value ): float => $value > 0 ? $value : (float) self::PASS_SECONDS;
 		add_filter( 'translatewp_readiness_batches_per_pass', $per_pass );
