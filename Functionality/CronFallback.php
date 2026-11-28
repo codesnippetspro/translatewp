@@ -218,11 +218,13 @@ class CronFallback {
 	}
 
 	private function should_kick(): bool {
-		if ( ! $this->is_behind() ) {
+		// The throttle is read first: deciding whether the site is behind can
+		// walk the whole queue, and this runs on every page view.
+		if ( false !== get_transient( self::KICK_TRANSIENT ) ) {
 			return false;
 		}
 
-		return false === get_transient( self::KICK_TRANSIENT );
+		return $this->is_behind();
 	}
 
 	private function throttle(): void {
