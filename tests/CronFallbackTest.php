@@ -138,7 +138,17 @@ $GLOBALS['wp_test_cache_lookup_items'][ $hash2 ] = '⟪item_0001⟫Leer más';
 $GLOBALS['wp_test_scheduled'][ Indexer::DRAIN_HOOK ] = time() - 120;
 
 // Second request, still inside the minute: throttled, so the second string stays missing.
+$GLOBALS['wp_test_post_reads'] = [];
 $cron->maybe_run_on_front_end();
+assert_true(
+	0 === (int) ( $GLOBALS['wp_test_post_reads'][ \TranslateWP\Components\IndexQueue::POST_TYPE ] ?? 0 ),
+	'A throttled request must not walk the queue to decide it has nothing to do'
+);
+$cron->maybe_run_in_admin();
+assert_true(
+	0 === (int) ( $GLOBALS['wp_test_post_reads'][ \TranslateWP\Components\IndexQueue::POST_TYPE ] ?? 0 ),
+	'A throttled admin request must not walk the queue either'
+);
 assert_true(
 	! isset( TranslationStore::for_url( $canonical, 'es' )['Read more'] ),
 	'A second front-end request within the minute must not drain another batch'

@@ -723,6 +723,7 @@ function get_posts( array $args = [] ) {
 		return $ids;
 	}
 	$post_type = (string) $post_type;
+	$GLOBALS['wp_test_post_reads'][ $post_type ] = (int) ( $GLOBALS['wp_test_post_reads'][ $post_type ] ?? 0 ) + 1;
 
 	if ( 'lexicon' === $post_type ) {
 		$GLOBALS['wp_test_lexicon_reads'] = (int) ( $GLOBALS['wp_test_lexicon_reads'] ?? 0 ) + 1;
