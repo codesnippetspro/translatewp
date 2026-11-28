@@ -293,7 +293,7 @@ class TranslationReadiness {
 					Sites::registered_id(),
 					TranslationProxySettings::default_locale(),
 					$language,
-					TranslationFingerprint::model_profile( TranslationProxySettings::ai_settings( $language ) ),
+					TranslationFingerprint::model_profile( TranslationAiSettings::build( $language, false ) ),
 					TranslationStore::cache_generation_for( $language ),
 				]
             )
