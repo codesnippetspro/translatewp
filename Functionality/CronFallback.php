@@ -23,7 +23,8 @@ use TranslateWP\Components\TranslationStore;
  * past by more than a minute) or store segments are waiting with no back-fill
  * scheduled, an ordinary front-end request runs one drain batch and one
  * back-fill batch - at most once per minute per site, after the response has
- * flushed so the visitor never waits - and an admin page load does the same
+ * been sent so the visitor never waits (PHP-FPM and LiteSpeed; other servers
+ * leave it to the admin page load) - and an admin page load does the same
  * inline and shows a notice explaining that scheduled tasks are late and
  * indexing is now happening on page views.
  *
@@ -55,8 +56,17 @@ class CronFallback {
 	 */
 	private bool $announced_late = false;
 
-	public function __construct( $plugin_name = '', $plugin_version = '' ) {
+	/**
+	 * Runs work once the response has been sent to the visitor; null on a
+	 * server that cannot send the response before the request ends.
+	 *
+	 * @var callable|null fn( callable $work ): void
+	 */
+	private $after_response;
+
+	public function __construct( $plugin_name = '', $plugin_version = '', ?callable $after_response = null ) {
 		unset( $plugin_name, $plugin_version );
+		$this->after_response = $after_response ?? self::response_deferral();
 
 		add_action( 'template_redirect', [ $this, 'maybe_run_on_front_end' ] );
 		add_action( 'admin_init', [ $this, 'maybe_run_in_admin' ] );
@@ -65,24 +75,19 @@ class CronFallback {
 	}
 
 	/**
-	 * Front-end page view: run one drain and one back-fill batch after the
-	 * response is flushed (FPM), else inline. Never on background requests.
+	 * Front-end page view: run one drain and one back-fill batch once the
+	 * response has been sent. A visitor never waits for the queue, so a server
+	 * that cannot send the response first leaves the work to the admin page
+	 * load and to WP-Cron. Never on background requests.
 	 */
 	public function maybe_run_on_front_end(): void {
-		if ( $this->is_background_request() || ! $this->should_kick() ) {
+		if ( null === $this->after_response || $this->is_background_request() || ! $this->should_kick() ) {
 			return;
 		}
 
 		$this->throttle();
 		$this->announced_late = true;
-
-		if ( function_exists( 'fastcgi_finish_request' ) ) {
-			register_shutdown_function( [ $this, 'run_batch_after_flush' ] );
-
-			return;
-		}
-
-		$this->run_batch();
+		( $this->after_response )( [ $this, 'run_batch' ] );
 	}
 
 	/**
@@ -99,12 +104,21 @@ class CronFallback {
 		$this->run_batch();
 	}
 
-	public function run_batch_after_flush(): void {
-		if ( function_exists( 'fastcgi_finish_request' ) ) {
-			fastcgi_finish_request();
+	private static function response_deferral(): ?callable {
+		foreach ( [ 'fastcgi_finish_request', 'litespeed_finish_request' ] as $finish ) {
+			if ( function_exists( $finish ) ) {
+				return static function ( callable $work ) use ( $finish ): void {
+					register_shutdown_function(
+						static function () use ( $finish, $work ): void {
+							$finish();
+							$work();
+						}
+					);
+				};
+			}
 		}
 
-		$this->run_batch();
+		return null;
 	}
 
 	/**
