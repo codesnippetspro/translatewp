@@ -105,7 +105,8 @@ wp_test_reset( connected_options() );
 $sync    = new TranslationStoreSync( 'translatewp', TRANSLATEWP_VERSION );
 $indexer = new Indexer( 'translatewp', TRANSLATEWP_VERSION );
 $jobs    = new TranslationJobs( 'translatewp', TRANSLATEWP_VERSION );
-$cron    = new CronFallback( 'translatewp', TRANSLATEWP_VERSION );
+// A server that can send the response before the work runs (PHP-FPM, LiteSpeed).
+$cron    = new CronFallback( 'translatewp', TRANSLATEWP_VERSION, static function ( callable $work ): void { $work(); } );
 
 $hash = queue_miss_hash( $jobs, $page_url, 'group-1', '⟪item_0001⟫Shop the collection' );
 assert_true( '' !== $hash, 'The queued miss must carry a server-recomputed hash' );
@@ -176,6 +177,15 @@ $cron    = new CronFallback( 'translatewp', TRANSLATEWP_VERSION );
 $admin_hash = queue_miss_hash( $jobs, $page_url, 'group-3', '⟪item_0001⟫Buy now' );
 $GLOBALS['wp_test_cache_lookup_items'][ $admin_hash ]  = '⟪item_0001⟫Compra ahora';
 $GLOBALS['wp_test_scheduled'][ Indexer::DRAIN_HOOK ]    = time() - 120;
+
+// On a server that cannot send the response first, a visitor's page view does
+// not run the queue and leaves the once-a-minute slot to the admin page load.
+$cron->maybe_run_on_front_end();
+assert_true(
+	! isset( TranslationStore::for_url( $canonical, 'es' )['Buy now'] ),
+	'A page view must not run the queue while the visitor is still waiting for the response'
+);
+assert_true( false === get_transient( CRON_FALLBACK_KICK_TRANSIENT ), 'A page view that ran nothing must not use up the once-a-minute slot' );
 
 // The notice renders while the site is behind, on a TranslateWP screen for a manager.
 $GLOBALS['wp_test_caps'] = [ 'manage_options' ];
