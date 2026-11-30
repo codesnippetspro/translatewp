@@ -203,7 +203,7 @@ AI translation, Lexicon, language switchers and role controls for WordPress. Bac
 
 == Changelog ==
 
-= 1.1.2 =
+= 1.1.2 (2026-11-20) =
 
 * New: a notice in the TranslateWP admin when a security header on your site (Content-Security-Policy) blocks the translation service, with what to change. Visitors no longer see a "Translating…" state that never ends in that case.
 * New: search engines also get translated sharing titles (Open Graph and Twitter tags), including titles set by SEO plugins. With TranslateWP Pro, page descriptions are included.
@@ -218,11 +218,11 @@ AI translation, Lexicon, language switchers and role controls for WordPress. Bac
 * Improved: accessibility of the setup wizard and the Translations screens. The languages table shows each language's status, and Support has its own page.
 * A dismissable notice about the current Black Friday offer is shown to administrators on TranslateWP screens.
 
-= 1.1.1 =
+= 1.1.1 (2026-11-16) =
 
 * Fixed: on translated pages, prices with a decimal comma could be shown with the wrong value (for example 14,50 shown as 1.450). Prices and other number-only text are no longer sent for translation, and earlier wrong results are no longer shown.
 
-= 1.1.0 =
+= 1.1.0 (2026-11-16) =
 
 * Refresh settings navigation with a sidebar, clearer page headings and improved screen reader labels.
 * Make more admin text available for translation and add Settings, Docs and Support links on the Plugins page.
@@ -250,19 +250,19 @@ AI translation, Lexicon, language switchers and role controls for WordPress. Bac
 * Use consistent number controls with minus and plus buttons, keyboard steps and drag adjustment.
 * Keep Lexicon terms, language names and edit/delete actions readable on phones.
 
-= 1.0.3 =
+= 1.0.3 (2026-10-27) =
 
 * Keep Lexicon terms and categories out of public pages and WordPress's public routes; preserve access for authorized editors.
 * Fill the page translation store when a visitor and the background indexer request the same text at the same time.
 * Preserve crawler settings when saving languages.
 * Add full right-to-left layout support and improve admin accessibility.
 
-= 1.0.2 =
+= 1.0.2 (2026-10-23) =
 
 * Keep saved switcher anchors stable when the WordPress admin bar or page layout wrappers change.
 * Preserve the correct heading when moving a switcher beside repeated headings.
 
-= 1.0.1 =
+= 1.0.1 (2026-10-22) =
 
 * Open framed WordPress sign-in in a new tab and resume setup when the connection completes.
 * Offer a sign-in link when the browser blocks or refuses the new tab.
@@ -270,7 +270,7 @@ AI translation, Lexicon, language switchers and role controls for WordPress. Bac
 * Matte switchers now use the selected border color (light gray by default) and preserve background transparency.
 * Show matching TranslateWP and Code Snippets attribution in the Plugins screen.
 
-= 1.0.0 =
+= 1.0.0 (2026-10-20) =
 
 * AI translation with site context, writing controls and a Lexicon for preferred terminology.
 * Six switcher placements in the free plugin, with language addresses and hreflang.
