@@ -1,0 +1,191 @@
+<?php
+
+declare(strict_types=1);
+
+use TranslateWP\Components\IndexQueue;
+use TranslateWP\Components\TranslationStore;
+use TranslateWP\Functionality\Indexer;
+
+require dirname( __DIR__ ) . '/vendor/autoload.php';
+require_once __DIR__ . '/wp-test-stubs.php';
+
+if ( ! defined( 'TRANSLATEWP_VERSION' ) ) {
+	define( 'TRANSLATEWP_VERSION', '0.9.0' );
+}
+
+$failures = 0;
+
+function assert_true( bool $condition, string $message ): void {
+	global $failures;
+	if ( ! $condition ) {
+		fwrite( STDERR, $message . "\n" );
+		$failures++;
+	}
+}
+
+function connected_options(): array {
+	return [ 'site' => [ 'id' => '00000000-0000-4000-8000-0000000000ab', 'token' => 'site-token' ] ];
+}
+
+/** Counts every url_to_postid() lookup the stub answers. */
+final class CountingPostIds implements ArrayAccess {
+	public array $lookups = [];
+	private array $ids;
+
+	public function __construct( array $ids ) {
+		$this->ids = $ids;
+	}
+
+	public function offsetExists( $offset ): bool {
+		$this->lookups[] = (string) $offset;
+		return isset( $this->ids[ $offset ] );
+	}
+
+	public function offsetGet( $offset ): mixed {
+		return $this->ids[ $offset ];
+	}
+
+	public function offsetSet( $offset, $value ): void {
+		$this->ids[ $offset ] = $value;
+	}
+
+	public function offsetUnset( $offset ): void {
+		unset( $this->ids[ $offset ] );
+	}
+}
+
+function queue_row( string $object_type, int $object_id, string $url, string $language ): array {
+	return [
+		'object_type' => $object_type,
+		'object_id'   => $object_id,
+		'url'         => $url,
+		'page_title'  => 'Page ' . $object_id,
+		'language'    => $language,
+		'priority'    => 100,
+	];
+}
+
+wp_test_reset( connected_options() );
+wp_test_set_filter( 'translatewp/indexer_objects', static fn( $objects ) => [ 1 => 'page', 2 => 'page' ] );
+$GLOBALS['wp_test_inserted_posts'] = [
+	[
+		'ID'           => 1,
+		'post_type'    => 'page',
+		'post_title'   => 'Front page',
+		'post_excerpt' => '',
+		'post_content' => 'Welcome.',
+		'post_status'  => 'publish',
+	],
+	[
+		'ID'           => 2,
+		'post_type'    => 'page',
+		'post_title'   => 'About us',
+		'post_excerpt' => '',
+		'post_content' => 'Our story.',
+		'post_status'  => 'publish',
+	],
+];
+$GLOBALS['wp_test_posts']['page'] = [ 1, 2 ];
+
+$queue   = new IndexQueue();
+$indexer = new Indexer( 'translatewp', TRANSLATEWP_VERSION, $queue );
+
+// A queue in every state the admin reads: read pages (one finished, one
+// claimed), a done page row, a dead page row, a pending page row and a
+// visitor miss row.
+$indexer->enqueue_read_rows();
+$read = $queue->claim_batch( IndexQueue::STAGE_EXTRACT, 10 );
+$indexer->submit_extraction( (int) $read[0]['id'], [ [ 'groupId' => 'g1', 'markerPayload' => 'm1' ] ], true );
+
+$queue->enqueue(
+	[
+		queue_row( 'page', 1, 'https://example.com/', 'de' ),
+		queue_row( 'page', 2, 'https://example.com/about/', 'de' ),
+		queue_row( 'page', 2, 'https://example.com/about/', 'fr' ),
+	]
+);
+$row_ids = [];
+foreach ( $queue->list_rows() as $listed ) {
+	$row_ids[ $listed['object_id'] . '|' . $listed['language'] ] = (int) $listed['id'];
+}
+$queue->claim_rows( [ $row_ids['1|de'] ] );
+$queue->store_payload( $row_ids['1|de'], (string) wp_json_encode( [ [ 'groupId' => 'g', 'markerPayload' => 'm' ] ] ) );
+$queue->claim_rows( [ $row_ids['1|de'] ] );
+$queue->complete( $row_ids['1|de'] );
+$queue->mark_translated( [ $row_ids['1|de'] ] );
+for ( $attempt = 0; $attempt < IndexQueue::MAX_ATTEMPTS; $attempt++ ) {
+	$queue->claim_rows( [ $row_ids['2|de'] ] );
+	$queue->fail( $row_ids['2|de'], 'page_fetch_403' );
+}
+$queue->enqueue_miss_page( queue_row( 'miss', 77, 'https://example.com/shop/item/', 'de' ), [ [ 'groupId' => 'g2', 'markerPayload' => 'm2' ] ] );
+
+// --- every read the status and page list make returns the same inside a snapshot ---
+$reads = [ 'counts', 'list_rows', 'read_rows', 'read_counts', 'changed_since_read_count', 'read_scan_progress', 'failed_items' ];
+$plain = [];
+foreach ( $reads as $read_name ) {
+	$plain[ $read_name ] = $queue->$read_name();
+}
+$snapshot = $queue->with_snapshot(
+	static function () use ( $queue, $reads ): array {
+		$result = [];
+		foreach ( $reads as $read_name ) {
+			$result[ $read_name ] = $queue->$read_name();
+		}
+		return $result;
+	}
+);
+foreach ( $reads as $read_name ) {
+	assert_true( $plain[ $read_name ] === $snapshot[ $read_name ], "{$read_name} must not change inside a snapshot: " . wp_json_encode( $plain[ $read_name ] ) . ' vs ' . wp_json_encode( $snapshot[ $read_name ] ) );
+}
+assert_true( 4 === count( $plain['list_rows'] ) && 1 === count( $plain['read_rows'] ) && 1 === count( $plain['failed_items'] ), 'precondition: the queue holds every row state, got ' . wp_json_encode( $plain['counts'] ) );
+
+// --- a snapshot is dropped afterwards: a later write is seen ---
+$queue->enqueue( [ queue_row( 'page', 1, 'https://example.com/', 'fr' ) ] );
+assert_true( count( $queue->list_rows() ) === count( $plain['list_rows'] ) + 1, 'a row queued after the snapshot must be listed' );
+assert_true( $queue->with_snapshot( static fn (): array => $queue->list_rows() ) === $queue->list_rows(), 'a new snapshot must see the new row' );
+
+// --- the store resolves each URL once inside cached reads, with the same results ---
+$miss_url = 'https://example.com/shop/item/';
+$page_url = 'https://example.com/about/';
+TranslationStore::record_pending( $miss_url, 0, 'de', 'en', [ [ 'hash' => 'h-miss', 'markerPayload' => '⟪item_0001⟫Artikel' ] ] );
+TranslationStore::record_pending( $page_url, 2, 'de', 'en', [ [ 'hash' => 'h-about', 'markerPayload' => '⟪item_0001⟫Über uns' ] ] );
+$ids = new CountingPostIds( [ $page_url => 2 ] );
+$GLOBALS['wp_test_url_to_postid'] = $ids;
+
+$read_store = static function () use ( $miss_url, $page_url ): array {
+	$result = [];
+	foreach ( [ $miss_url, $page_url ] as $url ) {
+		foreach ( [ 'de', 'fr' ] as $locale ) {
+			$result[] = [
+				TranslationStore::segment_count( $url, $locale, 0 ),
+				TranslationStore::title_state( $url, 'About us', $locale, 0 ),
+				TranslationStore::resolve_post_id( $url ),
+			];
+		}
+	}
+	return $result;
+};
+$uncached         = $read_store();
+$uncached_lookups = count( $ids->lookups );
+$ids->lookups     = [];
+$cached           = TranslationStore::with_cached_reads( $read_store );
+assert_true( $uncached === $cached, 'cached reads must return what uncached reads return: ' . wp_json_encode( $uncached ) . ' vs ' . wp_json_encode( $cached ) );
+assert_true( 2 === count( $ids->lookups ), 'cached reads must resolve each URL once, got ' . count( $ids->lookups ) . ' (uncached ' . $uncached_lookups . ')' );
+assert_true( 1 === $uncached[0][0] && 1 === $uncached[2][0], 'precondition: both URLs hold one pending segment, got ' . wp_json_encode( $uncached ) );
+
+// --- a store write inside cached reads is seen by the next read ---
+$after_write = TranslationStore::with_cached_reads(
+	static function () use ( $miss_url ): int {
+		TranslationStore::segment_count( $miss_url, 'de', 0 );
+		TranslationStore::record_pending( $miss_url, 0, 'de', 'en', [ [ 'hash' => 'h-miss-2', 'markerPayload' => '⟪item_0001⟫Preis' ] ] );
+		return TranslationStore::segment_count( $miss_url, 'de', 0 );
+	}
+);
+assert_true( 2 === $after_write, 'a write inside cached reads must be seen by the next read, got ' . $after_write );
+
+if ( $failures > 0 ) {
+	fwrite( STDERR, "IndexQueueSnapshotTest: {$failures} assertion(s) failed\n" );
+	exit( 1 );
+}
+
+echo "IndexQueueSnapshotTest: ok\n";
