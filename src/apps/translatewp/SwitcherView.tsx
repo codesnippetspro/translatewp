@@ -202,7 +202,9 @@ export function SwitcherView({
 	const dragHintDismissed = useDragHintDone();
 	const positioningNotice = dragEnabled && !dragHintDismissed
 		? __('Drag the switcher to move it. It stays where you let go, on every page.', 'translate')
-		: null;
+		: (placementHandle && editing && !dragHintDismissed
+			? __('Open the menu and choose Switcher placement to move this switcher or anchor it to another element.', 'translate')
+			: null);
     const visibleNotice = notice ?? positioningNotice;
 
     useEffect(() =>

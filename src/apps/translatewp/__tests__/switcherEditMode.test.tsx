@@ -6,6 +6,7 @@ jest.mock('@/shared/api/admin', () => ({ updateAdminData: jest.fn(() => Promise.
 
 import { SwitcherView } from '../SwitcherView';
 import { editMode } from '../editMode';
+import { dragHint } from '../dragHint';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -393,5 +394,17 @@ describe('Switcher placement while Side tab is the selected type', () => {
 		// The drag line, or once it was dismissed its round handle.
 		const dragHint = container.querySelector('.twp-toast')?.textContent?.includes('Drag the switcher to move it.') || container.querySelector('[data-twp-drag-dot]') !== null;
 		expect(dragHint).toBe(true);
+	});
+});
+
+describe('Edit mode hint on a switcher placed in the page', () => {
+	it('tells a manager where to move it, and a visitor nothing', async () => {
+		dragHint.reset();
+		window.TranslateWP = { canManage: true, context: { pro: { entitled: true } } } as any;
+		editMode.set(true);
+		await act(async () => { root.render(<SwitcherView {...props} switcher={{ type: 'dropdown' }} variant="inline" />); });
+		expect(container.textContent).toContain('choose Switcher placement to move this switcher');
+		await act(async () => { editMode.set(false); });
+		expect(container.textContent).not.toContain('choose Switcher placement');
 	});
 });
