@@ -830,6 +830,24 @@ function get_posts( array $args = [] ) {
 			)
 		);
 
+		$statuses = isset( $args['post_status'] ) && 'any' !== $args['post_status'] ? (array) $args['post_status'] : null;
+		if ( null !== $statuses ) {
+			$ids = array_values(
+				array_filter(
+					$ids,
+					static function ( int $post_id ) use ( $inserted, $statuses ): bool {
+						foreach ( $inserted as $post ) {
+							if ( (int) $post['ID'] === $post_id ) {
+								return in_array( (string) ( $post['post_status'] ?? 'private' ), $statuses, true );
+							}
+						}
+
+						return false;
+					}
+				)
+			);
+		}
+
 		$meta_query = (array) ( $args['meta_query'] ?? [] );
 		if ( $meta_query ) {
 			$ids = array_values(
@@ -844,6 +862,12 @@ function get_posts( array $args = [] ) {
 							foreach ( $meta_query as $clause ) {
 								$key   = (string) ( $clause['key'] ?? '' );
 								$value = $clause['value'] ?? null;
+								if ( '<' === (string) ( $clause['compare'] ?? '=' ) ) {
+									if ( ! array_key_exists( $key, (array) $post['meta_input'] ) || (float) $post['meta_input'][ $key ] >= (float) $value ) {
+										return false;
+									}
+									continue;
+								}
 								if ( '' === $key ) {
 									continue;
 								}
@@ -860,6 +884,9 @@ function get_posts( array $args = [] ) {
 					}
 				)
 			);
+		}
+		if ( (int) ( $args['posts_per_page'] ?? -1 ) > 0 ) {
+			$ids = array_slice( $ids, 0, (int) $args['posts_per_page'] );
 		}
 	}
 
@@ -946,6 +973,11 @@ function wp_delete_post( $post_id, $force = false ) {
 function register_post_type( $post_type, $args = [] ) {
 	$GLOBALS['wp_test_registered_post_types'][ $post_type ] = $args;
 	return true;
+}
+
+function register_post_status( $post_status, $args = [] ) {
+	$GLOBALS['wp_test_registered_post_statuses'][ $post_status ] = $args;
+	return (object) $args;
 }
 
 function get_post_field( $field, $post_id ) {

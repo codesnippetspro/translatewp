@@ -91,6 +91,10 @@ class IndexQueue {
 	public const STALE_GROUP_LEXICON   = 'lexicon';
 	public const STALE_GROUP_LOCALIZER = 'localizer';
 
+	public const POST_STATUS_ARCHIVED = 'twp_archived';
+	public const ARCHIVE_AFTER_DAYS   = 30;
+	private const ARCHIVE_BATCH_SIZE  = 200;
+
 	public static function register_post_type(): void {
 		register_post_type(
 			self::POST_TYPE,
@@ -101,6 +105,14 @@ class IndexQueue {
 				'exclude_from_search' => true,
 				'supports'            => [],
 				'rewrite'             => false,
+			]
+		);
+		register_post_status(
+			self::POST_STATUS_ARCHIVED,
+			[
+				'public'              => false,
+				'internal'            => true,
+				'exclude_from_search' => true,
 			]
 		);
 	}
@@ -142,7 +154,7 @@ class IndexQueue {
 		$ids = get_posts(
 			[
 				'post_type'      => self::POST_TYPE,
-				'post_status'    => 'private',
+				'post_status'    => self::row_statuses( true ),
 				'posts_per_page' => -1,
 				'fields'         => 'ids',
 				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded private queue, admin/cron context.
@@ -174,7 +186,7 @@ class IndexQueue {
 	public function delete_unindexable_rows(): int {
 		$deleted = 0;
 
-		foreach ( $this->all_row_ids() as $post_id ) {
+		foreach ( $this->all_row_ids( true ) as $post_id ) {
 			$url = (string) get_post_meta( $post_id, self::META_URL, true );
 			if ( '' === $url || TranslationUrl::is_indexable_url( $url ) ) {
 				continue;
@@ -285,7 +297,7 @@ class IndexQueue {
 			$object_id   = (int) $row['object_id'];
 			$language    = (string) $row['language'];
 
-			$existing_id = $this->find_row( $object_type, $object_id, $language );
+			$existing_id = $this->find_row( $object_type, $object_id, $language, true );
 			if ( null === $existing_id ) {
 				continue;
 			}
@@ -339,7 +351,7 @@ class IndexQueue {
 			$object_id   = (int) $row['object_id'];
 			$language    = (string) $row['language'];
 
-			$existing_id = $this->find_row( $object_type, $object_id, $language );
+			$existing_id = $this->find_row( $object_type, $object_id, $language, true );
 
 			if ( null === $existing_id ) {
 				$post_id = wp_insert_post(
@@ -419,10 +431,10 @@ class IndexQueue {
 	 * url/title, language, its stage/status, the retranslate flag, the failure
 	 * reason, and the time its status last changed.
 	 */
-	public function list_rows(): array {
+	public function list_rows( bool $with_archived = false ): array {
 		$rows = [];
 
-		foreach ( $this->row_ids() as $post_id ) {
+		foreach ( $with_archived ? $this->all_row_ids( true ) : $this->row_ids() as $post_id ) {
 			if ( self::READ_LANGUAGE === (string) $this->meta( $post_id, self::META_LANGUAGE ) ) {
 				continue;
 			}
@@ -476,10 +488,10 @@ class IndexQueue {
 	 * rows are unique per object and language, so a done row is one translated
 	 * page in one language.
 	 */
-	public function completed_rows(): array {
+	public function completed_rows( bool $with_archived = false ): array {
 		$rows = [];
 
-		foreach ( $this->all_row_ids() as $post_id ) {
+		foreach ( $this->all_row_ids( $with_archived ) as $post_id ) {
 			if ( self::STATUS_DONE !== $this->row_status( $post_id )
 				|| self::READ_LANGUAGE === (string) get_post_meta( $post_id, self::META_LANGUAGE, true ) ) {
 				continue;
@@ -554,7 +566,7 @@ class IndexQueue {
 			return false;
 		}
 
-		$existing_id = $this->find_row( $object_type, $object_id, $language );
+		$existing_id = $this->find_row( $object_type, $object_id, $language, true );
 
 		if ( null === $existing_id ) {
 			$post_id = wp_insert_post(
@@ -627,7 +639,7 @@ class IndexQueue {
 		if ( ! $items ) {
 			return false;
 		}
-		$existing_id = $this->find_row( $object_type, $object_id, $language );
+		$existing_id = $this->find_row( $object_type, $object_id, $language, true );
 
 		if ( null === $existing_id ) {
 			$row['payload'] = (string) wp_json_encode( array_values( $items ) );
@@ -1256,12 +1268,12 @@ class IndexQueue {
 	 *
 	 * @param string $group STALE_GROUP_LEXICON or STALE_GROUP_LOCALIZER.
 	 */
-	public function stale_rows( string $group ): array {
+	public function stale_rows( string $group, bool $with_archived = false ): array {
 		$meta_key = self::STALE_GROUP_LOCALIZER === $group ? self::META_LOCALIZER_VERSION : self::META_LEXICON_VERSION;
 		$current  = self::STALE_GROUP_LOCALIZER === $group ? CacheVersions::localizer_version() : CacheVersions::lexicon_version();
 		$rows     = [];
 
-		foreach ( $this->all_row_ids() as $post_id ) {
+		foreach ( $this->all_row_ids( $with_archived ) as $post_id ) {
 			if ( self::STATUS_DONE !== $this->row_status( $post_id ) || ! $this->is_target_row( $post_id ) ) {
 				continue;
 			}
@@ -1693,11 +1705,11 @@ class IndexQueue {
 		}
 	}
 
-	private function find_row( string $object_type, int $object_id, string $language ): ?int {
+	private function find_row( string $object_type, int $object_id, string $language, bool $revive = false ): ?int {
 		$ids = get_posts(
 			[
 				'post_type'      => self::POST_TYPE,
-				'post_status'    => 'private',
+				'post_status'    => self::row_statuses( true ),
 				'posts_per_page' => 1,
 				'fields'         => 'ids',
 				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded private queue, admin/cron context.
@@ -1718,7 +1730,85 @@ class IndexQueue {
 			]
 		);
 
-		return $ids ? (int) $ids[0] : null;
+		if ( ! $ids ) {
+			return null;
+		}
+		if ( $revive && self::POST_STATUS_ARCHIVED === get_post_field( 'post_status', (int) $ids[0] ) ) {
+			wp_update_post(
+				[
+					'ID'          => (int) $ids[0],
+					'post_status' => 'private',
+				]
+			);
+		}
+
+		return (int) $ids[0];
+	}
+
+	public function archive_old_visitor_rows( int $budget_seconds ): int {
+		$cutoff   = $this->now() - self::ARCHIVE_AFTER_DAYS * DAY_IN_SECONDS;
+		$deadline = microtime( true ) + $budget_seconds;
+		$archived = 0;
+
+		do {
+			$ids = array_map(
+				'intval',
+				get_posts(
+					[
+						'post_type'      => self::POST_TYPE,
+						'post_status'    => 'private',
+						'posts_per_page' => self::ARCHIVE_BATCH_SIZE,
+						'fields'         => 'ids',
+						'orderby'        => 'ID',
+						'order'          => 'ASC',
+						// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- one bounded batch per pass.
+						'meta_query'     => [
+							[
+								'key'   => self::META_OBJECT_TYPE,
+								'value' => 'miss',
+							],
+							[
+								'key'   => self::META_STATUS,
+								'value' => self::STATUS_DONE,
+							],
+							[
+								'key'     => self::META_UPDATED_AT,
+								'value'   => $cutoff,
+								'compare' => '<',
+								'type'    => 'NUMERIC',
+							],
+						],
+					]
+				)
+			);
+			if ( $ids && function_exists( 'update_meta_cache' ) ) {
+				update_meta_cache( 'post', $ids );
+			}
+
+			$full  = count( $ids ) === self::ARCHIVE_BATCH_SIZE;
+			$batch = 0;
+			foreach ( $ids as $id ) {
+				// A visit that arrived since the query keeps its row live.
+				if ( self::STATUS_DONE !== $this->row_status( $id ) || (int) $this->meta( $id, self::META_UPDATED_AT ) >= $cutoff ) {
+					continue;
+				}
+				if ( wp_update_post(
+					[
+						'ID'          => $id,
+						'post_status' => self::POST_STATUS_ARCHIVED,
+					]
+				) ) {
+					$batch++;
+				}
+			}
+			$archived += $batch;
+		} while ( $batch > 0 && $full && microtime( true ) < $deadline );
+
+		return $archived;
+	}
+
+	private static function row_statuses( bool $with_archived ): array {
+		return $with_archived ? [ 'private', self::POST_STATUS_ARCHIVED ] : [ 'private' ];
 	}
 
 	/**
@@ -1799,13 +1889,13 @@ class IndexQueue {
 		return $payload;
 	}
 
-	private function queue_post_ids(): array {
+	private function queue_post_ids( bool $with_archived = false ): array {
 		return array_map(
 			'intval',
 			get_posts(
 				[
 					'post_type'      => self::POST_TYPE,
-					'post_status'    => 'private',
+					'post_status'    => self::row_statuses( $with_archived ),
 					'posts_per_page' => -1,
 					'fields'         => 'ids',
 				]
@@ -1813,8 +1903,8 @@ class IndexQueue {
 		);
 	}
 
-	private function all_row_ids(): array {
-		$ids = $this->queue_post_ids();
+	private function all_row_ids( bool $with_archived = false ): array {
+		$ids = $this->queue_post_ids( $with_archived );
 
 		// One batched meta query instead of N+1 lookups on every scan.
 		if ( $ids && function_exists( 'update_meta_cache' ) ) {
