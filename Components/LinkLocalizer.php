@@ -227,7 +227,11 @@ class LinkLocalizer {
 		return false;
 	}
 
-	/** @return string[] The folders WordPress serves its own endpoints from, as it is configured. */
+	/**
+	 * The folders WordPress serves its own endpoints from, as it is configured.
+	 *
+	 * @return string[]
+	 */
 	private static function wordpress_paths(): array {
 		if ( null === self::$wordpress_paths ) {
 			$urls = [];
@@ -299,8 +303,10 @@ class LinkLocalizer {
 			)
 		);
 
-		$ids = [];
-		foreach ( $ask( [ 'meta_key' => PageExclusion::META_KEY ] ) as $id ) { // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- the few pages an editor excluded.
+		$ids        = [];
+		$flag_rows  = $ask( [ 'meta_key' => PageExclusion::META_KEY ] );
+		$truncated  = count( $flag_rows ) > self::MAX_EXCLUDED;
+		foreach ( $flag_rows as $id ) { // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- the few pages an editor excluded.
 			if ( PageExclusion::is_excluded( $id ) ) {
 				$ids[ $id ] = true;
 			}
@@ -325,7 +331,7 @@ class LinkLocalizer {
 		self::$excluded = [
 			'ids'      => $ids,
 			'paths'    => $paths,
-			'complete' => count( $ids ) <= self::MAX_EXCLUDED,
+			'complete' => ! $truncated && count( $ids ) <= self::MAX_EXCLUDED,
 		];
 
 		return self::$excluded;

@@ -375,6 +375,16 @@ lk_check( $H . '/ordinary/' === LinkLocalizer::localize( $H . '/ordinary/' ), 'W
 lk_check( $H . '/de/ordinary/' === LinkLocalizer::localize( $H . '/ordinary/', 77 ), 'while a link whose page is known still is' );
 lk_check( $H . '/de/category/x/' === LinkLocalizer::localize( $H . '/category/x/', 0, false ), 'and so is an archive link' );
 
+// Capped flag rows that are all false must not hide an excluded page.
+lk_request();
+$hidden = lk_page( 'Hidden', 'publish', [ '_translatewp_exclude' => 1 ] );
+$GLOBALS['wp_test_permalinks'][ $hidden ] = $H . '/hidden-page/';
+for ( $n = 0; $n <= LinkLocalizer::MAX_EXCLUDED; $n++ ) {
+	lk_page( 'Plain ' . $n, 'publish', [ '_translatewp_exclude' => 0 ] );
+}
+LinkLocalizer::reset();
+lk_check( $H . '/hidden-page/' === LinkLocalizer::localize( $H . '/hidden-page/' ), 'False flags filling the read cap do not make an excluded page localize' );
+
 // Through the crawler response: the links keep the language whether the page is served translated or falls back to the original.
 function lk_crawler( array $pairs ): CrawlerResponse {
 	lk_request();
