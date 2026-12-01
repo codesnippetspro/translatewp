@@ -3,6 +3,7 @@
 namespace TranslateWP\Functionality;
 
 use TranslateWP\Components\LinkLocalizer;
+use TranslateWP\Components\PageLinks;
 
 /**
  * The links WordPress builds on a translated page (menus, widgets, post lists,
@@ -89,11 +90,6 @@ class LocalizedLinks {
 			return $html;
 		}
 
-		return (string) preg_replace_callback(
-			'/(<a\b[^>]*\bhref=)(["\'])(.*?)\2/is',
-			static fn ( array $match ): string => $match[1] . $match[2] . esc_url( LinkLocalizer::localize( html_entity_decode( $match[3] ) ) ) . $match[2],
-			$html,
-			1
-		);
+		return PageLinks::rewrite( $html, static fn ( string $href ): string => LinkLocalizer::localize( $href ), 1 );
 	}
 }

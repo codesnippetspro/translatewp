@@ -272,13 +272,42 @@ foreach ( [
 lk_check( false === strpos( $out, '/de/in-script/' ) && false === strpos( $out, '/de/in-comment/' ), 'nothing inside a script or a comment was rewritten' );
 lk_check( $out === PageLinks::localize( $out ), 'a second pass changes nothing' );
 
-// A page with many links is capped, not slowed down.
+// A page with a great many links is capped, not slowed down.
 $many = '';
-for ( $n = 0; $n < 800; $n++ ) {
+for ( $n = 0; $n < PageLinks::MAX_LINKS + 200; $n++ ) {
 	$many .= '<a href="' . $H . '/p' . $n . '/">p</a>';
 }
 $out = PageLinks::localize( $many );
-lk_check( PageLinks::MAX_ADDRESSES === substr_count( $out, '/de/p' ), 'The addresses resolved per page are capped, got ' . substr_count( $out, '/de/p' ) );
+lk_check( PageLinks::MAX_LINKS === substr_count( $out, '/de/p' ), 'The anchors rewritten per page are capped, got ' . substr_count( $out, '/de/p' ) );
+
+// Only the href attribute of an anchor is read and replaced.
+lk_request();
+$cases = [
+	'<a data-href="/modal/" href="/about/">About</a>'                    => '<a data-href="/modal/" href="/de/about/">About</a>',
+	'<a title="example href=\'/preview/\'" href="/about/">About</a>'     => '<a title="example href=\'/preview/\'" href="/de/about/">About</a>',
+	'<a href=/about/>About</a>'                                          => '<a href="/de/about/">About</a>',
+	'<a HREF="/about/" class="x">About</a>'                               => '<a HREF="/de/about/" class="x">About</a>',
+	"<a class='x' href = '/about/' id=\"y\">About</a>"                    => "<a class='x' href = '/de/about/' id=\"y\">About</a>",
+	'<a href="/about/" href="/contact/">Twice</a>'                       => '<a href="/de/about/" href="/contact/">Twice</a>',
+	'<textarea name="example"><a href="/about/">About</a></textarea>'     => '<textarea name="example"><a href="/about/">About</a></textarea>',
+	'<title><a href="/about/">T</a></title>'                              => '<title><a href="/about/">T</a></title>',
+	'<abbr href="/about/">A</abbr><a-custom href="/about/">B</a-custom>'  => '<abbr href="/about/">A</abbr><a-custom href="/about/">B</a-custom>',
+	'<a data-x="a > b" href="/about/">About</a>'                          => '<a data-x="a > b" href="/de/about/">About</a>',
+	'<a href="/about/?a=1&amp;b=%22q%22#s">About</a>'                     => '<a href="/de/about/?a=1&amp;b=%22q%22#s">About</a>',
+	'<a data-href="/about/">no href at all</a>'                          => '<a data-href="/about/">no href at all</a>',
+	'<a href>empty</a><a href="">empty</a>'                              => '<a href>empty</a><a href="">empty</a>',
+	'<map><area href="/about/"></map>'                                    => '<map><area href="/about/"></map>',
+];
+foreach ( $cases as $input => $expected ) {
+	lk_check( $expected === PageLinks::localize( $input ), "Attribute-aware: $input should give $expected, got " . PageLinks::localize( $input ) );
+}
+$parsed = new DOMDocument();
+@$parsed->loadHTML( PageLinks::localize( '<a data-href="/modal/" title="example href=\'/preview/\'" href="/about/">About</a>' ) );
+$anchor = $parsed->getElementsByTagName( 'a' )->item( 0 );
+lk_check( '/de/about/' === $anchor->getAttribute( 'href' ) && '/modal/' === $anchor->getAttribute( 'data-href' ) && "example href='/preview/'" === $anchor->getAttribute( 'title' ), 'A parser sees the href changed and every other attribute as written' );
+new LocalizedLinks( 'translatewp', TRANSLATEWP_VERSION );
+$logo = apply_filters( 'get_custom_logo', '<a class="custom-logo-link" data-href="/' . '" title="Home href=\'/x/\'" href="' . $H . '/"><img src="' . $H . '/logo.png" alt="Logo"></a>' );
+lk_check( false !== strpos( $logo, 'href="' . $H . '/de/"' ) && false !== strpos( $logo, 'data-href="/"' ) && false !== strpos( $logo, "title=\"Home href='/x/'\"" ), 'The logo link is rewritten the same attribute-aware way, got ' . $logo );
 
 // No page lookup per link: archive and pagination links need none, and the typed links share one read of the excluded pages.
 class Lk_Counter implements ArrayAccess {
