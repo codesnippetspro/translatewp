@@ -357,23 +357,42 @@ class Indexing extends BaseApiEndpoints {
 	public function pages( $request ) {
 		unset( $request );
 
+		return TranslationStore::with_cached_reads(
+			fn (): array => $this->indexer->with_queue_snapshot( fn (): array => $this->list_pages() )
+		);
+	}
+
+	private function list_pages(): array {
 		$this->indexer->collapse_stale_duplicates();
 
 		$pages          = [];
 		$order          = [];
 		$total_segments = 0;
 		$total_rows     = 0;
+		$canonical      = [];
+		$rows           = $this->indexer->page_rows( true );
 
-		foreach ( $this->indexer->page_rows( true ) as $row ) {
+		// The store reads each page's post meta: load it in one batch.
+		$post_ids = [];
+		foreach ( $rows as $row ) {
+			$raw_url = (string) $row['url'];
+			$canonical[ $raw_url ] ??= TranslationUrl::canonicalize( $raw_url );
+			$post_ids[] = 'miss' === (string) $row['object_type']
+				? TranslationStore::resolve_post_id( '' !== $canonical[ $raw_url ] ? $canonical[ $raw_url ] : $raw_url )
+				: (int) $row['object_id'];
+		}
+		update_meta_cache( 'post', array_values( array_unique( array_filter( $post_ids ) ) ) );
+
+		foreach ( $rows as $row ) {
 			$id            = (int) $row['id'];
 			$object_type   = (string) $row['object_type'];
 			$object_id     = (int) $row['object_id'];
 			$raw_url       = (string) $row['url'];
-			$canonical_url = TranslationUrl::canonicalize( $raw_url );
+			$canonical_url = $canonical[ $raw_url ] ??= TranslationUrl::canonicalize( $raw_url );
 			$url           = '' !== $canonical_url ? $canonical_url : $raw_url;
 			$language      = (string) $row['language'];
 			$post_id       = 'miss' === $object_type ? 0 : $object_id;
-			$segments      = TranslationStore::segment_count( $url, $language, $post_id );
+			$segments      = '' !== $language ? TranslationStore::segment_count( $url, $language, $post_id ) : 0;
 
 			if ( '' !== $language ) {
 				$total_segments += $segments;

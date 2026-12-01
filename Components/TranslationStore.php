@@ -56,6 +56,8 @@ class TranslationStore {
 	 */
 	private static array $read_cache = [];
 
+	private static ?array $scoped_reads = null;
+
 	/**
 	 * Record the source segments of one indexed URL and locale as pending
 	 * translation. Segments are [ hash, markerPayload ] pairs.
@@ -743,6 +745,9 @@ class TranslationStore {
 
 	public static function flush_read_cache(): void {
 		self::$read_cache = [];
+		if ( null !== self::$scoped_reads ) {
+			self::$scoped_reads = [];
+		}
 	}
 
 	private static function merge_translated( array &$entry, string $source_payload, string $translated_payload ): void {
@@ -793,13 +798,51 @@ class TranslationStore {
 		];
 	}
 
+	/**
+	 * Runs $read with each URL resolution and each stored entry read once: a
+	 * read over thousands of visitor URLs otherwise spends nearly all of its
+	 * time in url_to_postid() and in unserializing the same stored entries.
+	 * A locked mutation still reads fresh, and any write drops what was read.
+	 */
+	public static function with_cached_reads( callable $read ) {
+		if ( null !== self::$scoped_reads ) {
+			return $read();
+		}
+
+		self::$scoped_reads = [];
+		try {
+			return $read();
+		} finally {
+			self::$scoped_reads = null;
+		}
+	}
+
+	private static function scoped_read( string $key, callable $read ) {
+		if ( null === self::$scoped_reads || self::$lock_depth > 0 ) {
+			return $read();
+		}
+		if ( ! array_key_exists( $key, self::$scoped_reads ) ) {
+			self::$scoped_reads[ $key ] = $read();
+		}
+
+		return self::$scoped_reads[ $key ];
+	}
+
 	public static function resolve_post_id( string $url ): int {
+		return self::scoped_read( 'post_id:' . $url, static fn (): int => self::resolve_post_id_uncached( $url ) );
+	}
+
+	private static function resolve_post_id_uncached( string $url ): int {
 		if ( '' === $url ) {
 			return 0;
 		}
 
 		// url_to_postid() needs the permalink without the switcher parameter (see url_key).
-		$post_id = (int) url_to_postid( self::without_switcher_param( $url ) );
+		$permalink = self::without_switcher_param( $url );
+		$post_id   = (int) self::scoped_read(
+			'url_to_postid:' . self::resolved_part( $permalink ),
+			static fn (): int => self::url_to_postid( $permalink )
+		);
 		if ( $post_id > 0 ) {
 			return $post_id;
 		}
@@ -812,6 +855,40 @@ class TranslationStore {
 		}
 
 		return 0;
+	}
+
+	/**
+	 * The part of a URL that url_to_postid() resolves: it drops the query and
+	 * the fragment unless a `url_to_postid` filter or a p, page_id or
+	 * attachment_id parameter could claim the URL first.
+	 */
+	private static function resolved_part( string $url ): string {
+		if ( has_filter( 'url_to_postid' ) || preg_match( '#[?&](p|page_id|attachment_id)=(\d+)#', $url ) ) {
+			return $url;
+		}
+
+		return explode( '?', explode( '#', $url )[0] )[0];
+	}
+
+	/**
+	 * Inside cached reads the query url_to_postid() runs skips priming the
+	 * found post's meta and terms; the post it returns is the same.
+	 */
+	private static function url_to_postid( string $url ): int {
+		if ( null === self::$scoped_reads ) {
+			return (int) url_to_postid( $url );
+		}
+
+		$lean = static function ( $query ): void {
+			$query->set( 'update_post_meta_cache', false );
+			$query->set( 'update_post_term_cache', false );
+		};
+		add_action( 'pre_get_posts', $lean, PHP_INT_MAX );
+		try {
+			return (int) url_to_postid( $url );
+		} finally {
+			remove_action( 'pre_get_posts', $lean, PHP_INT_MAX );
+		}
 	}
 
 	private static function same_url( string $left, string $right ): bool {
@@ -849,7 +926,7 @@ class TranslationStore {
 	}
 
 	private static function url_key( string $url ): string {
-		return md5( TranslationUrl::canonicalize( $url ) );
+		return self::scoped_read( 'url_key:' . $url, static fn (): string => md5( TranslationUrl::canonicalize( $url ) ) );
 	}
 
 	private static function empty_entry(): array {
@@ -882,8 +959,14 @@ class TranslationStore {
 
 	private static function read_entry( array $target, string $locale ): array {
 		if ( $target['post_id'] > 0 ) {
-			self::forget_cached_post_meta( (int) $target['post_id'] );
-			$all = get_post_meta( $target['post_id'], self::POST_META_KEY, true );
+			$all = self::scoped_read(
+				'post:' . (int) $target['post_id'],
+				static function () use ( $target ) {
+					self::forget_cached_post_meta( (int) $target['post_id'] );
+
+					return get_post_meta( $target['post_id'], self::POST_META_KEY, true );
+				}
+			);
 			$all = is_array( $all ) ? $all : [];
 
 			return self::normalize_entry( $all[ $locale ] ?? null );
@@ -924,8 +1007,14 @@ class TranslationStore {
 	}
 
 	private static function read_url_option(): array {
-		self::forget_cached_option( self::URL_OPTION );
-		$urls = get_option( self::URL_OPTION, [] );
+		$urls = self::scoped_read(
+			'urls',
+			static function () {
+				self::forget_cached_option( self::URL_OPTION );
+
+				return get_option( self::URL_OPTION, [] );
+			}
+		);
 
 		return is_array( $urls ) ? $urls : [];
 	}

@@ -290,6 +290,30 @@ class WP_Testwpdb {
 		return [];
 	}
 
+	public function get_results( string $query, $output = 'OBJECT' ) {
+		unset( $query, $output );
+
+		// The queue snapshot read (IndexQueue::load_snapshot): post ids, then meta keys.
+		if ( 0 === strpos( $this->last_query, 'SELECT post_id, meta_key, meta_value FROM wp_postmeta' ) ) {
+			$ids  = array_filter( $this->prepared_args, 'is_int' );
+			$keys = array_filter( $this->prepared_args, 'is_string' );
+			$rows = [];
+			foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+				if ( ! in_array( (int) $post['ID'], $ids, true ) ) {
+					continue;
+				}
+				foreach ( (array) $post['meta_input'] as $key => $value ) {
+					if ( in_array( (string) $key, $keys, true ) ) {
+						$rows[] = [ (string) $post['ID'], (string) $key, $value ];
+					}
+				}
+			}
+			return $rows;
+		}
+
+		return [];
+	}
+
 	public function get_var( string $query ) {
 		unset( $query );
 
@@ -700,6 +724,15 @@ function wp_test_blog_store( string $name ): string {
 	$blog_id = get_current_blog_id();
 
 	return 1 === $blog_id ? $name : $name . '_blog_' . $blog_id;
+}
+
+if ( ! defined( 'ARRAY_N' ) ) {
+	define( 'ARRAY_N', 'ARRAY_N' );
+}
+
+// The doubles keep meta values unserialized.
+function maybe_unserialize( $data ) {
+	return $data;
 }
 
 function get_posts( array $args = [] ) {
@@ -1952,6 +1985,19 @@ function wp_create_nonce( $action = -1 ): string {
 
 function rest_url( string $path = '' ): string {
 	return 'https://example.com/wp-json/' . ltrim( $path, '/' );
+}
+
+function has_filter( $tag, $function_to_check = false ) {
+	return has_action( $tag, $function_to_check );
+}
+
+function remove_action( $tag, $callback = null, $priority = 10 ) {
+	unset( $priority );
+	$GLOBALS['wp_test_removed_actions'][] = [ (string) $tag, $callback ];
+	if ( null !== $callback && ( $GLOBALS['wp_test_filters'][ (string) $tag ] ?? null ) === $callback ) {
+		unset( $GLOBALS['wp_test_filters'][ (string) $tag ] );
+	}
+	return true;
 }
 
 function has_action( $tag, $function_to_check = false ) {
