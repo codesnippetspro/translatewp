@@ -13,6 +13,7 @@ class TranslatedAddresses {
 
 	public const OPTION        = 'translatewp_translated_addresses';
 	public const SCHEMA_OPTION = 'translatewp_addresses_db';
+	public const LOCALES_OPTION = 'translatewp_address_locales';
 
 	private const SCHEMA        = '1';
 	private const MAX_REDIRECTS = 5;
@@ -129,6 +130,7 @@ class TranslatedAddresses {
 
 		$result = self::write( $post, $locale, $slug, $origin );
 		if ( ! empty( $result['ok'] ) ) {
+			self::remember_locale( $locale );
 			self::refresh_descendants( $post, $locale );
 			self::forget();
 		}
@@ -339,11 +341,26 @@ class TranslatedAddresses {
 		return self::$by_object[ $object_id ][ $locale ] ?? '';
 	}
 
-	/** The languages in which at least one page has a translated address. */
+	/** The languages in which a page has had a translated address; read from the table once, then kept in an option. */
 	public static function locales_with_addresses(): array {
-		self::$locales ??= self::store()->active_locales();
+		if ( null === self::$locales ) {
+			$stored = get_option( self::LOCALES_OPTION, null );
+			if ( ! is_array( $stored ) ) {
+				$stored = self::store()->active_locales();
+				update_option( self::LOCALES_OPTION, $stored, true );
+			}
+			self::$locales = $stored;
+		}
 
 		return self::$locales;
+	}
+
+	private static function remember_locale( string $locale ): void {
+		$locales = self::locales_with_addresses();
+		if ( ! in_array( $locale, $locales, true ) ) {
+			$locales[] = $locale;
+			update_option( self::LOCALES_OPTION, $locales, true );
+		}
 	}
 
 	/** Whether any page has a translated address in the language. */

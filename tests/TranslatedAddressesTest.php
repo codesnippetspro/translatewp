@@ -165,6 +165,12 @@ assert_same( 'https://example.com/it/chi-siamo/', LanguageUrl::localize( 'https:
 assert_same( 'https://example.com/it/', LanguageUrl::localize( 'https://example.com/', 'it' ), 'The home page keeps the folder only' );
 assert_same( 'https://example.com/it/jobs/', LanguageUrl::localize( 'https://example.com/jobs/', 'it' ), 'A page without an address is unchanged' );
 
+// --- Whether a language has any address is not read from the table on every request ---
+TranslatedAddresses::forget();
+$touched = $store->touched;
+assert_same( true, TranslatedAddresses::has_any( 'it' ) && ! TranslatedAddresses::has_any( 'de' ), 'The languages that have addresses are known' );
+assert_same( $touched, $store->touched, 'without reading the table' );
+
 // --- The browser gets the addresses of the page being shown ---
 $GLOBALS['wp_test_is_singular']       = true;
 $GLOBALS['wp_test_queried_object_id'] = 10;
