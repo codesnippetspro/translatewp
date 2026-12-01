@@ -136,13 +136,17 @@ export function SwitcherView({
     const nativeAdmin = switcherType === 'native_select' && canManage;
     const showFlag = switcher?.show_flag !== false;
     const nativeNames = switcher?.native_names !== false;
-    const regionalNames = switcher?.regional_names === 'short' ? 'short' : 'full';
+    const regionalNames = switcher?.regional_names === 'short' || switcher?.regional_names === 'code' ? switcher.regional_names : 'full';
     const iconStyle = switcher?.icon_style ?? 'rectangle';
     // The closed switcher shows the selected language's flag and
     // native name by default; "Flag only" and "Icon only" are the others.
     const selectedLanguage = languages.find((lang) => lang.locale === selectedLocale)
         ?? { locale: selectedLocale };
     const selectedLabel = switcherLabel(selectedLanguage, { nativeNames, regionalNames, flagShown: showFlag });
+    // A code reads as letters to a screen reader, so the full name stays the accessible name.
+    const codesOnly = regionalNames === 'code';
+    const spokenName = (lang: { locale: string; switcher_label?: string }): string | undefined =>
+        codesOnly ? switcherLabel(lang, { nativeNames, regionalNames: 'full' }) : undefined;
     const { insetPx, iconSizePx, triggerSizePx } = resolveSwitcherChrome(switcher ?? {});
     const selectedFlag = showFlag ? getCountryFlagFromLocale(selectedLocale, { iconStyle, sizePx: iconSizePx }) : null;
     const requestedTrigger = switcher?.trigger === 'flag' || switcher?.trigger === 'icon' ? switcher.trigger : 'name_flag';
@@ -872,6 +876,7 @@ export function SwitcherView({
                             <option
                                 key={lang.locale}
                                 value={lang.locale}
+                                aria-label={spokenName(lang)}
                             >
                                 { `${ showFlag && flagEmoji(lang.locale) !== '' ? `${flagEmoji(lang.locale)} ` : '' }${ switcherLabel(lang, { nativeNames, regionalNames, flagShown: showFlag }) }` }
                             </option>
@@ -903,10 +908,10 @@ export function SwitcherView({
                         className="twp-trigger"
                         ref={triggerRef}
                         data-twp-trigger={trigger}
-                        aria-label={trigger === 'name_flag'
+                        aria-label={trigger === 'name_flag' && !codesOnly
                             ? undefined
                             /* translators: %s: the selected language, for example "English". */
-                            : sprintf(__('Language: %s', 'translate'), selectedLabel)}
+                            : sprintf(__('Language: %s', 'translate'), spokenName(selectedLanguage) ?? selectedLabel)}
                         style={{ '--twp-sweep-start': `${sweepStart}deg` } as React.CSSProperties}
                         onClick={() => onOpenChange(!isOpen)}
                     >
@@ -940,6 +945,7 @@ export function SwitcherView({
                                             type="button"
                                             role="option"
                                             aria-selected={isSelected}
+                                            aria-label={spokenName(lang)}
                                             data-selected={isSelected}
                                             className="twp-dropdown-item"
                                             onClick={() => onLanguageSelect(lang)}
