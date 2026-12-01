@@ -119,6 +119,7 @@ function seed( bool $on = true ): MemoryAddressStore {
 		'https://example.com/jobs/'       => 13,
 	];
 	update_option( 'page_on_front', 99 );
+	update_option( 'permalink_structure', '/%postname%/' );
 	update_option( TranslatedAddresses::OPTION, $on ? '1' : '' );
 	$store = new MemoryAddressStore();
 	TranslatedAddresses::use_store( $store );
@@ -247,6 +248,9 @@ assert_same( 'reserved', TranslatedAddresses::set( 12, 'it', 'de' )['error'] ?? 
 assert_same( 'source_address', TranslatedAddresses::set( 12, 'it', 'jobs' )['error'] ?? '', 'The source address of another page is refused' );
 assert_same( 'front_page', TranslatedAddresses::set( 99, 'it', 'casa' )['error'] ?? '', 'The front page keeps the language home' );
 assert_same( 'unsupported_object', TranslatedAddresses::set( 14, 'it', 'foto' )['error'] ?? '', 'Only posts and pages have addresses' );
+update_option( 'permalink_structure', '' );
+assert_same( 'plain_permalinks', TranslatedAddresses::set( 12, 'it', 'contatti' )['error'] ?? '', 'A site with plain permalinks has no translated addresses' );
+update_option( 'permalink_structure', '/%postname%/' );
 assert_same( 'unknown_language', TranslatedAddresses::set( 12, 'en-us', 'contatti' )['error'] ?? '', 'The default language has none' );
 assert_same( 'empty_slug', TranslatedAddresses::set( 12, 'it', '---' )['error'] ?? '', 'Nothing is not an address' );
 TranslatedAddresses::set( 12, 'it', 'contatti', 'manual' );

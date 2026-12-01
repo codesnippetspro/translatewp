@@ -121,6 +121,9 @@ class TranslatedAddresses {
 		if ( (int) get_option( 'page_on_front' ) === $object_id ) {
 			return self::error( 'front_page' );
 		}
+		if ( '' === (string) get_option( 'permalink_structure' ) ) {
+			return self::error( 'plain_permalinks' );
+		}
 		if ( ! in_array( $origin, self::ORIGINS, true ) ) {
 			return self::error( 'invalid_origin' );
 		}

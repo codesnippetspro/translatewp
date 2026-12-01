@@ -80,7 +80,7 @@ class LanguageUrl {
 		}
 
 		$source = TranslatedAddresses::source_path( $hit['object_id'] );
-		if ( '' === $source ) {
+		if ( '' === $source || '/' === $source ) {
 			return $located;
 		}
 
