@@ -55,6 +55,7 @@ class TranslatedAddresses {
 			self::install();
 		}
 		self::forget();
+		PageCachePurge::purge_all( 'translated addresses ' . ( $on ? 'on' : 'off' ) );
 	}
 
 	/** Creates the table once; runs again only when the schema changes. */

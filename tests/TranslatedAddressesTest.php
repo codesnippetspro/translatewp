@@ -301,6 +301,14 @@ assert_same( 'https://example.com/it/jobs/', LinkLocalizer::localize( 'https://e
 assert_same( 'https://example.com/it/about/', LinkLocalizer::localize( 'https://example.com/about/', 0, false ), 'An archive link is not looked up as a page' );
 LanguageUrl::set_requested_locale( '' );
 
+// --- Page caches are cleared when the switch moves ---
+$store  = seed( false );
+$purged = 0;
+add_action( 'translatewp_page_cache_purged', static function () use ( &$purged ): void { ++$purged; } );
+TranslatedAddresses::set_enabled( true );
+assert_same( 1, $purged, 'Turning the switch on clears the page caches once' );
+assert_same( true, TranslatedAddresses::enabled(), 'and turns it on' );
+
 // --- Before the table exists nothing reads it ---
 $store = seed();
 delete_option( TranslatedAddresses::SCHEMA_OPTION );
