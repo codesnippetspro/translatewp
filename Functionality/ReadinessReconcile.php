@@ -21,6 +21,7 @@ class ReadinessReconcile {
 	// by count: as many look-ups as fit in forty seconds, every minute. A site
 	// is walked in six passes while the service answers within the budget.
 	private const PASS_SECONDS = 40;
+	private const ARCHIVE_SECONDS = 10;
 	private const GRACE_SECONDS = 120;
 	private const DEAD_BACKOFF_SECONDS = 600;
 
@@ -55,6 +56,7 @@ class ReadinessReconcile {
 		if ( ! SiteConnection::is_connected() ) {
 			return;
 		}
+		( new IndexQueue() )->archive_old_visitor_rows( self::ARCHIVE_SECONDS );
 		// Unattended, one batch per ten minutes would take half a day to walk a
 		// large site; the scheduled pass proves a share of it each time.
 		$batches = TranslationReadiness::batch_count( $this->indexer->page_rows() );

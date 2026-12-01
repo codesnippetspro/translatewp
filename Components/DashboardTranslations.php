@@ -10,7 +10,7 @@ class DashboardTranslations {
 
 	public static function summary( IndexQueue $queue, array $languages_config, int $now ): array {
 		$locale_names = self::locale_names( $languages_config );
-		$pages        = self::distinct_pages( array_filter( $queue->list_rows(), [ TranslationReadiness::class, 'is_ready' ] ) );
+		$pages        = self::distinct_pages( array_filter( array_merge( $queue->list_rows(), $queue->archived_rows_with_groups() ), [ TranslationReadiness::class, 'is_ready' ] ) );
 
 		$cutoff             = $now - DAY_IN_SECONDS;
 		$translations_today = 0;
