@@ -1725,7 +1725,8 @@ class IndexQueue {
 	 * Runs a read-only pass over the queue against one load of its rows and
 	 * the meta the admin reads, instead of priming every meta value of every
 	 * row, which on a large queue costs more time and memory than the pass.
-	 * Nothing inside may write a row except by deleting it.
+	 * Nothing inside may write a row except by deleting it. The snapshot reads
+	 * the meta table directly, past get_post_metadata filters and the object cache.
 	 */
 	public function with_snapshot( callable $read ) {
 		if ( null !== $this->snapshot ) {
