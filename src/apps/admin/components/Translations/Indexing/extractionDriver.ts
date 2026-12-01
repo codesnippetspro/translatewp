@@ -678,14 +678,18 @@ export async function runReadSite(handlers: IndexSiteHandlers): Promise<Extracti
 
     const response = await readSite();
     handlers.onTotal(response.queued, 'pages');
-    // The status can take long on a large site: reading starts without it.
+    // The status can take long on a large site: reading starts without it,
+    // and a status that lands after the run is older than the caller's own.
+    let running = true;
     void fetchIndexStatus().then((status) =>
     {
+        if (!running) return;
         handlers.onStatus(status);
         handlers.onTotal(status.read?.pending ?? response.queued, 'pages');
     }).catch(() => undefined);
 
-    const progress = await runExtractionLoop(handlers.shouldContinue, handlers.onProgress, handlers.extract);
+    const progress = await runExtractionLoop(handlers.shouldContinue, handlers.onProgress, handlers.extract)
+        .finally(() => { running = false; });
 
     handlers.onPhase('done');
 
