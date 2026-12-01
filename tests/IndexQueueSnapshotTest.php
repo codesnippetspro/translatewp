@@ -27,9 +27,14 @@ function connected_options(): array {
 	return [ 'site' => [ 'id' => '00000000-0000-4000-8000-0000000000ab', 'token' => 'site-token' ] ];
 }
 
-/** Counts every url_to_postid() lookup the stub answers. */
+/**
+ * Counts every url_to_postid() lookup the stub answers, notes whether the
+ * lean-query hook was on at that moment, and can fail one URL.
+ */
 final class CountingPostIds implements ArrayAccess {
 	public array $lookups = [];
+	public array $hooked = [];
+	public string $fail_on = '';
 	private array $ids;
 
 	public function __construct( array $ids ) {
@@ -38,6 +43,10 @@ final class CountingPostIds implements ArrayAccess {
 
 	public function offsetExists( $offset ): bool {
 		$this->lookups[] = (string) $offset;
+		$this->hooked[]  = has_action( 'pre_get_posts' );
+		if ( '' !== $this->fail_on && $this->fail_on === (string) $offset ) {
+			throw new RuntimeException( 'lookup failed' );
+		}
 		return isset( $this->ids[ $offset ] );
 	}
 
@@ -203,6 +212,24 @@ TranslationStore::with_cached_reads( static fn (): array => array_map( [ Transla
 remove_filter( 'url_to_postid' );
 assert_true( $variants === $ids->lookups, 'with a url_to_postid filter hooked every variant must be looked up, got ' . wp_json_encode( $ids->lookups ) );
 
+// --- the lean-query hook is on only for a lookup inside cached reads ---
+$ids->hooked = [];
+TranslationStore::with_cached_reads( static fn (): int => TranslationStore::resolve_post_id( $page_url . 'lean/' ) );
+TranslationStore::resolve_post_id( $page_url . 'outside/' );
+assert_true( [ true, false ] === $ids->hooked, 'the lean-query hook must be on inside cached reads only, got ' . wp_json_encode( $ids->hooked ) );
+assert_true( ! has_action( 'pre_get_posts' ), 'the lean-query hook must be removed after cached reads' );
+
+// --- a failing lookup still removes the hook and ends cached reads ---
+$ids->fail_on = $page_url . 'boom/';
+$thrown       = false;
+try {
+	TranslationStore::with_cached_reads( static fn (): int => TranslationStore::resolve_post_id( $page_url . 'boom/' ) );
+} catch ( RuntimeException $error ) {
+	$thrown = true;
+}
+$ids->fail_on = '';
+assert_true( $thrown, 'precondition: the lookup failure must reach the caller' );
+assert_true( ! has_action( 'pre_get_posts' ), 'the lean-query hook must be removed when a lookup throws' );
 if ( $failures > 0 ) {
 	fwrite( STDERR, "IndexQueueSnapshotTest: {$failures} assertion(s) failed\n" );
 	exit( 1 );
