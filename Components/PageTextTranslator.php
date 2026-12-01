@@ -228,12 +228,22 @@ class PageTextTranslator {
 			$value = trim( html_entity_decode( $raw, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
 			if ( 'hidden' === $name
 				|| ( 'aria-hidden' === $name && 'true' === strtolower( $value ) )
-				|| ( 'style' === $name && 1 === preg_match( '/(?:^|;)\s*display\s*:\s*none\b/i', $value ) ) ) {
+				|| ( 'style' === $name && self::style_hides( $value ) ) ) {
 				return true;
 			}
 		}
 
 		return false;
+	}
+
+	/** Only a single, plain `display:none` (optionally `!important`) hides; repeated display declarations or anything else count as shown. */
+	private static function style_hides( string $style ): bool {
+		$style = (string) preg_replace( '~/\*.*?\*/~s', '', $style );
+		if ( 1 !== preg_match_all( '/(?:^|;)\s*display\s*:\s*([^;]*)/i', $style, $declarations ) ) {
+			return false;
+		}
+
+		return 1 === preg_match( '/^none(?:\s*!\s*important)?$/i', trim( $declarations[1][0] ) );
 	}
 
 	private static function opts_out( string $tag ): bool {

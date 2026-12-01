@@ -156,6 +156,7 @@ foreach ( [
 	'the hidden attribute'      => '<div hidden>' . $hidden_padding . '</div>',
 	'an inline display:none'    => '<div style="color:red; display:none">' . $hidden_padding . '</div>',
 	'display: none !important'  => '<div STYLE=\'display : none !important\'>' . $hidden_padding . '</div>',
+	'display:none!important'    => '<div style="margin:0;display:none!important;color:red">' . $hidden_padding . '</div>',
 	'aria-hidden true'          => '<div aria-hidden="true">' . $hidden_padding . '</div>',
 	'a template'                => '<template>' . $hidden_padding . '</template>',
 	'hidden many levels up'     => '<section hidden><div><ul><li>' . $hidden_padding . '</li></ul></div></section>',
@@ -184,6 +185,14 @@ cc_check( false === $heading_hidden['heading_missing'] && 0 === $heading_hidden[
 // What is only hidden by a CSS class cannot be seen in the markup and counts as shown.
 $class_hidden = PageTextTranslator::translate( $page( '<div class="hidden mobile-only">' . $hidden_padding . '</div>' ), $visible + $hidden_pairs );
 cc_check( 34 + 14 * 40 === $class_hidden['characters'], 'Hiding by a class is not recognised: the text counts, got ' . $class_hidden['characters'] );
+
+// An inline style with more than one display declaration, or one that is not plainly display:none, counts as shown.
+$override = '<div style="display:none;display:block"><h1>Visible heading missing</h1><p>Visible paragraph missing</p></div>';
+$shown    = PageTextTranslator::translate( '<h1>Title</h1><p>Body</p>' . $override, $visible );
+cc_check( true === $shown['heading_missing'] && 2 === $shown['missing'], 'display:none overridden by display:block shows its text, got ' . wp_json_encode( [ $shown['heading_missing'], $shown['missing'] ] ) );
+cc_check( ! cc_served( cc_render( $page( $override ), $visible ) ), 'and the page with that visible untranslated heading falls back' );
+cc_check( 2 === PageTextTranslator::translate( '<div style="display:none!important;display:block"><p>One</p><p>Two</p></div>', [] )['missing'], 'two display declarations are never trusted to hide, important or not' );
+cc_check( 1 === PageTextTranslator::translate( '<div style="display:none foo"><p>Unclear</p></div>', [] )['missing'], 'an unclassifiable display value counts as shown' );
 
 // Words that only look like the attribute do not hide anything.
 foreach ( [ '<div data-hidden="1">', '<div title="a hidden thing">', '<div class="hidden">', '<div aria-hidden="false">', '<div style="display:block" data-style="display:none">' ] as $open ) {
