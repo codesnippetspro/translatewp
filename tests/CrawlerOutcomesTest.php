@@ -103,7 +103,7 @@ wp_test_reset( [] );
 $GLOBALS['wp_test_logged_in'] = true;
 CrawlerOutcomes::record( false, 'https://example.com/me/', 'de', 2, [ 'Hello Jane Citizen' ] );
 $GLOBALS['wp_test_logged_in'] = false;
-cot_check( [ 'translated' => 0, 'original' => 0, 'recent' => [] ] === CrawlerOutcomes::summary(), 'A logged-in visit records nothing' );
+cot_check( [ 'translated' => 0, 'tolerated' => 0, 'original' => 0, 'recent' => [] ] === CrawlerOutcomes::summary(), 'A logged-in visit records nothing' );
 CrawlerOutcomes::record( true, 'https://example.com/a/', 'de' );
 cot_check( 1 === CrawlerOutcomes::summary()['translated'], 'A logged-in visit leaves the minute to the next visitor' );
 
@@ -148,9 +148,24 @@ update_option( CrawlerOutcomes::LOCK_OPTION, (string) ( time() - 1 ) );
 CrawlerOutcomes::record( true, 'https://example.com/a/', 'de' );
 cot_check( 1 === CrawlerOutcomes::summary()['translated'] && (int) get_option( CrawlerOutcomes::LOCK_OPTION ) > time(), 'A lapsed lock is taken over for the next minute' );
 
+// A page served translated with a few texts missing is counted on its own and listed with the rule and its texts.
+wp_test_reset( [] );
+CrawlerOutcomes::record( true, 'https://example.com/a/', 'de', 2, [ 'Sale', 'Cart' ], 'tolerated' );
+$summary = CrawlerOutcomes::summary();
+cot_check( 0 === $summary['translated'] && 1 === $summary['tolerated'] && 0 === $summary['original'], 'A page served with texts missing is its own count, got ' . wp_json_encode( $summary ) );
+cot_check( true === $summary['recent'][0]['served'] && 'tolerated' === $summary['recent'][0]['rule'] && 2 === $summary['recent'][0]['missing'] && [ 'Sale', 'Cart' ] === $summary['recent'][0]['texts'], 'and listed as served, with its rule, count and texts, got ' . wp_json_encode( $summary['recent'] ) );
+cot_next_minute();
+CrawlerOutcomes::record( true, 'https://example.com/b/', 'de', 0, null, 'complete' );
+$summary = CrawlerOutcomes::summary();
+cot_check( 1 === $summary['translated'] && 1 === $summary['tolerated'] && 1 === count( $summary['recent'] ), 'A complete page is counted as translated and is not listed, got ' . wp_json_encode( $summary ) );
+cot_next_minute();
+CrawlerOutcomes::record( false, 'https://example.com/c/', 'de', 12, [ 'X' ], 'nodes' );
+$entry = CrawlerOutcomes::summary()['recent'][0];
+cot_check( false === $entry['served'] && 'nodes' === $entry['rule'], 'A page that fell back is listed with the rule that decided, got ' . wp_json_encode( $entry ) );
+
 // A damaged option reads as empty.
 update_option( CrawlerOutcomes::OPTION, 'garbage' );
-cot_check( [ 'translated' => 0, 'original' => 0, 'recent' => [] ] === CrawlerOutcomes::summary(), 'A damaged record reads as empty' );
+cot_check( [ 'translated' => 0, 'tolerated' => 0, 'original' => 0, 'recent' => [] ] === CrawlerOutcomes::summary(), 'A damaged record reads as empty' );
 
 // The endpoint hands the summary to the admin.
 wp_test_reset( [] );
@@ -237,7 +252,7 @@ $response = cot_crawler( $personal, [ 'Contact' => 'Kontakt' ], [ 'Contact', 'Ca
 $GLOBALS['wp_test_logged_in'] = true;
 $response->render( $personal );
 $GLOBALS['wp_test_logged_in'] = false;
-cot_check( [ 'translated' => 0, 'original' => 0, 'recent' => [] ] === CrawlerOutcomes::summary(), 'A logged-in visitor is not recorded, got ' . wp_json_encode( CrawlerOutcomes::summary() ) );
+cot_check( [ 'translated' => 0, 'tolerated' => 0, 'original' => 0, 'recent' => [] ] === CrawlerOutcomes::summary(), 'A logged-in visitor is not recorded, got ' . wp_json_encode( CrawlerOutcomes::summary() ) );
 
 $response = cot_crawler( COT_HTML, [] );
 $response->render( COT_HTML );
