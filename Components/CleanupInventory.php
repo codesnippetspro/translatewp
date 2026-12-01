@@ -108,6 +108,7 @@ class CleanupInventory {
 		Scanning::SCAN_HOOK,
 		Scanning::PRO_FOLLOWUP_HOOK,
 		Indexer::DRAIN_HOOK,
+		Indexer::FRONT_PAGE_READ_HOOK,
 		ReadinessReconcile::HOOK,
 		KeepWarm::LEXICON_DEBOUNCE_HOOK,
 		KeepWarm::SETTINGS_DEBOUNCE_HOOK,

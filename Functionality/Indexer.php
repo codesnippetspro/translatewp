@@ -5,6 +5,7 @@ namespace TranslateWP\Functionality;
 use TranslateWP\Components\PlainText;
 use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\PageCachePurge;
+use TranslateWP\Components\DebouncedTask;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\TranslationStore;
 use TranslateWP\Components\LoopbackKick;
@@ -32,6 +33,7 @@ class Indexer {
 
 
 	public const DRAIN_HOOK = 'translatewp_index_queue_drain';
+	public const FRONT_PAGE_READ_HOOK = 'translatewp_front_page_read';
 
 	public const BATCH_SIZE = 10;
 	public const TICK_BUDGET_SECONDS = 20;
@@ -84,6 +86,72 @@ class Indexer {
 		add_action( 'init', [ IndexQueue::class, 'register_post_type' ], 5 );
 		add_action( self::DRAIN_HOOK, [ $this, 'drain_tick' ] );
 		add_action( 'translatewp_languages_saved', [ $this, 'on_languages_saved' ] );
+		add_action( 'update_option_page_on_front', [ $this, 'watch_front_page_options' ] );
+		add_action( 'update_option_show_on_front', [ $this, 'watch_front_page_options' ] );
+		add_action( self::FRONT_PAGE_READ_HOOK, [ $this, 'queue_front_page_read' ] );
+	}
+
+	/**
+	 * Both options change together on the Reading settings screen, so the front
+	 * page is judged shortly after, once both are written.
+	 */
+	public function watch_front_page_options(): void {
+		DebouncedTask::schedule( self::FRONT_PAGE_READ_HOOK );
+	}
+
+	/**
+	 * Queue the front page for reading when it has no read row, so it is read
+	 * the next time an admin has the Indexing tab open and kept warm from then
+	 * on. A front page that was read already is left alone.
+	 *
+	 * @param int $only_post_id When given, only that page, and only if it is the front page.
+	 */
+	public function queue_front_page_read( int $only_post_id = 0 ): int {
+		if ( ! SiteConnection::is_connected() || ! TranslationProxySettings::active_lookup_languages() ) {
+			return 0;
+		}
+
+		$front_page = $this->front_page_id();
+		if ( $only_post_id > 0 && $only_post_id !== $front_page ) {
+			return 0;
+		}
+
+		$post_type = 'home';
+		if ( $front_page > 0 ) {
+			$post_type = (string) get_post_type( $front_page );
+			if ( 'publish' !== get_post_status( $front_page ) || ! in_array( $post_type, $this->indexable_post_types(), true ) || PageExclusion::is_excluded( $front_page ) ) {
+				return 0;
+			}
+		}
+
+		if ( $this->queue->has_read_row( $post_type, $front_page ) ) {
+			return 0;
+		}
+
+		$pins = get_option( self::PINS_OPTION, [] );
+		$row  = $this->read_row( $front_page, $post_type, is_array( $pins ) ? array_map( 'intval', $pins ) : [] );
+
+		return null === $row ? 0 : $this->queue->enqueue_read( [ $row ] );
+	}
+
+	/** One page's read row as the queue takes it, null when its address is no page address. */
+	private function read_row( int $post_id, string $post_type, array $pins ): ?array {
+		$url = self::object_url( $post_id, $post_type );
+		if ( ! is_string( $url ) || '' === $url || ! TranslationUrl::is_indexable_url( $url ) ) {
+			return null;
+		}
+
+		$priority = $this->base_priority( $post_id, $post_type, $pins );
+		$priority = (int) apply_filters( 'translatewp/indexer_priority', $priority, $post_id, $post_type );
+
+		return [
+			'object_type' => $post_type,
+			'object_id'   => $post_id,
+			'url'         => $url,
+			'page_title'  => self::object_title( $post_id, $post_type ),
+			'language'    => IndexQueue::READ_LANGUAGE,
+			'priority'    => $priority,
+		];
 	}
 
 	/**
@@ -109,22 +177,10 @@ class Indexer {
 		$rows = [];
 
 		foreach ( $this->enumerate_objects() as $post_id => $post_type ) {
-			$url = self::object_url( (int) $post_id, (string) $post_type );
-			if ( ! is_string( $url ) || '' === $url || ! TranslationUrl::is_indexable_url( $url ) ) {
-				continue;
+			$row = $this->read_row( (int) $post_id, (string) $post_type, $pins );
+			if ( null !== $row ) {
+				$rows[] = $row;
 			}
-
-			$priority = $this->base_priority( (int) $post_id, (string) $post_type, $pins );
-			$priority = (int) apply_filters( 'translatewp/indexer_priority', $priority, (int) $post_id, $post_type );
-
-			$rows[] = [
-				'object_type' => $post_type,
-				'object_id'   => (int) $post_id,
-				'url'         => $url,
-				'page_title'  => self::object_title( (int) $post_id, (string) $post_type ),
-				'language'    => IndexQueue::READ_LANGUAGE,
-				'priority'    => $priority,
-			];
 		}
 
 		return $rows ? $this->queue->enqueue_read( $rows ) : 0;
