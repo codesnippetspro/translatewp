@@ -22,6 +22,14 @@ class CrawlerTranslation {
 
 	private const CACHE_PREFIX = 'twp_crawler_lookup_';
 
+	// The texts of the segments that stand on at least two read pages (header,
+	// footer, menus, widgets), kept for the pages the site never read. Built by
+	// the readiness pass, only read by a crawler request.
+	private const SHARED_PREFIX        = 'twp_crawler_shared_';
+	private const SHARED_TTL           = 3600;
+	private const SHARED_REBUILD_AFTER = 600;
+	private const SHARED_MAX_PAGES     = 200;
+
 	/**
 	 * The page's source text => translated text map: every text the service's
 	 * cache holds for the page's read segments, which may be only some of them.
@@ -50,6 +58,114 @@ class CrawlerTranslation {
 		set_transient( self::cache_key( $post_id, $locale ), $answer, $answer['complete'] ? self::COMPLETE_TTL : self::INCOMPLETE_TTL );
 
 		return $answer;
+	}
+
+	/** The language's shared texts, [] until the readiness pass has built them. */
+	public static function shared_map( string $locale ): array {
+		$cached = get_transient( self::shared_key( $locale ) );
+
+		return is_array( $cached ) && is_array( $cached['map'] ?? null ) ? $cached['map'] : [];
+	}
+
+	/**
+	 * Builds the shared map of each language whose map is missing or older than
+	 * ten minutes, until the time is spent. A language whose lookup fails keeps
+	 * the map it had.
+	 *
+	 * @param string[]      $locales The translation languages.
+	 * @param float         $seconds How long the rebuild may take.
+	 * @param callable|null $lookup  fn( string $locale, string[] $hashes ): array|\WP_Error, the service's cache by default.
+	 * @return string[] The languages rebuilt.
+	 */
+	public static function rebuild_shared_maps( array $locales, float $seconds, ?callable $lookup = null ): array {
+		$due = array_values(
+			array_filter(
+				$locales,
+				static function ( $locale ): bool {
+					$cached = get_transient( self::shared_key( (string) $locale ) );
+
+					return ! is_array( $cached ) || (int) ( $cached['built'] ?? 0 ) < time() - self::SHARED_REBUILD_AFTER;
+				}
+			)
+		);
+		if ( ! $due ) {
+			return [];
+		}
+
+		$pages = [];
+		foreach ( array_slice( ( new IndexQueue() )->read_rows(), 0, self::SHARED_MAX_PAGES ) as $row ) {
+			$pages[] = array_values( array_filter( (array) $row['items'], static fn ( $item ): bool => '' !== (string) ( $item['markerPayload'] ?? '' ) ) );
+		}
+
+		$deadline = microtime( true ) + $seconds;
+		$rebuilt  = [];
+		foreach ( $due as $locale ) {
+			if ( microtime( true ) >= $deadline ) {
+				break;
+			}
+
+			$map = self::build_shared_map( $pages, (string) $locale, $lookup ?? [ TranslationStore::class, 'remote_lookup_result' ], $deadline );
+			if ( null === $map ) {
+				continue;
+			}
+
+			set_transient(
+                self::shared_key( (string) $locale ),
+                [
+					'built' => time(),
+					'map' => $map,
+				],
+                self::SHARED_TTL
+            );
+			$rebuilt[] = (string) $locale;
+		}
+
+		return $rebuilt;
+	}
+
+	/** The shared texts of one language, null when the cache could not be asked. */
+	private static function build_shared_map( array $pages, string $locale, callable $lookup, float $deadline ): ?array {
+		$source_lang = TranslationProxySettings::default_locale();
+		$ai_settings = TranslationProxySettings::ai_settings( $locale );
+		$payloads    = [];
+		$page_count  = [];
+		foreach ( $pages as $index => $items ) {
+			foreach ( $items as $item ) {
+				$payload          = (string) $item['markerPayload'];
+				$hash             = TranslationFingerprint::compute_hash( $payload, $source_lang, $locale, (string) ( $item['contextKind'] ?? TranslationFingerprint::CONTEXT_KIND_TEXT_FLOW ), $ai_settings );
+				$payloads[ $hash ] = $payload;
+				$page_count[ $hash ][ $index ] = true;
+			}
+		}
+		$shared = array_values( array_filter( array_keys( $payloads ), static fn ( string $hash ): bool => count( $page_count[ $hash ] ) >= 2 ) );
+
+		$seen = [];
+		foreach ( array_chunk( $shared, self::LOOKUP_BATCH_SIZE ) as $hashes ) {
+			if ( microtime( true ) >= $deadline ) {
+				return null;
+			}
+
+			$found = call_user_func( $lookup, $locale, $hashes );
+			if ( ! is_array( $found ) ) {
+				return null;
+			}
+
+			foreach ( $hashes as $hash ) {
+				foreach ( self::group_texts( $payloads[ $hash ], $found[ $hash ] ?? null ) ?? [] as $source_text => $translated_text ) {
+					$seen[ $source_text ][ $translated_text ] = true;
+				}
+			}
+		}
+
+		$map = [];
+		foreach ( $seen as $source_text => $translations ) {
+			// A text two segments translate differently is context-dependent; it is not shared.
+			if ( 1 === count( $translations ) ) {
+				$map[ (string) $source_text ] = (string) array_key_first( $translations );
+			}
+		}
+
+		return $map;
 	}
 
 	public static function forget( int $post_id, string $locale ): void {
@@ -132,6 +248,10 @@ class CrawlerTranslation {
 		}
 
 		return $texts;
+	}
+
+	private static function shared_key( string $locale ): string {
+		return self::SHARED_PREFIX . md5( $locale . '|' . TranslationStore::cache_generation_for( $locale ) );
 	}
 
 	private static function cache_key( int $post_id, string $locale ): string {

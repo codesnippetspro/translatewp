@@ -116,6 +116,9 @@ class CrawlerResponse {
 			$map += TranslationStore::for_url( $source, $locale, $post_id );
 		}
 
+		// What the site's other pages already have translated (header, footer, menus).
+		$map += CrawlerTranslation::shared_map( $locale );
+
 		if ( $map ) {
 			// Alt text and the description tags are Pro translations; a Terrestrial crawler page keeps them as written.
 			$pro        = ProEligibility::unlocks_pro_features();
