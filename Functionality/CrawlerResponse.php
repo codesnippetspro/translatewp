@@ -86,6 +86,7 @@ class CrawlerResponse {
 
 	/** The finished page for the crawler, from the page WordPress rendered. */
 	public function render( string $html ): string {
+		$html    = PageLinks::localize( $html );
 		$locale  = LanguageUrl::requested_locale();
 		$is_404  = function_exists( 'is_404' ) && is_404();
 		// A listing's queried object is a term or a post type, whose id is no post's.
@@ -131,7 +132,7 @@ class CrawlerResponse {
 			$translated = PageTextTranslator::translate( $html, $map, $attributes, $meta );
 			if ( 0 === $translated['missing'] && $translated['translated'] > 0 ) {
 				CrawlerOutcomes::record( true, $source, $locale );
-				return PageLinks::localize( $translated['html'] );
+				return $translated['html'];
 			}
 			CrawlerOutcomes::record(
 				false,

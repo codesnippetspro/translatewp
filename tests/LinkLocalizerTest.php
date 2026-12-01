@@ -194,7 +194,7 @@ for ( $n = 0; $n < 800; $n++ ) {
 $out = PageLinks::localize( $many );
 lk_check( PageLinks::MAX_ADDRESSES === substr_count( $out, '/de/p' ), 'The addresses resolved per page are capped, got ' . substr_count( $out, '/de/p' ) );
 
-// Through the crawler response: a page served translated keeps the language in its links, a page that falls back to the original is left as it was.
+// Through the crawler response: the links keep the language whether the page is served translated or falls back to the original.
 function lk_crawler( array $pairs ): CrawlerResponse {
 	lk_request();
 	$page = lk_page( 'Contact' );
@@ -223,7 +223,7 @@ $served    = lk_crawler( [ 'Contact' => 'Kontakt', 'Call us.' => 'Rufen Sie an.'
 lk_check( false !== strpos( $served, '<h1>Kontakt</h1>' ) && false !== strpos( $served, 'href="https://example.com/de/about/"' ) && false !== strpos( $served, 'href="https://other.example/"' ), 'A page served translated has its internal links in the language, got ' . $served );
 
 $fallback = lk_crawler( [ 'Contact' => 'Kontakt' ] )->render( $page_html );
-lk_check( false !== strpos( $fallback, '<h1>Contact</h1>' ) && false !== strpos( $fallback, 'href="https://example.com/about/"' ), 'A page that falls back to the original keeps its links as they were, got ' . $fallback );
+lk_check( false !== strpos( $fallback, '<h1>Contact</h1>' ) && false !== strpos( $fallback, 'href="https://example.com/de/about/"' ) && false !== strpos( $fallback, 'href="https://other.example/"' ), 'A page that falls back to the original still leads crawlers to the pages in the language, got ' . $fallback );
 lk_check( false !== strpos( $fallback, '<link rel="canonical" href="https://example.com/contact/" />' ), 'and its canonical is the source address even though the permalink was localized, got ' . $fallback );
 
 if ( $failures > 0 ) {
