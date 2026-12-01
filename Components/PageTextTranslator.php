@@ -38,7 +38,7 @@ class PageTextTranslator {
 	 * @param array  $map        Source text => translated text.
 	 * @param array  $attributes The attributes to translate; alt text is left out on a site that is not entitled to it.
 	 * @param array  $meta       The head meta tags, by name or property, whose content is translated.
-	 * @return array{html: string, translated: int, missing: int, missing_texts: string[]}
+	 * @return array{html: string, translated: int, missing: int, missing_texts: string[], characters: int, missing_characters: int, heading_missing: bool}
 	 */
 	public static function translate( string $html, array $map, array $attributes = self::TRANSLATED_ATTRIBUTES, array $meta = self::TRANSLATED_META ): array {
 		$normalized = [];
@@ -54,6 +54,9 @@ class PageTextTranslator {
 		$translated = 0;
 		$missing    = 0;
 		$unknown    = [];
+		$characters = 0;
+		$gap_chars  = 0;
+		$heading    = false;
 		$open       = [];
 		$skip_from  = null;
 		$in_title   = false;
@@ -76,17 +79,22 @@ class PageTextTranslator {
 			}
 
 			$replacement = self::translate_text( $token, $normalized );
+			$length      = mb_strlen( self::normalize( html_entity_decode( $token, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
 			if ( null === $replacement ) {
 				$output .= $token;
 				if ( ! $in_title ) {
 					++$missing;
-					$unknown[] = self::normalize( $token );
+					$unknown[]   = self::normalize( $token );
+					$characters += $length;
+					$gap_chars  += $length;
+					$heading     = $heading || in_array( 'h1', $open, true );
 				}
 				continue;
 			}
 
 			$output .= $replacement;
 			++$translated;
+			$characters += $in_title ? 0 : $length;
 		}
 
 		return [
@@ -96,6 +104,11 @@ class PageTextTranslator {
 			// The texts with no translation, for a site owner asking why a
 			// crawler was not served the translation.
 			'missing_texts' => array_values( array_unique( $unknown ) ),
+			// The text of the page in characters, what part of it has no
+			// translation, and whether the main heading is among it.
+			'characters'         => $characters,
+			'missing_characters' => $gap_chars,
+			'heading_missing'    => $heading,
 		];
 	}
 
