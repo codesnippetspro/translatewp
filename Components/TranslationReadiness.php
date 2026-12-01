@@ -270,11 +270,6 @@ class TranslationReadiness {
 		return (int) ceil( $groups / self::BATCH_SIZE );
 	}
 
-	/** Whether the row recorded a manifest of groups under the scope in force. */
-	public static function has_recorded_groups( array $row ): bool {
-		return [] !== self::groups( (int) ( $row['id'] ?? 0 ), (string) ( $row['language'] ?? '' ) );
-	}
-
 	private static function groups( int $id, string $language ): array {
 		$manifest = get_post_meta( $id, self::META, true );
 		$title_required = '' !== trim( (string) get_post_meta( $id, '_twp_page_title', true ) );

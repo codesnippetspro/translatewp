@@ -248,22 +248,46 @@ $after = iqa_overview( $queue );
 iqa_check( $before === $after, 'The Overview is the same after archiving: ' . wp_json_encode( [ $before, $after ] ) );
 iqa_check( 2 === count( $after['recentContent'] ), 'The recent list still has both pages' );
 
-// An archived page whose translation was never proven or marked, or whose groups are gone, does not count, as when it was live.
+// The Overview uses one rule for live and archived pages: a page counts while its translation is proven.
 $queue = iqa_reset();
-$cold  = iqa_ready_row( $queue, 'https://example.com/cold/', 41, 'c' );
+iqa_ready_row( $queue, 'https://example.com/cold/', 41, 'c' );
 iqa_row( $queue, 'miss', 'https://example.com/bare/', 'done', 42 );
 $queue->archive_old_visitor_rows( 5 );
 iqa_check( [] === iqa_overview( $queue )['languageUsage'], 'Unproven and bare archived pages are not translations' );
 
-// Archived pages count as long as the settings they were translated under are in force.
-$queue = iqa_reset();
+$queue  = iqa_reset();
 $marked = iqa_ready_row( $queue, 'https://example.com/old-a/', 40, 'a' );
 iqa_prove( $queue, [ 'a' ] );
 $queue->mark_translated( [ $marked ] );
 $queue->archive_old_visitor_rows( 5 );
-iqa_check( 1 === ( iqa_overview( $queue )['languageUsage'][0]['translations'] ?? 0 ), 'An archived page counts' );
+iqa_check( 1 === ( iqa_overview( $queue )['languageUsage'][0]['translations'] ?? 0 ), 'A proven archived page counts' );
 TranslationStore::bump_cache_generation( [ 'de' ] );
 iqa_check( [] === iqa_overview( $queue )['languageUsage'], 'A settings change withdraws archived pages like live ones' );
+
+// Proofs that expire, with the translated mark kept, withdraw a page whether or not it was archived.
+foreach ( [ false, true ] as $archive ) {
+	$queue = iqa_reset();
+	$id    = iqa_ready_row( $queue, 'https://example.com/proven/', 40, 'a' );
+	iqa_prove( $queue, [ 'a' ] );
+	$queue->mark_translated( [ $id ] );
+	foreach ( array_keys( $GLOBALS['wp_test_transients'] ) as $key ) {
+		if ( 0 === strpos( $key, 'twp_ready_' ) ) {
+			delete_transient( $key );
+		}
+	}
+	$before = iqa_overview( $queue );
+	if ( $archive ) {
+		$queue->archive_old_visitor_rows( 5 );
+	}
+	iqa_check( [] === iqa_overview( $queue )['languageUsage'], 'An unproven page does not count' . ( $archive ? ' once archived' : ' while live' ) );
+}
+$queue = iqa_reset();
+$id    = iqa_ready_row( $queue, 'https://example.com/proven/', 40, 'a' );
+iqa_prove( $queue, [ 'a' ] );
+$queue->mark_translated( [ $id ] );
+$live = iqa_overview( $queue );
+$queue->archive_old_visitor_rows( 5 );
+iqa_check( $live === iqa_overview( $queue ), 'Archiving changes nothing about the Overview' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "IndexQueueArchiveTest failed with {$failures} assertion(s)\n" );
