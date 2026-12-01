@@ -4,6 +4,7 @@ namespace TranslateWP\Functionality;
 
 use TranslateWP\Components\Audience;
 use TranslateWP\Components\LanguageUrl;
+use TranslateWP\Components\TranslatedAddresses;
 use TranslateWP\Components\TranslationUrl;
 
 /**
@@ -15,6 +16,8 @@ use TranslateWP\Components\TranslationUrl;
 class LanguageRouting {
 
 	private string $requested_uri = '';
+	private string $address       = 'source';
+	private string $canonical     = '';
 
 	public function __construct( $plugin_name, $plugin_version ) {
 		unset( $plugin_name, $plugin_version );
@@ -23,6 +26,10 @@ class LanguageRouting {
 		add_action( 'template_redirect', [ $this, 'redirect_lang_parameter' ], 0 );
 		add_filter( 'redirect_canonical', [ $this, 'keep_language_on_canonical_redirect' ] );
 		add_filter( 'wp_redirect', [ $this, 'keep_language_on_page_redirect' ] );
+		if ( TranslatedAddresses::enabled() ) {
+			add_action( 'init', [ TranslatedAddresses::class, 'install' ] );
+			add_action( 'before_delete_post', [ TranslatedAddresses::class, 'forget_object' ] );
+		}
 	}
 
 	/**
@@ -39,10 +46,12 @@ class LanguageRouting {
 		$question = strpos( $uri, '?' );
 		$path     = false === $question ? $uri : substr( $uri, 0, $question );
 		$query    = false === $question ? '' : substr( $uri, $question );
-		$split    = LanguageUrl::split_path( $path );
+		$split    = LanguageUrl::locate( $path );
 		if ( '' === $split['locale'] ) {
 			return $parse;
 		}
+		$this->address   = $split['address'];
+		$this->canonical = $split['canonical'];
 
 		// A visitor the role restriction leaves out gets the page itself, as
 		// written: the address still resolves, but nothing treats it as translated.
@@ -110,10 +119,49 @@ class LanguageRouting {
 			. $home_path . '/' . $slug . substr( $this->requested_uri, strlen( $home_path ) + 1 + strlen( $slug ) );
 	}
 
+	/**
+	 * A translated address has one written form: an old address, another
+	 * case or encoding of it, or the source path of a page that has a
+	 * translated address in this language all redirect to it.
+	 */
+	public function address_redirect(): string {
+		$locale = LanguageUrl::requested_locale();
+		$slug   = LanguageUrl::slug_of( $locale );
+		if ( '' === $slug || ! TranslatedAddresses::enabled() ) {
+			return '';
+		}
+
+		$question = strpos( $this->requested_uri, '?' );
+		$path     = false === $question ? $this->requested_uri : substr( $this->requested_uri, 0, $question );
+		$query    = false === $question ? '' : substr( $this->requested_uri, $question );
+		$home     = wp_parse_url( home_url() );
+		$prefix   = untrailingslashit( (string) ( $home['path'] ?? '' ) ) . '/' . $slug;
+		$origin   = ( $home['scheme'] ?? 'https' ) . '://' . ( $home['host'] ?? '' ) . ( isset( $home['port'] ) ? ':' . (int) $home['port'] : '' );
+
+		if ( '' !== $this->canonical ) {
+			$written = (string) substr( $path, strlen( $prefix ) );
+
+			return 'redirect' === $this->address || untrailingslashit( $written ) !== untrailingslashit( $this->canonical )
+				? $origin . $prefix . $this->canonical . $query
+				: '';
+		}
+
+		if ( ! is_singular() || is_preview() || '' === TranslatedAddresses::path_of( (int) get_queried_object_id(), $locale ) ) {
+			return '';
+		}
+
+		$target = LanguageUrl::localize( $this->requested_url(), $locale, (int) get_queried_object_id() );
+
+		return $target === $this->requested_url() ? '' : $target;
+	}
+
 	public function redirect_lang_parameter(): void {
 		$target = $this->lang_parameter_redirect();
 		if ( '' === $target ) {
 			$target = $this->folder_case_redirect();
+		}
+		if ( '' === $target ) {
+			$target = $this->address_redirect();
 		}
 		if ( '' === $target ) {
 			return;

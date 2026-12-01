@@ -23,16 +23,36 @@ class LanguageUrl {
 
 	/**
 	 * Splits a request path into the translation language its folder names
-	 * and the path of the page itself.
+	 * and the path of the page itself. A translated address gives the path of
+	 * the source page it stands for.
 	 *
 	 * @return array{locale: string, path: string}
 	 */
 	public static function split_path( string $path ): array {
+		$located = self::locate( $path );
+
+		return [
+			'locale' => $located['locale'],
+			'path'   => $located['path'],
+		];
+	}
+
+	/**
+	 * What a request path names: its language, the source page path, and when
+	 * the path is a translated address (or an old one that redirects) the
+	 * object and the address as it should be written.
+	 *
+	 * @return array{locale: string, path: string, object_id: int, address: string, canonical: string}
+	 */
+	public static function locate( string $path ): array {
 		$path      = '/' . ltrim( $path, '/' );
 		$home_path = self::home_path();
 		$unchanged = [
-			'locale' => '',
-			'path'   => $path,
+			'locale'    => '',
+			'path'      => $path,
+			'object_id' => 0,
+			'address'   => 'source',
+			'canonical' => '',
 		];
 
 		if ( '' !== $home_path && 0 !== strpos( $path . '/', $home_path . '/' ) ) {
@@ -46,14 +66,40 @@ class LanguageUrl {
 			return $unchanged;
 		}
 
+		$located = [
+			'locale'    => $locale,
+			'path'      => $home_path . '/' . ( $segments[1] ?? '' ),
+			'object_id' => 0,
+			'address'   => 'source',
+			'canonical' => '',
+		];
+
+		$hit = TranslatedAddresses::match( $locale, (string) ( $segments[1] ?? '' ) );
+		if ( null === $hit ) {
+			return $located;
+		}
+
+		$source = TranslatedAddresses::source_path( $hit['object_id'] );
+		if ( '' === $source ) {
+			return $located;
+		}
+
+		$trailing = '/' === substr( $path, -1 );
+
 		return [
-			'locale' => $locale,
-			'path'   => $home_path . '/' . ( $segments[1] ?? '' ),
+			'locale'    => $locale,
+			'path'      => '' === $hit['suffix'] ? $source : rtrim( $source, '/' ) . $hit['suffix'] . ( $trailing ? '/' : '' ),
+			'object_id' => $hit['object_id'],
+			'address'   => 'active' === $hit['status'] ? 'slug' : 'redirect',
+			'canonical' => '/' . TranslatedAddresses::encode( $hit['path'] ) . $hit['suffix'] . ( $trailing ? '/' : '' ),
 		];
 	}
 
-	/** The address of the same page in the given language. */
-	public static function localize( string $url, string $locale ): string {
+	/**
+	 * The address of the same page in the given language. A caller that knows
+	 * the post the address belongs to passes its id.
+	 */
+	public static function localize( string $url, string $locale, int $object_id = 0 ): string {
 		$parts = wp_parse_url( $url );
 		$home  = wp_parse_url( home_url() );
 		if ( ! is_array( $parts ) || ! is_array( $home ) || empty( $parts['host'] )
@@ -62,13 +108,17 @@ class LanguageUrl {
 		}
 
 		$home_path = self::home_path();
-		$path      = self::split_path( (string) ( $parts['path'] ?? '/' ) )['path'];
+		$located   = self::locate( (string) ( $parts['path'] ?? '/' ) );
+		$path      = $located['path'];
 		if ( '' !== $home_path && 0 !== strpos( $path . '/', $home_path . '/' ) ) {
 			return $url;
 		}
 
 		$slug = self::slug_of( $locale );
 		$rest = '/' . ltrim( (string) substr( $path, strlen( $home_path ) ), '/' );
+		if ( '' !== $slug ) {
+			$rest = TranslatedAddresses::translated_rest( $rest, $object_id > 0 ? $object_id : $located['object_id'], $locale );
+		}
 		$path = $home_path . ( '' !== $slug ? '/' . $slug : '' ) . $rest;
 
 		$query = [];
@@ -95,6 +145,23 @@ class LanguageUrl {
 		}
 
 		return '';
+	}
+
+	/** Every active language, the default included. */
+	public static function locales(): array {
+		return array_map( static fn ( array $language ): string => (string) $language['locale'], self::active_languages() );
+	}
+
+	/** The folders of the active translation languages. */
+	public static function folders(): array {
+		$folders = [];
+		foreach ( self::active_languages() as $language ) {
+			if ( empty( $language['default'] ) ) {
+				$folders[] = self::slug( $language );
+			}
+		}
+
+		return $folders;
 	}
 
 	/** The folder of a translation language, '' for the default or an inactive language. */

@@ -1,0 +1,278 @@
+<?php
+
+declare(strict_types=1);
+
+// A page can have its own address in a language: /it/chi-siamo/ for the page
+// at /about/. Off by default, with nothing read and nothing changed; once on,
+// the translated address resolves, redirects when it is not the written form,
+// and every address built for the page follows it.
+
+use TranslateWP\Components\AddressStore;
+use TranslateWP\Components\LanguageUrl;
+use TranslateWP\Components\Options;
+use TranslateWP\Components\TranslatedAddresses;
+use TranslateWP\Functionality\LanguageRouting;
+
+require dirname( __DIR__ ) . '/vendor/autoload.php';
+require_once __DIR__ . '/wp-test-stubs.php';
+
+$failures = 0;
+
+function assert_same( $expected, $actual, string $message ): void {
+	global $failures;
+	if ( $expected !== $actual ) {
+		fwrite( STDERR, $message . ': expected ' . wp_json_encode( $expected ) . ', got ' . wp_json_encode( $actual ) . "\n" );
+		$failures++;
+	}
+}
+
+class MemoryAddressStore implements AddressStore {
+	public array $rows   = [];
+	public int $touched  = 0;
+	public bool $created = false;
+	public bool $dropped = false;
+	private int $next    = 1;
+
+	public function find( string $locale, string $path_hash ): ?array {
+		++$this->touched;
+		foreach ( $this->rows as $row ) {
+			if ( $row['locale'] === $locale && $row['path_hash'] === $path_hash ) {
+				return $row;
+			}
+		}
+		return null;
+	}
+
+	public function for_object( int $object_id, string $locale ): array {
+		++$this->touched;
+		return array_values( array_filter( $this->rows, static fn ( $row ) => $row['object_id'] === $object_id && $row['locale'] === $locale ) );
+	}
+
+	public function active_for_object( int $object_id ): array {
+		++$this->touched;
+		return array_values( array_filter( $this->rows, static fn ( $row ) => $row['object_id'] === $object_id && 'active' === $row['status'] ) );
+	}
+
+	public function active_locales(): array {
+		++$this->touched;
+		return array_values( array_unique( array_column( array_filter( $this->rows, static fn ( $row ) => 'active' === $row['status'] ), 'locale' ) ) );
+	}
+
+	public function save( array $row ): int {
+		++$this->touched;
+		$row['object_id'] = (int) $row['object_id'];
+		if ( empty( $row['id'] ) ) {
+			$row['id'] = $this->next++;
+		}
+		$this->rows[ $row['id'] ] = $row;
+		return (int) $row['id'];
+	}
+
+	public function delete( int $id ): void {
+		unset( $this->rows[ $id ] );
+	}
+
+	public function delete_object( int $object_id ): void {
+		$this->rows = array_filter( $this->rows, static fn ( $row ) => $row['object_id'] !== $object_id );
+	}
+
+	public function create(): void {
+		$this->created = true;
+	}
+
+	public function drop(): void {
+		$this->dropped = true;
+	}
+}
+
+function seed( bool $on = true ): MemoryAddressStore {
+	wp_test_reset( [] );
+	$GLOBALS['wp_test_home_url'] = 'https://example.com';
+	Options::update(
+		'languages.list',
+		[
+			'en-us' => [ 'locale' => 'en-us', 'slug' => 'en', 'active' => true, 'default' => true ],
+			'it'    => [ 'locale' => 'it', 'slug' => 'it', 'active' => true, 'default' => false ],
+			'de'    => [ 'locale' => 'de', 'slug' => 'de', 'active' => true, 'default' => false ],
+			'ru'    => [ 'locale' => 'ru', 'slug' => 'ru', 'active' => true, 'default' => false ],
+		]
+	);
+	$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] = [
+		[ 'ID' => 10, 'post_type' => 'page', 'post_name' => 'about' ],
+		[ 'ID' => 11, 'post_type' => 'page', 'post_name' => 'team', 'post_parent' => 10 ],
+		[ 'ID' => 12, 'post_type' => 'page', 'post_name' => 'contacts' ],
+		[ 'ID' => 13, 'post_type' => 'page', 'post_name' => 'jobs' ],
+		[ 'ID' => 14, 'post_type' => 'attachment', 'post_name' => 'photo' ],
+		[ 'ID' => 99, 'post_type' => 'page', 'post_name' => 'home' ],
+	];
+	$GLOBALS['wp_test_permalinks']    = [
+		10 => 'https://example.com/about/',
+		11 => 'https://example.com/about/team/',
+		12 => 'https://example.com/contacts/',
+		13 => 'https://example.com/jobs/',
+	];
+	$GLOBALS['wp_test_url_to_postid'] = [
+		'https://example.com/about/'      => 10,
+		'https://example.com/about/team/' => 11,
+		'https://example.com/contacts/'   => 12,
+		'https://example.com/jobs/'       => 13,
+	];
+	update_option( 'page_on_front', 99 );
+	update_option( TranslatedAddresses::OPTION, $on ? '1' : '' );
+	$store = new MemoryAddressStore();
+	TranslatedAddresses::use_store( $store );
+	LanguageUrl::set_requested_locale( '' );
+
+	return $store;
+}
+
+function routing( string $uri ): LanguageRouting {
+	$_SERVER['REQUEST_URI']    = $uri;
+	$_SERVER['REQUEST_METHOD'] = 'GET';
+	LanguageUrl::set_requested_locale( '' );
+
+	return new LanguageRouting( 'translatewp', '1.0.0' );
+}
+
+// --- Off: nothing is read and every address is as before ---
+$store          = seed( false );
+$store->rows[1] = [ 'id' => 1, 'locale' => 'it', 'object_id' => 10, 'slug' => 'chi-siamo', 'path' => 'chi-siamo', 'path_hash' => md5( 'it|chi-siamo' ), 'status' => 'active', 'origin' => 'manual' ];
+assert_same( [ 'locale' => 'it', 'path' => '/chi-siamo/' ], LanguageUrl::split_path( '/it/chi-siamo/' ), 'Off: the path after the folder is left as written' );
+assert_same( 'https://example.com/it/about/', LanguageUrl::localize( 'https://example.com/about/', 'it' ), 'Off: the translated address is folder plus source path' );
+assert_same( [], TranslatedAddresses::page_context(), 'Off: the page carries no addresses' );
+assert_same( 0, $store->touched, 'Off: the table is never read' );
+
+// --- On: a translated address resolves to its source page ---
+$store = seed();
+assert_same( true, TranslatedAddresses::set( 10, 'it', 'Chi Siamo' )['ok'], 'A page gets a translated address' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/' ], LanguageUrl::split_path( '/it/chi-siamo/' ), 'The translated address names the source page path' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/page/2/' ], LanguageUrl::split_path( '/it/chi-siamo/page/2/' ), 'A page number after the address is kept' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/feed/' ], LanguageUrl::split_path( '/it/chi-siamo/feed/' ), 'A feed after the address is kept' );
+assert_same( [ 'locale' => 'it', 'path' => '/xyz/' ], LanguageUrl::split_path( '/it/xyz/' ), 'An unknown path stays as written' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/' ], LanguageUrl::split_path( '/it/about/' ), 'The source path of a page still resolves' );
+assert_same( [ 'locale' => 'de', 'path' => '/chi-siamo/' ], LanguageUrl::split_path( '/de/chi-siamo/' ), 'An address belongs to its own language only' );
+
+// --- Every address built for the page follows it ---
+assert_same( 'https://example.com/it/chi-siamo/', LanguageUrl::localize( 'https://example.com/about/', 'it' ), 'The page address in Italian is its translated address' );
+assert_same( 'https://example.com/it/chi-siamo/?a=1#top', LanguageUrl::localize( 'https://example.com/about/?a=1#top', 'it' ), 'Query and fragment stay' );
+assert_same( 'https://example.com/it/chi-siamo/page/2/', LanguageUrl::localize( 'https://example.com/about/page/2/', 'it' ), 'A page number stays after the translated address' );
+assert_same( 'https://example.com/de/about/', LanguageUrl::localize( 'https://example.com/about/', 'de' ), 'A language without a translated address keeps folder plus source path' );
+assert_same( 'https://example.com/about/', LanguageUrl::localize( 'https://example.com/it/chi-siamo/', 'en-us' ), 'Back to the default language gives the source address' );
+assert_same( 'https://example.com/about/', LanguageUrl::source( 'https://example.com/it/chi-siamo/' ), 'The source address of a translated address' );
+assert_same( 'https://example.com/de/about/', LanguageUrl::localize( 'https://example.com/it/chi-siamo/', 'de' ), 'From one language to another through the source page' );
+assert_same( 'https://example.com/it/chi-siamo/', LanguageUrl::localize( 'https://example.com/it/about/', 'it', 10 ), 'A caller that knows the id needs no lookup' );
+assert_same( 'https://example.com/it/', LanguageUrl::localize( 'https://example.com/', 'it' ), 'The home page keeps the folder only' );
+assert_same( 'https://example.com/it/jobs/', LanguageUrl::localize( 'https://example.com/jobs/', 'it' ), 'A page without an address is unchanged' );
+
+// --- The browser gets the addresses of the page being shown ---
+$GLOBALS['wp_test_is_singular']       = true;
+$GLOBALS['wp_test_queried_object_id'] = 10;
+assert_same(
+	[
+		'source_url' => 'https://example.com/about/',
+		'alternates' => [
+			'en-us' => 'https://example.com/about/',
+			'it'    => 'https://example.com/it/chi-siamo/',
+			'de'    => 'https://example.com/de/about/',
+			'ru'    => 'https://example.com/ru/about/',
+		],
+	],
+	TranslatedAddresses::page_context(),
+	'The page context names the source address and every language address'
+);
+$GLOBALS['wp_test_queried_object_id'] = 13;
+assert_same( [], TranslatedAddresses::page_context(), 'A page without an address adds nothing to the context' );
+
+// --- Routing ---
+$routing = routing( '/it/chi-siamo/?x=1' );
+$routing->route( true );
+assert_same( '/about/?x=1', $_SERVER['REQUEST_URI'], 'WordPress resolves the source page for a translated address' );
+assert_same( 'it', LanguageUrl::requested_locale(), 'and the language is the folder language' );
+assert_same( '', $routing->address_redirect(), 'The written form of an address does not redirect' );
+
+$routing = routing( '/it/about/?x=1' );
+$routing->route( true );
+$GLOBALS['wp_test_queried_object_id'] = 10;
+assert_same( 'https://example.com/it/chi-siamo/?x=1', $routing->address_redirect(), 'Folder plus source path of a page with an address redirects to it' );
+$GLOBALS['wp_test_is_preview'] = true;
+assert_same( '', $routing->address_redirect(), 'A preview is never redirected' );
+$GLOBALS['wp_test_is_preview'] = false;
+
+$routing = routing( '/de/about/' );
+$routing->route( true );
+assert_same( '', $routing->address_redirect(), 'A language without an address for the page does not redirect' );
+
+$routing = routing( '/it/Chi-Siamo/' );
+$routing->route( true );
+assert_same( 'https://example.com/it/chi-siamo/', $routing->address_redirect(), 'Another case of the address redirects to the written form' );
+
+// --- An address that was replaced redirects to the new one ---
+assert_same( true, TranslatedAddresses::set( 10, 'it', 'Chi Siamo Noi' )['ok'], 'The address is edited' );
+$routing = routing( '/it/chi-siamo/page/2/?x=1' );
+$routing->route( true );
+assert_same( '/about/page/2/?x=1', $_SERVER['REQUEST_URI'], 'The old address still names the page' );
+assert_same( 'https://example.com/it/chi-siamo-noi/page/2/?x=1', $routing->address_redirect(), 'The old address redirects to the current one, suffix and query kept' );
+assert_same( 'https://example.com/it/chi-siamo-noi/', LanguageUrl::localize( 'https://example.com/about/', 'it' ), 'Addresses built for the page use the new one' );
+for ( $n = 1; $n <= 7; $n++ ) {
+	TranslatedAddresses::set( 10, 'it', "nome $n" );
+}
+$redirects = array_filter( $store->rows, static fn ( $row ) => 10 === $row['object_id'] && 'redirect' === $row['status'] );
+assert_same( 5, count( $redirects ), 'At most five old addresses are kept per page and language' );
+
+// --- Setting an address ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo' );
+assert_same( 'taken', TranslatedAddresses::set( 12, 'it', 'chi-siamo' )['error'] ?? '', 'Two pages cannot share an address in a language' );
+assert_same( true, TranslatedAddresses::set( 12, 'de', 'chi-siamo' )['ok'], 'The same address in another language is fine' );
+assert_same( 'reserved', TranslatedAddresses::set( 12, 'it', 'wp-json' )['error'] ?? '', 'A reserved word is refused' );
+assert_same( 'reserved', TranslatedAddresses::set( 12, 'it', 'de' )['error'] ?? '', 'A language folder is refused' );
+assert_same( 'source_address', TranslatedAddresses::set( 12, 'it', 'jobs' )['error'] ?? '', 'The source address of another page is refused' );
+assert_same( 'front_page', TranslatedAddresses::set( 99, 'it', 'casa' )['error'] ?? '', 'The front page keeps the language home' );
+assert_same( 'unsupported_object', TranslatedAddresses::set( 14, 'it', 'foto' )['error'] ?? '', 'Only posts and pages have addresses' );
+assert_same( 'unknown_language', TranslatedAddresses::set( 12, 'en-us', 'contatti' )['error'] ?? '', 'The default language has none' );
+assert_same( 'empty_slug', TranslatedAddresses::set( 12, 'it', '---' )['error'] ?? '', 'Nothing is not an address' );
+TranslatedAddresses::set( 12, 'it', 'contatti', 'manual' );
+assert_same( 'manual_kept', TranslatedAddresses::set( 12, 'it', 'recapiti', 'ai' )['error'] ?? '', 'A manual address is never replaced by a generated one' );
+assert_same( 'contatti', $store->for_object( 12, 'it' )[0]['slug'], 'and it stays' );
+
+// --- Hierarchy ---
+$store = seed();
+TranslatedAddresses::set( 11, 'it', 'squadra' );
+assert_same( 'about/squadra', $store->for_object( 11, 'it' )[0]['path'], 'A child page under a parent without an address uses the parent source segment' );
+TranslatedAddresses::set( 10, 'it', 'chi-siamo' );
+$active_child = array_values( array_filter( $store->for_object( 11, 'it' ), static fn ( $row ) => 'active' === $row['status'] ) )[0];
+assert_same( 'chi-siamo/squadra', $active_child['path'], 'A parent address moves the addresses of its children' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/team/' ], LanguageUrl::split_path( '/it/chi-siamo/squadra/' ), 'The child resolves under the parent address' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/team/' ], LanguageUrl::split_path( '/it/about/squadra/' ), 'and under its old address' );
+
+// --- Scripts: native letters and encoding ---
+$store = seed();
+assert_same( 'привет-мир', TranslatedAddresses::slugify( 'Привет, Мир!' ), 'Other scripts keep their letters' );
+assert_same( true, TranslatedAddresses::set( 12, 'ru', 'Привет Мир' )['ok'], 'A Cyrillic address is stored' );
+$encoded = '%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82-%D0%BC%D0%B8%D1%80';
+assert_same( "https://example.com/ru/$encoded/", LanguageUrl::localize( 'https://example.com/contacts/', 'ru' ), 'It is printed percent-encoded' );
+assert_same( [ 'locale' => 'ru', 'path' => '/contacts/' ], LanguageUrl::split_path( "/ru/$encoded/" ), 'and read back from the encoded request' );
+assert_same( [ 'locale' => 'ru', 'path' => '/contacts/' ], LanguageUrl::split_path( '/ru/%D0%9F%D0%A0%D0%98%D0%92%D0%95%D0%A2-%D0%9C%D0%98%D0%A0/' ), 'in any letter case' );
+$routing = routing( '/ru/' . strtolower( $encoded ) . '/' );
+$routing->route( true );
+assert_same( "https://example.com/ru/$encoded/", $routing->address_redirect(), 'Lower case hex redirects to the written form' );
+
+// --- The table is created once and dropped on uninstall ---
+$store = seed();
+TranslatedAddresses::install();
+assert_same( true, $store->created, 'The table is created' );
+$store->created = false;
+TranslatedAddresses::install();
+assert_same( false, $store->created, 'and only once' );
+TranslatedAddresses::set( 12, 'it', 'contatti' );
+TranslatedAddresses::forget_object( 12 );
+assert_same( [], $store->rows, 'The addresses of a deleted page go with it' );
+TranslatedAddresses::uninstall();
+assert_same( true, $store->dropped, 'The table is dropped on uninstall' );
+
+if ( $failures > 0 ) {
+	fwrite( STDERR, "TranslatedAddressesTest failed with $failures assertion(s)\n" );
+	exit( 1 );
+}
+
+echo "TranslatedAddressesTest passed\n";
