@@ -312,7 +312,7 @@ class IndexQueue {
 			}
 
 			update_post_meta( $existing_id, self::META_STAGE, self::STAGE_EXTRACT );
-			update_post_meta( $existing_id, self::META_STATUS, self::STATUS_PENDING );
+			$this->mark_pending( $existing_id );
 			update_post_meta( $existing_id, self::META_PRIORITY, (int) $row['priority'] );
 			update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
 			update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
@@ -407,7 +407,7 @@ class IndexQueue {
 			}
 
 			update_post_meta( $existing_id, self::META_STAGE, self::STAGE_EXTRACT );
-			update_post_meta( $existing_id, self::META_STATUS, self::STATUS_PENDING );
+			$this->mark_pending( $existing_id );
 			update_post_meta( $existing_id, self::META_PRIORITY, (int) $row['priority'] );
 			update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
 			update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
@@ -701,7 +701,7 @@ class IndexQueue {
 		}
 
 		update_post_meta( $existing_id, self::META_STAGE, self::STAGE_PUSH );
-		update_post_meta( $existing_id, self::META_STATUS, self::STATUS_PENDING );
+		$this->mark_pending( $existing_id );
 		update_post_meta( $existing_id, self::META_PRIORITY, (int) $row['priority'] );
 		update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
 		update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
@@ -709,7 +709,6 @@ class IndexQueue {
 		update_post_meta( $existing_id, self::META_PAGE_TITLE, (string) ( $row['page_title'] ?? '' ) );
 		delete_post_meta( $existing_id, self::META_CLAIMED_AT );
 		delete_post_meta( $existing_id, self::META_STARTED_AT );
-		$this->keep_live( (int) $existing_id );
 
 		return (int) $existing_id;
 	}
@@ -1920,9 +1919,14 @@ class IndexQueue {
 	}
 
 	/**
-	 * Back to live once a visit has changed the row, however that overlapped
-	 * with the archive pass.
+	 * Every writer that puts a finished row back to work ends here, so a row the
+	 * archive pass moved just before its status changed is put back live.
 	 */
+	private function mark_pending( int $id ): void {
+		update_post_meta( $id, self::META_STATUS, self::STATUS_PENDING );
+		$this->keep_live( $id );
+	}
+
 	private function keep_live( int $id ): void {
 		global $wpdb;
 

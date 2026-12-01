@@ -1073,6 +1073,11 @@ function get_post_meta( $post_id, $key, $single = false ) {
 }
 
 function update_post_meta( $post_id, $key, $value ) {
+	if ( isset( $GLOBALS['wp_test_before_post_meta'] ) ) {
+		$seam = $GLOBALS['wp_test_before_post_meta'];
+		unset( $GLOBALS['wp_test_before_post_meta'] );
+		$seam( (int) $post_id, (string) $key, $value );
+	}
 	$store = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
 	foreach ( $store as $index => $post ) {
 		if ( (int) $post['ID'] === (int) $post_id ) {

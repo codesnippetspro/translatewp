@@ -199,6 +199,41 @@ $queue->enqueue_miss_page( [ 'object_type' => 'miss', 'object_id' => (int) hexde
 iqa_check( 'private' === iqa_state( $old ) && 'pending' === get_post_meta( $old, '_twp_status', true ), 'A visit written while the pass archived the row leaves it live and pending: ' . iqa_state( $old ) );
 iqa_check( [ $old ] === iqa_ids( $queue->list_rows() ), 'That row is in the queue walks' );
 
+// The same overlap while a refresh puts the row back to work: Retranslate everything, the Lexicon refresh and a rewarm all end live and pending.
+$queue = iqa_reset();
+$old   = iqa_row( $queue, 'miss', 'https://example.com/refresh/' );
+$GLOBALS['wp_test_before_post_meta'] = static function ( int $post_id, string $key ) use ( $queue, $old ): void {
+	if ( $post_id === $old && '_twp_retranslate' === $key ) {
+		$queue->archive_old_visitor_rows( 5 );
+	}
+};
+$result = ( new Indexer( 'translatewp', TRANSLATEWP_VERSION, $queue ) )->retranslate_everything();
+iqa_check( 1 === $result['requeued'], 'Retranslate everything requeued the row' );
+iqa_check( 'private' === iqa_state( $old ) && 'pending' === get_post_meta( $old, '_twp_status', true ), 'A row archived while Retranslate everything wrote it ends live and pending: ' . iqa_state( $old ) );
+iqa_check( [ $old ] === iqa_ids( $queue->list_rows() ), 'The refreshed row is in the queue walks' );
+
+$queue = iqa_reset();
+$old   = iqa_row( $queue, 'miss', 'https://example.com/refresh/' );
+$row   = [ 'object_type' => 'miss', 'object_id' => (int) hexdec( substr( hash( 'sha256', 'https://example.com/refresh/' ), 0, 15 ) ), 'url' => 'https://example.com/refresh/', 'page_title' => '', 'language' => 'de', 'priority' => 0 ];
+$GLOBALS['wp_test_before_post_meta'] = static function ( int $post_id, string $key ) use ( $queue, $old ): void {
+	if ( $post_id === $old && '_twp_retranslate' === $key ) {
+		$queue->archive_old_visitor_rows( 5 );
+	}
+};
+$queue->enqueue_retranslate( [ $row ] );
+iqa_check( 'private' === iqa_state( $old ) && 'pending' === get_post_meta( $old, '_twp_status', true ), 'A row archived while a retranslation wrote it ends live and pending: ' . iqa_state( $old ) );
+
+$queue = iqa_reset();
+$old   = iqa_row( $queue, 'miss', 'https://example.com/refresh/' );
+$GLOBALS['wp_test_before_post_meta'] = static function ( int $post_id, string $key ) use ( $queue, $old ): void {
+	if ( $post_id === $old && '_twp_stage' === $key ) {
+		$queue->archive_old_visitor_rows( 5 );
+	}
+};
+$queue->enqueue_rewarm( [ $row ] );
+iqa_check( 'private' === iqa_state( $old ) && 'pending' === get_post_meta( $old, '_twp_status', true ), 'A row archived while a rewarm wrote it ends live and pending: ' . iqa_state( $old ) );
+unset( $GLOBALS['wp_test_before_post_meta'] );
+
 // The Overview keeps counting translated visitor pages that were set aside.
 $queue  = iqa_reset();
 $old_a  = iqa_ready_row( $queue, 'https://example.com/old-a/', 40, 'a' );
