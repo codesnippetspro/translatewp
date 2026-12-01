@@ -127,6 +127,8 @@ $admin->update_data( switcher_update_request( array_merge( $stored, [ 'regional_
 assert_same_value( Options::get( 'languages.switcher' )['regional_names'] ?? null, 'short', 'An unknown regional names value leaves the stored choice' );
 $admin->update_data( switcher_update_request( array_merge( $stored, [ 'regional_names' => 'full' ] ) ) );
 assert_same_value( Options::get( 'languages.switcher' )['regional_names'] ?? null, 'full', 'Full regional names are stored' );
+$admin->update_data( switcher_update_request( array_merge( $stored, [ 'regional_names' => 'code' ] ) ) );
+assert_same_value( Options::get( 'languages.switcher' )['regional_names'] ?? null, 'code', 'Code only is stored' );
 
 // --- The closed switcher trigger is stored as name_flag, flag or icon; any other value leaves the stored choice ---
 wp_test_reset( [ 'languages' => [ 'switcher' => $stored ] ] );

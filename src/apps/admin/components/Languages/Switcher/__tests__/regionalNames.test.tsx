@@ -77,4 +77,12 @@ describe('Regional language names switcher setting', () =>
         expect(option).toBe('languages.switcher');
         expect(data.regional_names).toBe('short');
     });
+
+    it('offers Code only and keeps it through the store', async () =>
+    {
+        initialize({ regional_names: 'code' });
+        expect(useAdminSettingsStore.getState().settings['languages.switcher'].regional_names).toBe('code');
+        const container = await render();
+        expect(radio(container, 'Code only')?.checked).toBe(true);
+    });
 });

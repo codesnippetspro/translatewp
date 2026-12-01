@@ -120,12 +120,13 @@ export const LanguagesSwitcher = () =>
                 <OptionCards
                     name="regional-names"
                     label={__('Language names', 'translate')}
-                    columns={2}
+                    columns={3}
                     value={settings.regional_names}
                     onChange={(value) => updateSetting('regional_names', value)}
                     options={[
                         { value: 'full', label: __('Full name', 'translate'), description: __('American English, Österreichisches Deutsch', 'translate') },
                         { value: 'short', label: __('Short', 'translate'), description: __('English (US), Deutsch (AT). With flags on, the region flag and English.', 'translate') },
+                        { value: 'code', label: __('Code only', 'translate'), description: __('EN, DE, PT-BR. Screen readers still hear the full name.', 'translate') },
                     ]}
                 />
         </section>

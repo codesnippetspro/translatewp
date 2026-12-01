@@ -70,4 +70,18 @@ describe('the switcher labels regional languages by the Regional language names 
         expect(selectLabels(render({ type: 'native_select', show_flag: true, regional_names: 'short' }))).toEqual(['🇦🇹 Deutsch', '🇺🇸 English', '🇮🇹 Italiano', '🇧🇷 Brasil']);
         expect(selectLabels(render({ type: 'native_select', show_flag: false, regional_names: 'short' }))).toEqual(['Deutsch (AT)', 'English (US)', 'Italiano', 'Brasil']);
     });
+
+    it('Code only shows EN-style codes in the trigger, the list and a native select, and keeps the full name as the accessible name', () =>
+    {
+        const closed = render({ show_flag: false, regional_names: 'code' });
+        expect(dropdownLabels(closed)).toEqual(['DE-AT', 'EN-US', 'IT', 'PT-BR']);
+        expect(closed.querySelector('.twp-trigger-label')?.textContent).toBe('DE-AT');
+        expect(closed.querySelector('.twp-trigger')?.getAttribute('aria-label')).toBe('Language: Österreichisches Deutsch');
+        expect(Array.from(closed.querySelectorAll('.twp-dropdown-item')).map(item => item.getAttribute('aria-label')))
+            .toEqual(['Österreichisches Deutsch', 'American English', 'Italiano', 'Brasil']);
+
+        const native = render({ type: 'native_select', show_flag: false, regional_names: 'code' });
+        expect(selectLabels(native)).toEqual(['DE-AT', 'EN-US', 'IT', 'PT-BR']);
+        expect(native.querySelector('option')?.getAttribute('aria-label')).toBe('Österreichisches Deutsch');
+    });
 });
