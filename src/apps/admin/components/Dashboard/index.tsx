@@ -131,7 +131,7 @@ export const SummaryStats = ({ data, unconfirmed = false }: {
                 {unconfirmed ? __('Unavailable', 'translate') : formatNumber(data.translationsToday)}
             </span>
             <p className="m-0 text-sm text-translatewp-muted">
-                {__('Currently ready pages completed in the last 24 hours, counted once per language.', 'translate')}
+                {__('Pages whose translation finished in the last 24 hours. A page translated into two languages counts twice.', 'translate')}
             </p>
         </Card>
         <Card title={__('Reused translations', 'translate')}>

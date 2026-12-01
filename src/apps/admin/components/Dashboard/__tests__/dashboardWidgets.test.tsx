@@ -81,7 +81,7 @@ describe('Dashboard widgets', () =>
         expect(html).not.toContain(EMPTY_TRANSLATIONS);
         expect(html).not.toContain(EMPTY_CONTENT);
         expect(html).not.toContain(EMPTY_LEXICON);
-        expect(html).toContain('Currently ready pages completed in the last 24 hours, counted once per language.');
+        expect(html).toContain('Pages whose translation finished in the last 24 hours. A page translated into two languages counts twice.');
         expect(html).toContain('>36%<');
         expect(html).toContain('Share of translation requests answered with a translation you already had, today and yesterday.');
         expect(html).toContain('>240<');
