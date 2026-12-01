@@ -267,6 +267,15 @@ assert_same( 'chi-siamo/squadra', $active_child['path'], 'A parent address moves
 assert_same( [ 'locale' => 'it', 'path' => '/about/team/' ], LanguageUrl::split_path( '/it/chi-siamo/squadra/' ), 'The child resolves under the parent address' );
 assert_same( [ 'locale' => 'it', 'path' => '/about/team/' ], LanguageUrl::split_path( '/it/about/squadra/' ), 'and under its old address' );
 
+// --- A parent whose source segment is percent-encoded, as WordPress stores a non-Latin slug ---
+$store = seed();
+$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => 15, 'post_type' => 'page', 'post_name' => '%d0%bf%d0%b0%d0%ba%d0%b0', 'post_parent' => 0 ];
+$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => 16, 'post_type' => 'page', 'post_name' => 'sub', 'post_parent' => 15 ];
+$GLOBALS['wp_test_permalinks'][16] = 'https://example.com/%d0%bf%d0%b0%d0%ba%d0%b0/sub/';
+TranslatedAddresses::set( 16, 'it', 'figlio' );
+assert_same( 'пака/figlio', $store->for_object( 16, 'it' )[0]['path'], 'A parent segment WordPress stores percent-encoded is kept as readable text' );
+assert_same( 'https://example.com/it/%D0%BF%D0%B0%D0%BA%D0%B0/figlio/', LanguageUrl::localize( 'https://example.com/%d0%bf%d0%b0%d0%ba%d0%b0/sub/', 'it', 16 ), 'and printed encoded' );
+
 // --- Scripts: native letters and encoding ---
 $store = seed();
 assert_same( 'привет-мир', TranslatedAddresses::slugify( 'Привет, Мир!' ), 'Other scripts keep their letters' );

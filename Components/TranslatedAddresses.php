@@ -147,7 +147,7 @@ class TranslatedAddresses {
 			return self::error( 'empty_slug' );
 		}
 
-		$path = self::path_with_ancestors( $post, $locale, $slug );
+		$path = self::normalise( self::path_with_ancestors( $post, $locale, $slug ) );
 		if ( strlen( rawurlencode( $slug ) ) > self::MAX_SEGMENT || strlen( self::encode( $path ) ) > self::MAX_PATH ) {
 			return self::error( 'too_long' );
 		}
