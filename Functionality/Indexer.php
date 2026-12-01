@@ -1305,6 +1305,15 @@ class Indexer {
 	 * source of truth for the admin UI.
 	 */
 	public function status(): array {
+		return $this->queue->with_snapshot( fn (): array => $this->queue_status() );
+	}
+
+	/** Runs a read-only pass over the queue against one load of it. */
+	public function with_queue_snapshot( callable $read ) {
+		return $this->queue->with_snapshot( $read );
+	}
+
+	private function queue_status(): array {
 		$counts    = $this->queue->counts();
 		$reported  = get_option( self::REPORTED_OPTION, [] );
 		$reported  = is_array( $reported ) ? $reported : [];
@@ -1319,9 +1328,10 @@ class Indexer {
 		// miss row standing in for an indexed page counts only while no page
 		// row exists for that page and language.
 		$page_rows = [];
+		$canonical = [];
 		foreach ( array_merge( $rows, $this->queue->read_rows() ) as $row ) {
 			if ( self::MISS_OBJECT_TYPE !== (string) $row['object_type'] ) {
-				$url             = TranslationUrl::canonicalize( (string) $row['url'] );
+				$url             = $canonical[ $row['url'] ] ??= TranslationUrl::canonicalize( (string) $row['url'] );
 				$indexed[ $url ] = true;
 				if ( '' !== (string) ( $row['language'] ?? '' ) ) {
 					$page_rows[ $url . '|' . (string) $row['language'] ] = true;
@@ -1335,7 +1345,7 @@ class Indexer {
 				continue;
 			}
 			if ( self::MISS_OBJECT_TYPE === (string) $row['object_type'] ) {
-				$url = TranslationUrl::canonicalize( (string) $row['url'] );
+				$url = $canonical[ $row['url'] ] ??= TranslationUrl::canonicalize( (string) $row['url'] );
 				if ( ! isset( $indexed[ $url ] ) || isset( $page_rows[ $url . '|' . $language ] ) ) {
 					continue;
 				}

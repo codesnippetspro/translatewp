@@ -5,7 +5,8 @@ namespace TranslateWP\Components;
 /**
  * CPT-backed store for the warm-up index queue (spec C3 pinned shape: queue
  * table or CPT rows; this is the CPT variant, core APIs only, except the
- * batched bulk delete in delete_all(), see CleanupInventory).
+ * batched bulk delete in delete_all(), see CleanupInventory, and the
+ * snapshot read in load_snapshot()).
  * Rows are unique per (object_type, object_id, language) and move
  * extract → push → done, with a retry cap that dead-letters instead of
  * looping forever. Claim transitions are read-modify-write through the
@@ -13,6 +14,9 @@ namespace TranslateWP\Components;
  * and the remote API both dedupe pushed segments.
  */
 class IndexQueue {
+
+	private ?array $snapshot = null;
+	private array $snapshot_payloads = [];
 
 	public const POST_TYPE = 'twp_index_item';
 
@@ -36,8 +40,8 @@ class IndexQueue {
 	private const META_PAGE_TITLE  = '_twp_page_title';
 
 	/** The stored title as plain text, whatever a past version wrote. */
-	private static function stored_title( int $post_id ): string {
-		return PlainText::decode( (string) get_post_meta( $post_id, self::META_PAGE_TITLE, true ) );
+	private function stored_title( int $post_id ): string {
+		return PlainText::decode( (string) $this->meta( $post_id, self::META_PAGE_TITLE ) );
 	}
 	private const META_LANGUAGE    = '_twp_language';
 	private const META_STAGE       = '_twp_stage';
@@ -61,6 +65,28 @@ class IndexQueue {
 	// The lexicon and localizer versions a finished row was translated under.
 	private const META_LEXICON_VERSION   = '_twp_lexicon_version';
 	private const META_LOCALIZER_VERSION = '_twp_localizer_version';
+
+	// The row meta the admin status and page list read; a snapshot loads only these.
+	private const SNAPSHOT_META_KEYS = [
+		self::META_OBJECT_TYPE => true,
+		self::META_OBJECT_ID => true,
+		self::META_URL => true,
+		self::META_PAGE_TITLE => true,
+		self::META_LANGUAGE => true,
+		self::META_STAGE => true,
+		self::META_STATUS => true,
+		self::META_PRIORITY => true,
+		self::META_ATTEMPTS => true,
+		self::META_FAIL_REASON => true,
+		self::META_CLAIMED_AT => true,
+		self::META_STARTED_AT => true,
+		self::META_RETRANSLATE => true,
+		self::META_UPDATED_AT => true,
+		self::META_COLD_RETRIES => true,
+		self::META_TRANSLATED_AT => true,
+		self::META_RETRANSLATING => true,
+	];
+	private const SNAPSHOT_BATCH_SIZE = 1000;
 
 	public const STALE_GROUP_LEXICON   = 'lexicon';
 	public const STALE_GROUP_LOCALIZER = 'localizer';
@@ -396,26 +422,26 @@ class IndexQueue {
 	public function list_rows(): array {
 		$rows = [];
 
-		foreach ( $this->all_row_ids() as $post_id ) {
-			if ( self::READ_LANGUAGE === (string) get_post_meta( $post_id, self::META_LANGUAGE, true ) ) {
+		foreach ( $this->row_ids() as $post_id ) {
+			if ( self::READ_LANGUAGE === (string) $this->meta( $post_id, self::META_LANGUAGE ) ) {
 				continue;
 			}
 			$rows[] = [
 				'id'          => (int) $post_id,
-				'object_type' => (string) get_post_meta( $post_id, self::META_OBJECT_TYPE, true ),
-				'object_id'   => (int) get_post_meta( $post_id, self::META_OBJECT_ID, true ),
-				'url'         => TranslationUrl::rebase_to_home( (string) get_post_meta( $post_id, self::META_URL, true ) ),
-				'page_title'  => self::stored_title( $post_id ),
-				'language'    => (string) get_post_meta( $post_id, self::META_LANGUAGE, true ),
-				'stage'       => (string) get_post_meta( $post_id, self::META_STAGE, true ),
+				'object_type' => (string) $this->meta( $post_id, self::META_OBJECT_TYPE ),
+				'object_id'   => (int) $this->meta( $post_id, self::META_OBJECT_ID ),
+				'url'         => TranslationUrl::rebase_to_home( (string) $this->meta( $post_id, self::META_URL ) ),
+				'page_title'  => $this->stored_title( $post_id ),
+				'language'    => (string) $this->meta( $post_id, self::META_LANGUAGE ),
+				'stage'       => (string) $this->meta( $post_id, self::META_STAGE ),
 				'status'      => $this->row_status( $post_id ),
-				'retranslate' => (int) get_post_meta( $post_id, self::META_RETRANSLATE, true ) > 0,
-				'reason'      => (string) get_post_meta( $post_id, self::META_FAIL_REASON, true ),
-				'updated'     => (int) get_post_meta( $post_id, self::META_UPDATED_AT, true ),
-				'claimed_at'  => (int) get_post_meta( $post_id, self::META_CLAIMED_AT, true ),
-				'started_at'  => (int) get_post_meta( $post_id, self::META_STARTED_AT, true ),
+				'retranslate' => (int) $this->meta( $post_id, self::META_RETRANSLATE ) > 0,
+				'reason'      => (string) $this->meta( $post_id, self::META_FAIL_REASON ),
+				'updated'     => (int) $this->meta( $post_id, self::META_UPDATED_AT ),
+				'claimed_at'  => (int) $this->meta( $post_id, self::META_CLAIMED_AT ),
+				'started_at'  => (int) $this->meta( $post_id, self::META_STARTED_AT ),
 				'translated'  => $this->is_translated( $post_id ),
-				'cold_retries' => (int) get_post_meta( $post_id, self::META_COLD_RETRIES, true ),
+				'cold_retries' => (int) $this->meta( $post_id, self::META_COLD_RETRIES ),
 			];
 		}
 
@@ -429,7 +455,7 @@ class IndexQueue {
 	 */
 	public function is_translated( int $id ): bool {
 		return self::STATUS_DONE === $this->row_status( $id )
-			&& (int) get_post_meta( $id, self::META_TRANSLATED_AT, true ) > 0;
+			&& (int) $this->meta( $id, self::META_TRANSLATED_AT ) > 0;
 	}
 
 	public function mark_translated( array $ids ): void {
@@ -463,7 +489,7 @@ class IndexQueue {
 				'object_type' => (string) get_post_meta( $post_id, self::META_OBJECT_TYPE, true ),
 				'object_id'   => (int) get_post_meta( $post_id, self::META_OBJECT_ID, true ),
 				'url'         => TranslationUrl::rebase_to_home( (string) get_post_meta( $post_id, self::META_URL, true ) ),
-				'page_title'  => self::stored_title( $post_id ),
+				'page_title'  => $this->stored_title( $post_id ),
 				'language'    => (string) get_post_meta( $post_id, self::META_LANGUAGE, true ),
 				'updated'     => (int) get_post_meta( $post_id, self::META_UPDATED_AT, true ),
 			];
@@ -482,13 +508,14 @@ class IndexQueue {
 	 * delete the rest. Returns how many stale rows were removed.
 	 */
 	public function collapse_stale_duplicates(): int {
-		$by_key = [];
+		$by_key    = [];
+		$canonical = [];
 
-		foreach ( $this->all_row_ids() as $post_id ) {
-			$url       = (string) get_post_meta( $post_id, self::META_URL, true );
-			$language  = (string) get_post_meta( $post_id, self::META_LANGUAGE, true );
-			$canonical = TranslationUrl::canonicalize( $url );
-			$key       = ( '' !== $canonical ? $canonical : $url ) . "\n" . $language;
+		foreach ( $this->row_ids() as $post_id ) {
+			$url      = (string) $this->meta( $post_id, self::META_URL );
+			$language = (string) $this->meta( $post_id, self::META_LANGUAGE );
+			$canonical[ $url ] ??= TranslationUrl::canonicalize( $url );
+			$key      = ( '' !== $canonical[ $url ] ? $canonical[ $url ] : $url ) . "\n" . $language;
 
 			$by_key[ $key ][] = (int) $post_id;
 		}
@@ -505,6 +532,7 @@ class IndexQueue {
 
 			foreach ( $ids as $stale_id ) {
 				if ( wp_delete_post( $stale_id, true ) ) {
+					unset( $this->snapshot[ $stale_id ] );
 					$deleted++;
 				}
 			}
@@ -696,7 +724,7 @@ class IndexQueue {
 				'object_type' => (string) get_post_meta( $post_id, self::META_OBJECT_TYPE, true ),
 				'object_id'   => (int) get_post_meta( $post_id, self::META_OBJECT_ID, true ),
 				'url'         => TranslationUrl::rebase_to_home( (string) get_post_meta( $post_id, self::META_URL, true ) ),
-				'page_title'  => self::stored_title( $post_id ),
+				'page_title'  => $this->stored_title( $post_id ),
 				'language'    => (string) get_post_meta( $post_id, self::META_LANGUAGE, true ),
 				'stage'       => (string) get_post_meta( $post_id, self::META_STAGE, true ),
 				'priority'    => (int) get_post_meta( $post_id, self::META_PRIORITY, true ),
@@ -757,7 +785,7 @@ class IndexQueue {
 				'object_type' => (string) get_post_meta( $post_id, self::META_OBJECT_TYPE, true ),
 				'object_id'   => (int) get_post_meta( $post_id, self::META_OBJECT_ID, true ),
 				'url'         => TranslationUrl::rebase_to_home( (string) get_post_meta( $post_id, self::META_URL, true ) ),
-				'page_title'  => self::stored_title( $post_id ),
+				'page_title'  => $this->stored_title( $post_id ),
 				'language'    => (string) get_post_meta( $post_id, self::META_LANGUAGE, true ),
 				'stage'       => (string) get_post_meta( $post_id, self::META_STAGE, true ),
 				'priority'    => (int) get_post_meta( $post_id, self::META_PRIORITY, true ),
@@ -886,7 +914,7 @@ class IndexQueue {
 	public function read_rows(): array {
 		$rows = [];
 
-		foreach ( $this->all_row_ids() as $post_id ) {
+		foreach ( $this->row_ids() as $post_id ) {
 			if ( $this->is_finished_read_row( $post_id ) ) {
 				$rows[] = $this->read_row( $post_id );
 			}
@@ -963,21 +991,21 @@ class IndexQueue {
 	}
 
 	private function is_finished_read_row( int $post_id ): bool {
-		return self::READ_LANGUAGE === (string) get_post_meta( $post_id, self::META_LANGUAGE, true )
-			&& self::STAGE_READ === (string) get_post_meta( $post_id, self::META_STAGE, true )
+		return self::READ_LANGUAGE === (string) $this->meta( $post_id, self::META_LANGUAGE )
+			&& self::STAGE_READ === (string) $this->meta( $post_id, self::META_STAGE )
 			&& self::STATUS_DONE === $this->row_status( $post_id );
 	}
 
 	private function read_row( int $post_id ): array {
-		$items = json_decode( self::decode_payload( (string) get_post_field( 'post_content', $post_id ) ), true );
+		$items = $this->read_payload( $post_id );
 
 		return [
 			'id'          => $post_id,
-			'object_type' => (string) get_post_meta( $post_id, self::META_OBJECT_TYPE, true ),
-			'object_id'   => (int) get_post_meta( $post_id, self::META_OBJECT_ID, true ),
-			'url'         => TranslationUrl::rebase_to_home( (string) get_post_meta( $post_id, self::META_URL, true ) ),
-			'page_title'  => self::stored_title( $post_id ),
-			'priority'    => (int) get_post_meta( $post_id, self::META_PRIORITY, true ),
+			'object_type' => (string) $this->meta( $post_id, self::META_OBJECT_TYPE ),
+			'object_id'   => (int) $this->meta( $post_id, self::META_OBJECT_ID ),
+			'url'         => TranslationUrl::rebase_to_home( (string) $this->meta( $post_id, self::META_URL ) ),
+			'page_title'  => $this->stored_title( $post_id ),
+			'priority'    => (int) $this->meta( $post_id, self::META_PRIORITY ),
 			'items'       => is_array( $items ) ? array_values( array_filter( $items, 'is_array' ) ) : [],
 		];
 	}
@@ -990,13 +1018,13 @@ class IndexQueue {
 	public function changed_since_read_count(): int {
 		$changed = 0;
 
-		foreach ( $this->all_row_ids() as $post_id ) {
+		foreach ( $this->row_ids() as $post_id ) {
 			if ( ! $this->is_finished_read_row( $post_id ) ) {
 				continue;
 			}
 
-			$object_id  = (int) get_post_meta( $post_id, self::META_OBJECT_ID, true );
-			$updated_at = (int) get_post_meta( $post_id, self::META_UPDATED_AT, true );
+			$object_id  = (int) $this->meta( $post_id, self::META_OBJECT_ID );
+			$updated_at = (int) $this->meta( $post_id, self::META_UPDATED_AT );
 			if ( $object_id < 1 || $updated_at < 1 ) {
 				continue;
 			}
@@ -1064,8 +1092,8 @@ class IndexQueue {
 			'segments' => 0,
 		];
 
-		foreach ( $this->all_row_ids() as $post_id ) {
-			if ( self::READ_LANGUAGE !== (string) get_post_meta( $post_id, self::META_LANGUAGE, true ) ) {
+		foreach ( $this->row_ids() as $post_id ) {
+			if ( self::READ_LANGUAGE !== (string) $this->meta( $post_id, self::META_LANGUAGE ) ) {
 				continue;
 			}
 
@@ -1074,7 +1102,7 @@ class IndexQueue {
 				$counts['failed']++;
 			} elseif ( self::STATUS_DONE === $status ) {
 				$counts['pages']++;
-				$items              = json_decode( self::decode_payload( (string) get_post_field( 'post_content', $post_id ) ), true );
+				$items              = $this->read_payload( $post_id );
 				$counts['segments'] += is_array( $items ) ? count( $items ) : 0;
 			} else {
 				$counts['pending']++;
@@ -1096,8 +1124,8 @@ class IndexQueue {
 		$claimed_row = null;
 		$last_done   = null;
 
-		foreach ( $this->all_row_ids() as $post_id ) {
-			if ( self::READ_LANGUAGE !== (string) get_post_meta( $post_id, self::META_LANGUAGE, true ) ) {
+		foreach ( $this->row_ids() as $post_id ) {
+			if ( self::READ_LANGUAGE !== (string) $this->meta( $post_id, self::META_LANGUAGE ) ) {
 				continue;
 			}
 
@@ -1121,10 +1149,10 @@ class IndexQueue {
 		$current_id = $claimed_row ?? $last_done;
 		$current    = null;
 		if ( null !== $current_id ) {
-			$title = self::stored_title( $current_id );
-			$path  = (string) wp_parse_url( TranslationUrl::rebase_to_home( (string) get_post_meta( $current_id, self::META_URL, true ) ), PHP_URL_PATH );
+			$title = $this->stored_title( $current_id );
+			$path  = (string) wp_parse_url( TranslationUrl::rebase_to_home( (string) $this->meta( $current_id, self::META_URL ) ), PHP_URL_PATH );
 			if ( '' === $title ) {
-				$object_id = (int) get_post_meta( $current_id, self::META_OBJECT_ID, true );
+				$object_id = (int) $this->meta( $current_id, self::META_OBJECT_ID );
 				if ( $object_id > 0 ) {
 					$title = PlainText::title( $object_id );
 				}
@@ -1245,7 +1273,7 @@ class IndexQueue {
 				'object_type' => (string) get_post_meta( $post_id, self::META_OBJECT_TYPE, true ),
 				'object_id'   => (int) get_post_meta( $post_id, self::META_OBJECT_ID, true ),
 				'url'         => TranslationUrl::rebase_to_home( (string) get_post_meta( $post_id, self::META_URL, true ) ),
-				'page_title'  => self::stored_title( $post_id ),
+				'page_title'  => $this->stored_title( $post_id ),
 				'language'    => (string) get_post_meta( $post_id, self::META_LANGUAGE, true ),
 				'priority'    => 0,
 			];
@@ -1318,7 +1346,7 @@ class IndexQueue {
 	 * list stay in the queue but are not worked on, listed or retried.
 	 */
 	private function is_target_row( int $post_id ): bool {
-		return self::is_target_row_language( (string) get_post_meta( $post_id, self::META_LANGUAGE, true ) );
+		return self::is_target_row_language( (string) $this->meta( $post_id, self::META_LANGUAGE ) );
 	}
 
 	public static function is_target_row_language( string $language ): bool {
@@ -1336,12 +1364,12 @@ class IndexQueue {
 	public function failed_items( ?string $language = null ): array {
 		$items = [];
 
-		foreach ( $this->all_row_ids() as $post_id ) {
+		foreach ( $this->row_ids() as $post_id ) {
 			if ( self::STATUS_DEAD !== $this->row_status( $post_id ) || ! $this->is_target_row( $post_id ) ) {
 				continue;
 			}
 
-			$row_language = (string) get_post_meta( $post_id, self::META_LANGUAGE, true );
+			$row_language = (string) $this->meta( $post_id, self::META_LANGUAGE );
 			if ( null !== $language && $row_language !== $language ) {
 				continue;
 			}
@@ -1349,11 +1377,11 @@ class IndexQueue {
 			$items[] = [
 				'id'          => (int) $post_id,
 				'language'    => $row_language,
-				'url'         => TranslationUrl::rebase_to_home( (string) get_post_meta( $post_id, self::META_URL, true ) ),
-				'object_type' => (string) get_post_meta( $post_id, self::META_OBJECT_TYPE, true ),
-				'object_id'   => (int) get_post_meta( $post_id, self::META_OBJECT_ID, true ),
-				'reason'      => (string) get_post_meta( $post_id, self::META_FAIL_REASON, true ),
-				'attempts'    => (int) get_post_meta( $post_id, self::META_ATTEMPTS, true ),
+				'url'         => TranslationUrl::rebase_to_home( (string) $this->meta( $post_id, self::META_URL ) ),
+				'object_type' => (string) $this->meta( $post_id, self::META_OBJECT_TYPE ),
+				'object_id'   => (int) $this->meta( $post_id, self::META_OBJECT_ID ),
+				'reason'      => (string) $this->meta( $post_id, self::META_FAIL_REASON ),
+				'attempts'    => (int) $this->meta( $post_id, self::META_ATTEMPTS ),
 			];
 		}
 
@@ -1581,11 +1609,13 @@ class IndexQueue {
 	 * Per-language aggregate: [ language => [ total, done, dead, pending_extract, pending_push ] ].
 	 */
 	public function counts(): array {
-		$counts = [];
+		$counts  = [];
+		$targets = [];
 
-		foreach ( $this->all_row_ids() as $post_id ) {
-			$language = (string) get_post_meta( $post_id, self::META_LANGUAGE, true );
-			if ( ! self::is_target_row_language( $language ) ) {
+		foreach ( $this->row_ids() as $post_id ) {
+			$language = (string) $this->meta( $post_id, self::META_LANGUAGE );
+			$targets[ $language ] ??= self::is_target_row_language( $language );
+			if ( ! $targets[ $language ] ) {
 				continue;
 			}
 			if ( ! isset( $counts[ $language ] ) ) {
@@ -1607,9 +1637,9 @@ class IndexQueue {
 			$status = $this->row_status( $post_id );
 			if ( self::STATUS_DONE === $status ) {
 				$counts[ $language ]['done']++;
-				if ( (int) get_post_meta( $post_id, self::META_TRANSLATED_AT, true ) > 0 ) {
+				if ( (int) $this->meta( $post_id, self::META_TRANSLATED_AT ) > 0 ) {
 					$counts[ $language ]['translated']++;
-				} elseif ( (int) get_post_meta( $post_id, self::META_RETRANSLATING, true ) > 0 ) {
+				} elseif ( (int) $this->meta( $post_id, self::META_RETRANSLATING ) > 0 ) {
 					// Pushed again but not yet confirmed: still the retranslation.
 					$counts[ $language ]['retranslating']++;
 				} else {
@@ -1618,14 +1648,14 @@ class IndexQueue {
 			} elseif ( self::STATUS_DEAD === $status ) {
 				$counts[ $language ]['dead']++;
 			} else {
-				if ( self::STAGE_EXTRACT === (string) get_post_meta( $post_id, self::META_STAGE, true ) ) {
+				if ( self::STAGE_EXTRACT === (string) $this->meta( $post_id, self::META_STAGE ) ) {
 					$counts[ $language ]['pending_extract']++;
 				} else {
 					$counts[ $language ]['pending_push']++;
 				}
-				if ( (int) get_post_meta( $post_id, self::META_COLD_RETRIES, true ) > 0 ) {
+				if ( (int) $this->meta( $post_id, self::META_COLD_RETRIES ) > 0 ) {
 					$counts[ $language ]['repairing']++;
-				} elseif ( (int) get_post_meta( $post_id, self::META_RETRANSLATE, true ) > 0 ) {
+				} elseif ( (int) $this->meta( $post_id, self::META_RETRANSLATE ) > 0 ) {
 					$counts[ $language ]['retranslating']++;
 				}
 			}
@@ -1691,8 +1721,86 @@ class IndexQueue {
 		return $ids ? (int) $ids[0] : null;
 	}
 
-	private function all_row_ids(): array {
-		$ids = array_map(
+	/**
+	 * Runs a read-only pass over the queue against one load of its rows and
+	 * the meta the admin reads, instead of priming every meta value of every
+	 * row, which on a large queue costs more time and memory than the pass.
+	 * Nothing inside may write a row except by deleting it. The snapshot reads
+	 * the meta table directly, past get_post_metadata filters and the object cache.
+	 */
+	public function with_snapshot( callable $read ) {
+		if ( null !== $this->snapshot ) {
+			return $read();
+		}
+
+		$this->snapshot = $this->load_snapshot();
+		try {
+			return $read();
+		} finally {
+			$this->snapshot = null;
+			$this->snapshot_payloads = [];
+		}
+	}
+
+	private function load_snapshot(): array {
+		global $wpdb;
+
+		$ids      = $this->queue_post_ids();
+		$snapshot = array_fill_keys( $ids, [] );
+		$keys     = implode( ',', array_fill( 0, count( self::SNAPSHOT_META_KEYS ), '%s' ) );
+
+		// The concatenated clauses hold only placeholders.
+		// phpcs:disable WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery.NoCaching
+		foreach ( array_chunk( $ids, self::SNAPSHOT_BATCH_SIZE ) as $chunk ) {
+			$in   = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
+			$meta = (array) $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT post_id, meta_key, meta_value FROM {$wpdb->postmeta} WHERE post_id IN ({$in}) AND meta_key IN ({$keys}) ORDER BY meta_id ASC",
+					array_merge( $chunk, array_keys( self::SNAPSHOT_META_KEYS ) )
+				),
+				ARRAY_N
+			);
+			foreach ( $meta as [ $post_id, $key, $value ] ) {
+				// get_post_meta() returns the first value stored under a key.
+				if ( ! array_key_exists( $key, $snapshot[ (int) $post_id ] ) ) {
+					$snapshot[ (int) $post_id ][ $key ] = maybe_unserialize( $value );
+				}
+			}
+		}
+		// phpcs:enable
+
+		return $snapshot;
+	}
+
+	private function row_ids(): array {
+		return null !== $this->snapshot ? array_keys( $this->snapshot ) : $this->all_row_ids();
+	}
+
+	/** One meta value of a row, as get_post_meta( $post_id, $key, true ) returns it. */
+	private function meta( int $post_id, string $key ) {
+		if ( null !== $this->snapshot && isset( $this->snapshot[ $post_id ], self::SNAPSHOT_META_KEYS[ $key ] ) ) {
+			return $this->snapshot[ $post_id ][ $key ] ?? '';
+		}
+
+		return get_post_meta( $post_id, $key, true );
+	}
+
+	/** A row's stored payload decoded, once per snapshot. */
+	private function read_payload( int $post_id ) {
+		if ( null !== $this->snapshot && array_key_exists( $post_id, $this->snapshot_payloads ) ) {
+			return $this->snapshot_payloads[ $post_id ];
+		}
+
+		$payload = json_decode( self::decode_payload( (string) get_post_field( 'post_content', $post_id ) ), true );
+		if ( null !== $this->snapshot ) {
+			$this->snapshot_payloads[ $post_id ] = $payload;
+		}
+
+		return $payload;
+	}
+
+	private function queue_post_ids(): array {
+		return array_map(
 			'intval',
 			get_posts(
 				[
@@ -1703,6 +1811,10 @@ class IndexQueue {
 				]
 			)
 		);
+	}
+
+	private function all_row_ids(): array {
+		$ids = $this->queue_post_ids();
 
 		// One batched meta query instead of N+1 lookups on every scan.
 		if ( $ids && function_exists( 'update_meta_cache' ) ) {
@@ -1713,6 +1825,6 @@ class IndexQueue {
 	}
 
 	private function row_status( int $post_id ): string {
-		return (string) get_post_meta( $post_id, self::META_STATUS, true );
+		return (string) $this->meta( $post_id, self::META_STATUS );
 	}
 }
