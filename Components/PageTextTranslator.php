@@ -208,11 +208,18 @@ class PageTextTranslator {
 			if ( null !== $join ) {
 				$page_text = $normalized[ self::normalize( $page ) ] ?? null;
 				$site_text = $normalized[ $site ] ?? null;
+				$whole     = $normalized[ $title ] ?? null;
+				if ( null !== $whole ) {
+					// A stored whole title wins, unless it still carries the
+					// site name as written while the site name has a translation.
+					if ( null === $site_text || $site_text === $site || false === strpos( $whole, $site ) ) {
+						return $whole;
+					}
+
+					return null !== $page_text ? $join( $page_text, $site_text ) : str_replace( $site, $site_text, $whole );
+				}
 				if ( null !== $page_text ) {
 					return $join( $page_text, $site_text ?? $site );
-				}
-				if ( isset( $normalized[ $title ] ) ) {
-					return $normalized[ $title ];
 				}
 
 				return null !== $site_text ? $join( $page, $site_text ) : null;
