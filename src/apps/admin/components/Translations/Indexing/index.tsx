@@ -76,19 +76,34 @@ export const LanguagesIndexing = () =>
         return () => window.clearInterval(timer);
     }, [isRunning]);
 
-    const refreshStatus = async () =>
+    const statusRequestRef = useRef<Promise<void> | null>(null);
+
+    // One status request at a time: a refresh asked for while one is running
+    // waits for that one instead of starting another.
+    const refreshStatus = (): Promise<void> =>
     {
-        try
+        if (statusRequestRef.current)
         {
-            const nextStatus = await fetchIndexStatus();
-            setStatus(nextStatus);
-            setPinsState(nextStatus.pins ?? []);
-            setStatusFailed(false);
+            return statusRequestRef.current;
         }
-        catch
+
+        const request = (async () =>
         {
-            setStatusFailed(true);
-        }
+            try
+            {
+                const nextStatus = await fetchIndexStatus();
+                setStatus(nextStatus);
+                setPinsState(nextStatus.pins ?? []);
+                setStatusFailed(false);
+            }
+            catch
+            {
+                setStatusFailed(true);
+            }
+        })().finally(() => { statusRequestRef.current = null; });
+        statusRequestRef.current = request;
+
+        return request;
     };
 
     const handlePinSearch = async (term: string) =>
@@ -179,12 +194,22 @@ export const LanguagesIndexing = () =>
     useEffect(() =>
     {
         mountedRef.current = true;
-        void refreshStatus();
-        const interval = window.setInterval(() => void refreshStatus(), STATUS_POLL_MS);
+        let stopped = false;
+        let timer: number | undefined;
+        const poll = async () =>
+        {
+            await refreshStatus();
+            if (!stopped)
+            {
+                timer = window.setTimeout(() => void poll(), STATUS_POLL_MS);
+            }
+        };
+        void poll();
 
         return () =>
         {
-            window.clearInterval(interval);
+            stopped = true;
+            window.clearTimeout(timer);
             extractingRef.current = false;
             mountedRef.current = false;
         };

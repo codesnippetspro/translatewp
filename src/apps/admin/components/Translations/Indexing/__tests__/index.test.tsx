@@ -260,8 +260,8 @@ describe('LanguagesIndexing before the site status is known', () =>
         expect(callsTo('/read-site')).toHaveLength(1);
         expect(callsTo('/claim-extract').length).toBeGreaterThan(0);
         expect(callsTo('/start-translation')).toHaveLength(1);
-        // The tab polls the status itself: the read adds no request of its own.
-        expect(callsTo('/status')).toHaveLength(2);
+        // The first status request is still running: the read and its closing refresh start no other.
+        expect(callsTo('/status')).toHaveLength(1);
     });
 
     it('reads the site when the status failed to load', async () =>
