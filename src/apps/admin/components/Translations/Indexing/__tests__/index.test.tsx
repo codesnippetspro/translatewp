@@ -331,6 +331,54 @@ describe('LanguagesIndexing before the site status is known', () =>
         expect(callsTo('/claim-extract')).toHaveLength(1);
     });
 
+    it('starts no second read while the status fails with the confirmation open', async () =>
+    {
+        let failMountStatus: (error: Error) => void = () => undefined;
+        let finishFirstClaim: (value: { rows: never[] }) => void = () => undefined;
+        let statusCalls = 0;
+        let claimsInFlight = 0;
+        let mostClaimsInFlight = 0;
+        apiFetchMock.mockImplementation((options: { path: string }) =>
+        {
+            if (options.path.endsWith('/status'))
+            {
+                statusCalls++;
+                return 1 === statusCalls
+                    ? new Promise((_resolve, reject) => { failMountStatus = reject; })
+                    : Promise.reject(new Error('status failed'));
+            }
+            if (options.path.endsWith('/claim-extract'))
+            {
+                claimsInFlight++;
+                mostClaimsInFlight = Math.max(mostClaimsInFlight, claimsInFlight);
+                const claim = 1 === callsTo('/claim-extract').length
+                    ? new Promise<{ rows: never[] }>(resolve => { finishFirstClaim = resolve; })
+                    : Promise.resolve({ rows: [] as never[] });
+                return claim.finally(() => { claimsInFlight--; });
+            }
+            if (options.path.endsWith('/read-site')) return Promise.resolve({ queued: 2 });
+            if (options.path.endsWith('/start-translation')) return Promise.resolve({ queued: 0 });
+            return new Promise(() => undefined);
+        });
+        await mountTab();
+
+        await click(readButton());
+        await act(async () => { failMountStatus(new Error('status failed')); });
+        await flush();
+        expect(callsTo('/claim-extract')).toHaveLength(1);
+
+        await confirmReadAgain();
+        await flush();
+        expect(callsTo('/read-site')).toHaveLength(0);
+
+        await act(async () => { finishFirstClaim({ rows: [] }); });
+        await flush();
+
+        expect(mostClaimsInFlight).toBe(1);
+        expect(callsTo('/read-site')).toHaveLength(1);
+        expect(callsTo('/start-translation')).toHaveLength(1);
+    });
+
     it('claims unknown waiting pages once, not again after a read', async () =>
     {
         let now = 1_000_000;

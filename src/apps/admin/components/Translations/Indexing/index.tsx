@@ -56,6 +56,7 @@ export const LanguagesIndexing = () =>
     const waitingReadStartedAtRef = useRef(0);
     const waitingReadStoppedRef = useRef(false);
     const unknownWaitingReadRef = useRef(false);
+    const waitingReadRunRef = useRef<Promise<void> | null>(null);
     const pinSelectRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() =>
@@ -200,6 +201,13 @@ export const LanguagesIndexing = () =>
             if (!confirmed) { return; }
         }
 
+        // A read of waiting pages that started while the dialog was open
+        // finishes first: one tab never runs two extraction loops.
+        while (waitingReadRunRef.current)
+        {
+            await waitingReadRunRef.current;
+        }
+
         // A full read covers whatever was waiting to be read.
         unknownWaitingReadRef.current = true;
         extractingRef.current = true;
@@ -279,7 +287,8 @@ export const LanguagesIndexing = () =>
         }
 
         unknownWaitingReadRef.current = unknownWaitingReadRef.current || unknownWaiting;
-        void handleReadWaitingPages();
+        waitingReadRunRef.current = handleReadWaitingPages()
+            .finally(() => { waitingReadRunRef.current = null; });
     }, [waitingReads, statusFailed, isRunning]);
 
     const handleStopIndexing = () =>
