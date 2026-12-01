@@ -340,14 +340,16 @@ class TranslatedAddresses {
 		return self::$by_object[ $object_id ][ $locale ] ?? '';
 	}
 
-	/** Whether any page has a translated address in the language. */
-	public static function has_any( string $locale ): bool {
-		if ( ! self::enabled() ) {
-			return false;
-		}
+	/** The languages in which at least one page has a translated address. */
+	public static function locales_with_addresses(): array {
 		self::$locales ??= self::store()->active_locales();
 
-		return in_array( $locale, self::$locales, true );
+		return self::$locales;
+	}
+
+	/** Whether any page has a translated address in the language. */
+	public static function has_any( string $locale ): bool {
+		return self::enabled() && in_array( $locale, self::locales_with_addresses(), true );
 	}
 
 	/** The permalink of a post as the source language prints it. */
