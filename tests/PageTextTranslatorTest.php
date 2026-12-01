@@ -126,6 +126,36 @@ $result = PageTextTranslator::translate( '<p>Contact</p>', [] );
 assert_same( '<p>Contact</p>', $result['html'], 'With no translations the page is unchanged' );
 assert_same( 1, $result['missing'], 'With no translations the text is missing' );
 
+// --- A title carrying the site name is translated as the browser translates it: page title and site name apart ---
+$GLOBALS['wp_test_bloginfo']['name'] = 'Dance Studio';
+$head = '<title>Contact &#8211; Dance Studio</title><meta property="og:title" content="Contact &#8211; Dance Studio">';
+$title_map = [ 'Contact' => 'Kontakt', 'Dance Studio' => 'Tanzstudio' ];
+$result = PageTextTranslator::translate( $head, $title_map );
+assert_same( '<title>Kontakt – Tanzstudio</title><meta property="og:title" content="Kontakt – Tanzstudio">', html_entity_decode( $result['html'], ENT_QUOTES | ENT_HTML5, 'UTF-8' ), 'The page title and the site name are translated apart in <title> and og:title' );
+$result = PageTextTranslator::translate( $head, [ 'Contact' => 'Kontakt' ] );
+assert_same( '<title>Kontakt – Dance Studio</title>', html_entity_decode( explode( '</title>', $result['html'] )[0], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) . '</title>', 'A site name with no translation stays as written' );
+$result = PageTextTranslator::translate( '<title>Dance Studio | Contact</title>', $title_map );
+assert_same( '<title>Tanzstudio | Kontakt</title>', $result['html'], 'A site name at the start is handled too' );
+$decoded = static fn ( string $html ): string => html_entity_decode( $html, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+$surfaces = static function ( string $html ) use ( $decoded ): array {
+	preg_match( '/<title>(.*?)<\/title>/s', $html, $title );
+	preg_match( '/property="og:title" content="([^"]*)"/', $html, $og );
+	preg_match( '/name="twitter:title" content="([^"]*)"/', $html, $tw );
+
+	return [ $decoded( $title[1] ?? '' ), $decoded( $og[1] ?? '' ), $decoded( $tw[1] ?? '' ) ];
+};
+$three = '<title>Contact &#8211; Dance Studio</title><meta property="og:title" content="Contact &#8211; Dance Studio"><meta name="twitter:title" content="Contact &#8211; Dance Studio">';
+$all_meta = [ 'og:title', 'twitter:title' ];
+$run = static fn ( array $map ): array => $surfaces( PageTextTranslator::translate( $three, $map, [], $all_meta )['html'] );
+assert_same( [ 'Whole title', 'Whole title', 'Whole title' ], $run( [ 'Contact – Dance Studio' => 'Whole title' ] ), 'A stored whole title serves on all three surfaces' );
+assert_same( [ 'Custom reviewed title', 'Custom reviewed title', 'Custom reviewed title' ], $run( [ 'Contact' => 'Kontakt', 'Dance Studio' => 'Tanzstudio', 'Contact – Dance Studio' => 'Custom reviewed title' ] ), 'A reviewed whole title wins over the pieces' );
+assert_same( [ 'Kontakt – Tanzstudio', 'Kontakt – Tanzstudio', 'Kontakt – Tanzstudio' ], $run( [ 'Contact' => 'Kontakt', 'Dance Studio' => 'Tanzstudio', 'Contact – Dance Studio' => 'Kontakt – Dance Studio' ] ), 'A whole title that still carries the source site name uses the translated site name' );
+assert_same( [ 'Kontakt – Tanzstudio', 'Kontakt – Tanzstudio', 'Kontakt – Tanzstudio' ], $run( [ 'Contact' => 'Kontakt', 'Dance Studio' => 'Tanzstudio' ] ), 'Pieces alone compose on all three surfaces' );
+assert_same( [ 'Kontakt – Dance Studio', 'Kontakt – Dance Studio', 'Kontakt – Dance Studio' ], $run( [ 'Contact – Dance Studio' => 'Kontakt – Dance Studio' ] ), 'A whole title keeps the site name as written when the site name has no translation' );
+$result = PageTextTranslator::translate( '<title>Contact</title>', [ 'Dance Studio' => 'Tanzstudio' ] );
+assert_same( '<title>Contact</title>', $result['html'], 'A title without the site name is looked up whole' );
+$GLOBALS['wp_test_bloginfo']['name'] = '';
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "PageTextTranslatorTest: {$failures} assertion(s) failed\n" );
 	exit( 1 );

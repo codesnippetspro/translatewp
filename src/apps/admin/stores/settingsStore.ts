@@ -29,7 +29,7 @@ export type SwitcherSettings = {
     trigger: 'name_flag' | 'flag' | 'icon';
     show_flag: boolean;
     native_names: boolean;
-    regional_names: 'full' | 'short';
+    regional_names: 'full' | 'short' | 'code';
     pending_message?: string;
     anchor_fallback?: 'floating' | 'none';
     // Stored as "hide"; the settings show it as Support TranslateWP, on when the line shows.
@@ -275,7 +275,7 @@ const normalizeSwitcherSettings = (value: unknown): SwitcherSettings =>
         icon_size: normalizeNonNegativeInt(incomingSettings.icon_size, DEFAULT_SWITCHER_ICON_SIZE),
         font_size: resolveSwitcherFontSize(incomingSettings.font_size),
         padding: normalizeNonNegativeInt(incomingSettings.padding, DEFAULT_SWITCHER_PADDING),
-        regional_names: incomingSettings.regional_names === 'short' ? 'short' : 'full',
+        regional_names: incomingSettings.regional_names === 'short' || incomingSettings.regional_names === 'code' ? incomingSettings.regional_names : 'full',
         background_style: incomingSettings.background_style === 'transparent' || incomingSettings.background_style === 'glass' ? incomingSettings.background_style : 'solid',
         pending_message: typeof incomingSettings.pending_message === 'string' ? incomingSettings.pending_message : '',
         anchor_fallback: incomingSettings.anchor_fallback === 'none' ? 'none' : 'floating',

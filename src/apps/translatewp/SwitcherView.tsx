@@ -9,7 +9,7 @@ import { ArrowUpRight, ChevronDown, Heart, Lock, Pencil, RefreshCw, Settings, Mo
 import { resolveSwitcherChrome, resolveSwitcherPosition } from '@/apps/translatewp/resolveSwitcherChrome';
 import { resolveFrontendSlot } from '@/shared/host/frontend';
 import { editMode, useEditMode } from '@/apps/translatewp/editMode';
-import { dragHint, useDragHintDone } from '@/apps/translatewp/dragHint';
+import { dragHint, placementHint, useDragHintDone, usePlacementHintDone } from '@/apps/translatewp/dragHint';
 import { retranslatePage, updateAdminData } from '@/shared/api/admin';
 import { managerCan, opensEditMode } from '@/apps/translatewp/managerAccess';
 import { flagEmoji } from '@/shared/lib/languages/flagEmoji';
@@ -125,7 +125,8 @@ export function SwitcherView({
     const switcherType = switcher?.type === 'native_select' ? 'native_select' : 'dropdown';
     const selectedType = switcher?.selected_type ?? switcher?.type ?? 'dropdown';
     // A selected Side tab sits on a screen edge, so it offers no place in the page content.
-    const placesInContent = selectedType !== 'side_tab';
+    // A switcher already placed in the page is a dropdown there, so it keeps its placement menu.
+    const placesInContent = selectedType !== 'side_tab' || variant === 'inline';
     // A side tab only exists on a screen edge; placed in the page it is the dropdown.
     const sideTab = variant !== 'inline' && switcher?.type === 'side_tab';
     const tabPlace = resolveSideTabPosition(switcher ?? {}, 'desktop');
@@ -135,13 +136,17 @@ export function SwitcherView({
     const nativeAdmin = switcherType === 'native_select' && canManage;
     const showFlag = switcher?.show_flag !== false;
     const nativeNames = switcher?.native_names !== false;
-    const regionalNames = switcher?.regional_names === 'short' ? 'short' : 'full';
+    const regionalNames = switcher?.regional_names === 'short' || switcher?.regional_names === 'code' ? switcher.regional_names : 'full';
     const iconStyle = switcher?.icon_style ?? 'rectangle';
     // The closed switcher shows the selected language's flag and
     // native name by default; "Flag only" and "Icon only" are the others.
     const selectedLanguage = languages.find((lang) => lang.locale === selectedLocale)
         ?? { locale: selectedLocale };
     const selectedLabel = switcherLabel(selectedLanguage, { nativeNames, regionalNames, flagShown: showFlag });
+    // A code reads as letters to a screen reader, so the full name stays the accessible name.
+    const codesOnly = regionalNames === 'code';
+    const spokenName = (lang: { locale: string; switcher_label?: string }): string | undefined =>
+        codesOnly ? switcherLabel(lang, { nativeNames, regionalNames: 'full' }) : undefined;
     const { insetPx, iconSizePx, triggerSizePx } = resolveSwitcherChrome(switcher ?? {});
     const selectedFlag = showFlag ? getCountryFlagFromLocale(selectedLocale, { iconStyle, sizePx: iconSizePx }) : null;
     const requestedTrigger = switcher?.trigger === 'flag' || switcher?.trigger === 'icon' ? switcher.trigger : 'name_flag';
@@ -199,9 +204,12 @@ export function SwitcherView({
 	const placementHandle = variant === 'inline' && can.settings;
 	// Once dismissed, the line gives way to a small round handle on the trigger's corner.
 	const dragHintDismissed = useDragHintDone();
+	const placementHintDismissed = usePlacementHintDone();
 	const positioningNotice = dragEnabled && !dragHintDismissed
 		? __('Drag the switcher to move it. It stays where you let go, on every page.', 'translate')
-		: null;
+		: (placementHandle && editing && !placementHintDismissed
+			? __('Open the menu and choose Switcher placement to move this switcher or anchor it to another element.', 'translate')
+			: null);
     const visibleNotice = notice ?? positioningNotice;
 
     useEffect(() =>
@@ -868,6 +876,7 @@ export function SwitcherView({
                             <option
                                 key={lang.locale}
                                 value={lang.locale}
+                                aria-label={spokenName(lang)}
                             >
                                 { `${ showFlag && flagEmoji(lang.locale) !== '' ? `${flagEmoji(lang.locale)} ` : '' }${ switcherLabel(lang, { nativeNames, regionalNames, flagShown: showFlag }) }` }
                             </option>
@@ -899,10 +908,10 @@ export function SwitcherView({
                         className="twp-trigger"
                         ref={triggerRef}
                         data-twp-trigger={trigger}
-                        aria-label={trigger === 'name_flag'
+                        aria-label={trigger === 'name_flag' && !codesOnly
                             ? undefined
                             /* translators: %s: the selected language, for example "English". */
-                            : sprintf(__('Language: %s', 'translate'), selectedLabel)}
+                            : sprintf(__('Language: %s', 'translate'), spokenName(selectedLanguage) ?? selectedLabel)}
                         style={{ '--twp-sweep-start': `${sweepStart}deg` } as React.CSSProperties}
                         onClick={() => onOpenChange(!isOpen)}
                     >
@@ -936,6 +945,7 @@ export function SwitcherView({
                                             type="button"
                                             role="option"
                                             aria-selected={isSelected}
+                                            aria-label={spokenName(lang)}
                                             data-selected={isSelected}
                                             className="twp-dropdown-item"
                                             onClick={() => onLanguageSelect(lang)}
@@ -967,7 +977,7 @@ export function SwitcherView({
                                         <span>{ editing ? __('Exit edit mode', 'translate') : __('Edit mode', 'translate') }</span>
                                     </button>
                                     { editing && (entitled && AdminMenu ? (
-                                        <AdminMenu onClose={() => onOpenChange(false)} switcherType={selectedType} />
+                                        <AdminMenu onClose={() => onOpenChange(false)} switcherType={variant === 'inline' && selectedType === 'side_tab' ? 'dropdown' : selectedType} />
                                     ) : (
                                         <>
                                             { ([
@@ -1107,7 +1117,7 @@ export function SwitcherView({
 								type="button"
 								className="twp-toast-close"
 								aria-label={ __('Dismiss message', 'translate') }
-								onClick={notice ? onDismissNotice : () => dragHint.finish()}
+								onClick={notice ? onDismissNotice : () => (dragEnabled ? dragHint : placementHint).finish()}
 							>
 								&times;
 							</button>

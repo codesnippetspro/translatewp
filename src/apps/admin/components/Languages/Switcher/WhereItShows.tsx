@@ -7,7 +7,7 @@ import { EDIT_MODE_PARAM } from '@/apps/translatewp/editMode';
 import { useAdminSettingsStore } from '@/apps/admin/stores/settingsStore';
 import type { FloatingSwitcherPosition, SideTabEdge } from '@/shared/lib/switcherPosition';
 import { resolveSideTabPosition } from '@/apps/translatewp/sideTab';
-import { renderedSwitcherType } from '@/apps/admin/components/Languages/Switcher/renderedType';
+import { renderedSwitcherType, sitePlacedInPage } from '@/apps/admin/components/Languages/Switcher/renderedType';
 import { CopyCode } from '@/shared/components/copyCode';
 import { ProMarker } from '@/shared/components/pro/ProMarker';
 import { ProLock } from '@/shared/components/pro/ProLock';
@@ -81,7 +81,8 @@ export const WhereItShows = () =>
     const proActive = isProActive(getProState());
 
     // Each type keeps its own place; the row names and resets the one in use.
-    const sideTab = renderedSwitcherType(switcher.type) === 'side_tab';
+    const placed = Boolean(switcher.inline_placement);
+    const sideTab = !sitePlacedInPage(switcher) && renderedSwitcherType(switcher.type) === 'side_tab';
     const saved = sideTab ? switcher.side_tab_position ?? null : switcher.floating_position ?? null;
     const place = sideTab ? edgeLabel(resolveSideTabPosition(switcher, 'desktop').edge) : anchorLabel(switcher.floating_position?.anchor);
 
@@ -92,31 +93,39 @@ export const WhereItShows = () =>
     return (
         <section
             data-twp-where-it-shows
+            data-twp-placed={placed ? 'true' : undefined}
             className="flex flex-col gap-4"
             aria-labelledby="twp-switcher-placement"
         >
             <div className="flex flex-col gap-1">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <h3 id="twp-switcher-placement" className="text-sm! font-bold! text-translatewp-neutral! m-0!">
-                        {sideTab ? __('Side tab', 'translate') : __('Floating switcher', 'translate')}
+                        {placed ? __('Placed in the page', 'translate') : sideTab ? __('Side tab', 'translate') : __('Floating switcher', 'translate')}
                     </h3>
-                    {saved && (
+                    {!placed && saved && (
                         <Button variant="secondary" className="rounded-sm!" size="small" onClick={resetPosition}>{__('Reset position', 'translate')}</Button>
                     )}
                 </div>
-                <span className="text-sm text-translatewp-muted!">
+                {placed ? (
+                    <span className="text-sm text-translatewp-muted!" data-twp-placed-current>
+                        {/* translators: %s: where the switcher is placed in the page, such as "Footer". */}
+                        {sprintf(switcher.anchor_fallback === 'none'
+                            ? __('Current: %s. Pages without that spot show no switcher.', 'translate')
+                            : __('Current: %s. Pages without that spot show the floating switcher.', 'translate'), inlineLabel(switcher.inline_placement))}
+                    </span>
+                ) : <span className="text-sm text-translatewp-muted!">
                     {saved
                         /* translators: %s: a corner of the browser window, such as "Bottom left", or an edge, such as "left edge". */
                         ? sprintf(__('Current position: %s, where you placed it in edit mode.', 'translate'), place)
                         /* translators: %s: a corner of the browser window, such as "Top right", or an edge, such as "bottom edge". */
                         : sprintf(__('Current position: %s, the default.', 'translate'), place)}
-                </span>
+                </span>}
                 <span className="text-sm text-translatewp-muted!">
                     {__('Move the switcher from edit mode on your site, or add it inside the page.', 'translate')}
                 </span>
             </div>
 
-            <details className="group rounded-sm border border-translatewp-border! bg-white px-4" data-twp-placement-details>
+            <details className="group rounded-sm border border-translatewp-border! bg-white px-4" data-twp-placement-details open={placed || undefined}>
                 <summary className="cursor-pointer py-3 text-sm font-bold text-translatewp-neutral!">{__('Add it to your site', 'translate')}</summary>
                 <div className="flex flex-col border-t border-translatewp-border! py-3">
                 <Row title={__('Widget', 'translate')}>

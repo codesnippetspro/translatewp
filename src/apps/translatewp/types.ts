@@ -27,7 +27,7 @@ export type PublicSwitcherSettings = {
     trigger?: SwitcherTrigger;
     show_flag?: boolean;
     native_names?: boolean;
-    regional_names?: 'full' | 'short';
+    regional_names?: 'full' | 'short' | 'code';
     pending_message?: string;
     hide_branding?: boolean;
     icon_style?: 'rectangle' | 'square' | 'circle';

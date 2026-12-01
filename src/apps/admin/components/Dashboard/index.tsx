@@ -131,19 +131,19 @@ export const SummaryStats = ({ data, unconfirmed = false }: {
                 {unconfirmed ? __('Unavailable', 'translate') : formatNumber(data.translationsToday)}
             </span>
             <p className="m-0 text-sm text-translatewp-muted">
-                {__('Currently ready pages completed in the last 24 hours, counted once per language.', 'translate')}
+                {__('Pages whose translation finished in the last 24 hours. A page translated into two languages counts twice.', 'translate')}
             </p>
         </Card>
         <Card title={__('Reused translations', 'translate')}>
             {data.usageAvailable === false && <p className="m-0 text-sm">
-                {__('Usage data is unavailable.', 'translate')}
+                {__('The usage numbers could not be loaded.', 'translate')}
             </p>}
             {data.usageAvailable !== false && data.cacheLookups === 0 && <p className="m-0 text-sm">
-                {__('No translation lookups recorded today or yesterday.', 'translate')}
+                {__('No translation requests today or yesterday yet.', 'translate')}
             </p>}
             {data.usageAvailable !== false && data.cacheLookups !== 0 && <InsightGauge
                 value={data.cacheHitRatio}
-                label={__('Share of lookups served from existing translations today and yesterday.', 'translate')}
+                label={__('Share of translation requests answered with a translation you already had, today and yesterday.', 'translate')}
             />}
         </Card>
     </div>
