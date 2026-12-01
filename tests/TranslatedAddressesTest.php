@@ -190,6 +190,17 @@ assert_same(
 $GLOBALS['wp_test_queried_object_id'] = 13;
 assert_same( [], TranslatedAddresses::page_context(), 'A page without an address adds nothing to the context' );
 
+// --- A sitemap entry knows its post, so no lookup by address is made for it ---
+update_option( TranslatedAddresses::OPTION, '1' );
+$routing = new LanguageRouting( 'translatewp', '1.0.0' );
+$mapped                           = $GLOBALS['wp_test_url_to_postid'];
+$GLOBALS['wp_test_url_to_postid'] = [];
+TranslatedAddresses::forget();
+$routing->know_sitemap_entry( [ 'loc' => 'https://example.com/about/' ], (object) [ 'ID' => 10 ] );
+assert_same( 'https://example.com/it/chi-siamo/', LanguageUrl::localize( 'https://example.com/about/', 'it' ), 'A known sitemap address is translated without a lookup by address' );
+$GLOBALS['wp_test_url_to_postid'] = $mapped;
+TranslatedAddresses::forget();
+
 // --- Routing ---
 $routing = routing( '/it/chi-siamo/?x=1' );
 $routing->route( true );

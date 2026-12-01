@@ -29,7 +29,17 @@ class LanguageRouting {
 		if ( TranslatedAddresses::enabled() ) {
 			add_action( 'init', [ TranslatedAddresses::class, 'install' ] );
 			add_action( 'before_delete_post', [ TranslatedAddresses::class, 'forget_object' ] );
+			add_filter( 'wp_sitemaps_posts_entry', [ $this, 'know_sitemap_entry' ], 10, 2 );
 		}
+	}
+
+	/** A sitemap entry knows its post, so its translated addresses are found without a lookup by address. */
+	public function know_sitemap_entry( $entry, $post = null ) {
+		if ( is_array( $entry ) && isset( $entry['loc'] ) && is_object( $post ) ) {
+			TranslatedAddresses::know( (string) $entry['loc'], (int) $post->ID );
+		}
+
+		return $entry;
 	}
 
 	/**

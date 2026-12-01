@@ -288,6 +288,15 @@ class TranslatedAddresses {
 		return self::$objects[ $home_relative_path ];
 	}
 
+	/** Tells which post a source address belongs to, so no lookup by address is needed for it. */
+	public static function know( string $source_url, int $object_id ): void {
+		$path      = (string) wp_parse_url( $source_url, PHP_URL_PATH );
+		$home_path = untrailingslashit( (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
+		if ( '' === $home_path || 0 === strpos( $path, $home_path . '/' ) ) {
+			self::$objects[ '/' . ltrim( (string) substr( $path, strlen( $home_path ) ), '/' ) ] = $object_id;
+		}
+	}
+
 	/**
 	 * The address a request path names: the object, whether the path is its
 	 * current address or an old one that redirects, and the suffix (page/2,
