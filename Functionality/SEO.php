@@ -6,6 +6,7 @@ use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\Audience;
 use TranslateWP\Components\Options;
+use TranslateWP\Components\RequestedPage;
 use TranslateWP\Components\TextDirection;
 use TranslateWP\Components\TranslationUrl;
 
@@ -143,10 +144,14 @@ class SEO {
             return false;
         }
 
-        return is_singular() || is_front_page() || is_home();
+        return is_singular() || is_front_page() || is_home() || RequestedPage::is_listing();
     }
 
     private function current_content_url(): string {
+        if ( RequestedPage::is_listing() ) {
+            return RequestedPage::source_url();
+        }
+
         $post_id = get_queried_object_id();
         if ( $post_id > 0 ) {
             $permalink = get_permalink( $post_id );
