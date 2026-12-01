@@ -309,6 +309,7 @@ assert_same( 0, $store->touched, 'and the table is not read' );
 
 // --- The table is created once and dropped on uninstall ---
 $store = seed();
+delete_option( TranslatedAddresses::SCHEMA_OPTION );
 TranslatedAddresses::install();
 assert_same( true, $store->created, 'The table is created' );
 $store->created = false;
