@@ -438,6 +438,9 @@ function wp_test_reset( array $options ): void {
 	$GLOBALS['wp_test_subscription_response'] = null;
 	$GLOBALS['wp_test_queried_object_id']    = 0;
 	$GLOBALS['wp_test_is_singular']          = false;
+	$GLOBALS['wp_test_is_archive']           = false;
+	$GLOBALS['wp_test_is_paged']             = false;
+	unset( $GLOBALS['wp'] );
 	$GLOBALS['wp_test_registered_post_meta'] = [];
 	$GLOBALS['wp_test_registered_post_types'] = [];
 	$GLOBALS['wp_test_front_page_html']      = null;
@@ -1920,6 +1923,26 @@ function esc_url_raw( $url ): string {
 function is_singular( $post_types = '' ): bool {
 	unset( $post_types );
 	return ! empty( $GLOBALS['wp_test_is_singular'] );
+}
+
+function is_home(): bool {
+	return ! empty( $GLOBALS['wp_test_is_home'] );
+}
+
+function is_front_page(): bool {
+	return ! empty( $GLOBALS['wp_test_is_front_page'] );
+}
+
+function is_archive(): bool {
+	return ! empty( $GLOBALS['wp_test_is_archive'] );
+}
+
+function is_paged(): bool {
+	return ! empty( $GLOBALS['wp_test_is_paged'] );
+}
+
+function user_trailingslashit( $value ) {
+	return trailingslashit( (string) $value );
 }
 
 function register_post_meta( string $post_type, string $meta_key, array $args ): bool {
