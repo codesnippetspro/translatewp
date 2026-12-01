@@ -2,6 +2,8 @@
 
 namespace TranslateWP\Components;
 
+use TranslateWP\Functionality\Indexer;
+
 /**
  * One-time migrations keyed by a stored plugin version marker. Fresh
  * installs seed the marker on activation so they never run migrations;
@@ -29,6 +31,7 @@ class Migrations {
 		'0.10.19'      => 'migrate_drop_retired_records',
 		'0.10.21'      => 'migrate_0_10_21',
 		'1.0.0'        => 'migrate_1_0_0',
+		'1.1.3'        => 'migrate_1_1_3',
 	];
 
 	public static function maybe_run(): void {
@@ -93,6 +96,10 @@ class Migrations {
 	private static function migrate_1_0_0(): void {
 		AltTextNotice::flag_if_affected();
 		( new IndexQueue() )->delete_unindexable_rows();
+	}
+
+	private static function migrate_1_1_3(): void {
+		DebouncedTask::schedule( Indexer::FRONT_PAGE_READ_HOOK );
 	}
 
 	private static function purge_lexicon_private_cache_once(): void {
