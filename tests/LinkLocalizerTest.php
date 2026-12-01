@@ -87,6 +87,38 @@ foreach ( [
 	lk_check( $link === LinkLocalizer::localize( $link ), "Untouched: $what, got " . LinkLocalizer::localize( $link ) );
 }
 
+// The query string and the fragment go back byte for byte.
+foreach ( [ '/about/?b=2&a=1&a=3&x#frag', '/about/?q=a%20b&amp;c=d', '/about/?empty=&flag', '/about/#only-fragment' ] as $link ) {
+	$expected = '/de' . $link;
+	lk_check( $expected === LinkLocalizer::localize( $link ), "The query bytes of $link are kept, got " . LinkLocalizer::localize( $link ) );
+}
+lk_check( $H . '/de/about/?z=1&z=2#t' === LinkLocalizer::localize( $H . '/about/?z=1&z=2#t' ), 'An absolute link keeps duplicate keys and its fragment' );
+
+// A site that lives in a folder: root-relative links are read against the origin, and only the site's own folder is touched.
+lk_request();
+$GLOBALS['wp_test_home_url'] = $H . '/blog';
+LinkLocalizer::reset();
+$secret = lk_page( 'Secret', 'publish', [ '_translatewp_exclude' => 1 ] );
+$GLOBALS['wp_test_url_to_postid'][ $H . '/blog/secret/' ] = $secret;
+foreach ( [
+	'/blog/about/'                  => '/blog/de/about/',
+	'/blog/about/?a=1#x'            => '/blog/de/about/?a=1#x',
+	'/blog/'                        => '/blog/de/',
+	'/blog/de/about/'               => '/blog/de/about/',
+	'/blog/secret/'                 => '/blog/secret/',
+	'/other/'                       => '/other/',
+	'/blogger/about/'               => '/blogger/about/',
+	$H . '/blog/about/'             => $H . '/blog/de/about/',
+	$H . '/blog/secret/'            => $H . '/blog/secret/',
+	$H . '/other/'                  => $H . '/other/',
+	$H . '/blog/wp-admin/'          => $H . '/blog/wp-admin/',
+	'/blog/fr/about/'               => '/blog/fr/about/',
+] as $link => $expected ) {
+	lk_check( $expected === LinkLocalizer::localize( $link ), "Site in a folder: $link should give $expected, got " . LinkLocalizer::localize( $link ) );
+}
+$GLOBALS['wp_test_home_url'] = null;
+lk_request();
+
 // A page left out of translation keeps its own address.
 $excluded = lk_page( 'Private matters', 'publish', [ '_translatewp_exclude' => 1 ] );
 $GLOBALS['wp_test_url_to_postid'][ $H . '/secret/' ] = $excluded;

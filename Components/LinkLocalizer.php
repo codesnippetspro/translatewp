@@ -79,6 +79,8 @@ class LinkLocalizer {
 	/**
 	 * The address of a page of this site in the language of the request.
 	 *
+	 * The query string and the fragment are kept byte for byte.
+	 *
 	 * @param string $url     An absolute address, or a root-relative one.
 	 * @param int    $post_id The page it leads to when the caller knows it, 0 to look it up.
 	 */
@@ -87,7 +89,11 @@ class LinkLocalizer {
 			return $url;
 		}
 
-		$parts = wp_parse_url( $url );
+		$cut  = strcspn( $url, '?#' );
+		$base = substr( $url, 0, $cut );
+		$tail = substr( $url, $cut );
+
+		$parts = wp_parse_url( $base );
 		$home  = wp_parse_url( home_url() );
 		if ( ! is_array( $parts ) || ! is_array( $home ) || ( isset( $parts['scheme'] ) && ! in_array( strtolower( (string) $parts['scheme'] ), [ 'http', 'https' ], true ) ) ) {
 			return $url;
@@ -105,7 +111,13 @@ class LinkLocalizer {
 			$path = '/';
 		}
 
-		if ( false !== strpos( $url, '%postname%' ) || self::is_blocked( $path, (string) ( $parts['query'] ?? '' ) ) ) {
+		$home_path = untrailingslashit( (string) ( $home['path'] ?? '' ) );
+		if ( '' !== $home_path && $path !== $home_path && 0 !== strpos( $path, $home_path . '/' ) ) {
+			return $url;
+		}
+
+		$query = (string) wp_parse_url( $url, PHP_URL_QUERY );
+		if ( false !== strpos( $url, '%postname%' ) || self::is_blocked( $path, $query ) ) {
 			return $url;
 		}
 
@@ -114,20 +126,20 @@ class LinkLocalizer {
 			return $url;
 		}
 
-		$absolute = $relative ? untrailingslashit( home_url() ) . $url : $url;
+		$origin   = (string) ( $home['scheme'] ?? 'https' ) . '://' . (string) $home['host'] . ( isset( $home['port'] ) ? ':' . (int) $home['port'] : '' );
+		$absolute = $relative ? $origin . $path : $base;
 		$page_id  = $post_id > 0 ? $post_id : self::page_id_of( $absolute );
 		if ( $page_id > 0 && PageExclusion::is_excluded( $page_id ) ) {
 			return $url;
 		}
 
 		$localized = LanguageUrl::localize( $absolute, LanguageUrl::requested_locale() );
-		if ( ! $relative ) {
-			return $localized;
+		if ( $relative ) {
+			$out       = wp_parse_url( $localized );
+			$localized = is_array( $out ) ? (string) ( $out['path'] ?? '/' ) : $base;
 		}
 
-		$out = wp_parse_url( $localized );
-
-		return is_array( $out ) ? ( (string) ( $out['path'] ?? '/' ) ) . ( isset( $out['query'] ) ? '?' . $out['query'] : '' ) . ( isset( $out['fragment'] ) ? '#' . $out['fragment'] : '' ) : $url;
+		return $localized . $tail;
 	}
 
 	private static function is_blocked( string $path, string $query ): bool {
