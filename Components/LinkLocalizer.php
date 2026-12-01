@@ -143,7 +143,7 @@ class LinkLocalizer {
 			return $url;
 		}
 
-		$localized = LanguageUrl::localize( $absolute, LanguageUrl::requested_locale() );
+		$localized = LanguageUrl::localize( $absolute, LanguageUrl::requested_locale(), $post_id > 0 ? $post_id : ( $lookup ? 0 : -1 ) );
 		if ( $relative ) {
 			$out       = wp_parse_url( $localized );
 			$localized = is_array( $out ) ? (string) ( $out['path'] ?? '/' ) : $base;

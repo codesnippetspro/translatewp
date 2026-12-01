@@ -27,7 +27,6 @@ class TranslatedAddresses {
 	private static array $by_object     = [];
 	private static array $objects       = [];
 	private static ?array $locales      = null;
-	private static int $raw_depth       = 0;
 
 	public static function use_store( ?AddressStore $store ): void {
 		self::$store = $store;
@@ -352,14 +351,9 @@ class TranslatedAddresses {
 		return self::enabled() && in_array( $locale, self::locales_with_addresses(), true );
 	}
 
-	/** The permalink of a post as the source language prints it. */
+	/** The permalink of a post as the source language prints it, with no address rewritten. */
 	public static function raw_permalink( int $object_id ): string {
-		++self::$raw_depth;
-		try {
-			$url = get_permalink( $object_id );
-		} finally {
-			--self::$raw_depth;
-		}
+		$url = LinkLocalizer::unfiltered( static fn () => get_permalink( $object_id ) );
 
 		return is_string( $url ) ? $url : '';
 	}
@@ -368,19 +362,15 @@ class TranslatedAddresses {
 		return (string) wp_parse_url( self::raw_permalink( $object_id ), PHP_URL_PATH );
 	}
 
-	/** True while a source permalink is being read, so address filters leave it alone. */
-	public static function raw_permalinks(): bool {
-		return self::$raw_depth > 0;
-	}
-
 	/**
 	 * The path that follows a language folder for a source path: the
 	 * translated address when the page has one in the language.
 	 *
 	 * @param string $source_rest Home-relative source path, with its slashes.
+	 * @param int    $object_id   The post it leads to, 0 when not known, -1 when it leads to no post.
 	 */
 	public static function translated_rest( string $source_rest, int $object_id, string $locale ): string {
-		if ( '/' === $source_rest || ! self::has_any( $locale ) ) {
+		if ( '/' === $source_rest || $object_id < 0 || ! self::has_any( $locale ) ) {
 			return $source_rest;
 		}
 

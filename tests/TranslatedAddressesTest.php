@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 use TranslateWP\Components\AddressStore;
 use TranslateWP\Components\LanguageUrl;
+use TranslateWP\Components\LinkLocalizer;
 use TranslateWP\Components\Options;
 use TranslateWP\Components\TranslatedAddresses;
 use TranslateWP\Functionality\LanguageRouting;
@@ -256,6 +257,18 @@ assert_same( [ 'locale' => 'ru', 'path' => '/contacts/' ], LanguageUrl::split_pa
 $routing = routing( '/ru/' . strtolower( $encoded ) . '/' );
 $routing->route( true );
 assert_same( "https://example.com/ru/$encoded/", $routing->address_redirect(), 'Lower case hex redirects to the written form' );
+
+// --- The links of a translated page follow the address ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo' );
+$_SERVER['REQUEST_METHOD'] = 'GET';
+LinkLocalizer::reset();
+LanguageUrl::set_requested_locale( 'it' );
+assert_same( 'https://example.com/it/chi-siamo/', LinkLocalizer::localize( 'https://example.com/about/', 10 ), 'A link to a page with an address leads to the address' );
+assert_same( 'https://example.com/it/chi-siamo/', LinkLocalizer::localize( 'https://example.com/about/' ), 'also when only the address is known' );
+assert_same( 'https://example.com/it/jobs/', LinkLocalizer::localize( 'https://example.com/jobs/', 13 ), 'A page without an address keeps folder plus source path' );
+assert_same( 'https://example.com/it/about/', LinkLocalizer::localize( 'https://example.com/about/', 0, false ), 'An archive link is not looked up as a page' );
+LanguageUrl::set_requested_locale( '' );
 
 // --- The table is created once and dropped on uninstall ---
 $store = seed();
