@@ -1,6 +1,7 @@
 import { __ } from '@wordpress/i18n';
 export type JobEventKind =
     | 'quota_block'
+    | 'rate_limit_block'
     | 'provider_error'
     | 'timeout'
     | 'cancelled'
@@ -31,6 +32,7 @@ export type FeedbackResponse = {
 
 const KNOWN_KINDS: JobEventKind[] = [
     'quota_block',
+    'rate_limit_block',
     'provider_error',
     'timeout',
     'cancelled',
@@ -39,6 +41,7 @@ const KNOWN_KINDS: JobEventKind[] = [
 
 const EVENT_LABELS: Record<JobEventKind | 'unknown', string> = {
     quota_block: __('Usage limit reached', 'translate'),
+    rate_limit_block: __('Hourly limit reached', 'translate'),
     provider_error: __('Translation provider error', 'translate'),
     timeout: __('Translation timed out', 'translate'),
     cancelled: __('Translation cancelled', 'translate'),

@@ -119,6 +119,31 @@ describe('the Overview next action, resolved and rendered', () =>
         expect(mockDriver.runReadSite).toHaveBeenCalledTimes(1);
     });
 
+    it('says the hourly pause lifts by itself and offers no allowance link while the latest event is an hourly block', async () =>
+    {
+        (window as { translatewpPro?: unknown }).translatewpPro = { upgradeUrl: 'https://portal.example/upgrade' };
+        mockApi.getJobEvents.mockResolvedValue({ events: [{ id: '1', siteId: 's', accountId: 'a', kind: 'rate_limit_block', occurredAt: '2026-09-14T12:00:00.000Z' }] });
+        mockDriver.fetchIndexStatus.mockResolvedValue(status({ read: { pages: 4, pending: 0, failed: 0, segments: 10 } }));
+        const container = await render();
+
+        expect(container.textContent).toContain('Paused until the hourly limit resets');
+        expect(container.textContent).not.toContain('Raise the allowance');
+        expect(container.querySelector('a[href="https://portal.example/upgrade"]')).toBeNull();
+        delete (window as { translatewpPro?: unknown }).translatewpPro;
+    });
+
+    it('keeps the allowance link while the latest event is a quota block', async () =>
+    {
+        (window as { translatewpPro?: unknown }).translatewpPro = { upgradeUrl: 'https://portal.example/upgrade' };
+        mockApi.getJobEvents.mockResolvedValue({ events: [{ id: '1', siteId: 's', accountId: 'a', kind: 'quota_block', occurredAt: '2026-09-14T12:00:00.000Z' }] });
+        mockDriver.fetchIndexStatus.mockResolvedValue(status({ read: { pages: 4, pending: 0, failed: 0, segments: 10 } }));
+        const container = await render();
+
+        expect(container.textContent).toContain('Raise the allowance');
+        expect(container.textContent).not.toContain('hourly limit');
+        delete (window as { translatewpPro?: unknown }).translatewpPro;
+    });
+
     it('marks a language ready on the Overview once any one of its pages is ready', async () =>
     {
         mockDriver.fetchIndexStatus.mockResolvedValue(status({
