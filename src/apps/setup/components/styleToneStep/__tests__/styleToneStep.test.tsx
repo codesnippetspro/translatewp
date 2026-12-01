@@ -199,4 +199,14 @@ describe('the style and tone step', () =>
             delete (window as unknown as { translatewpPro?: unknown }).translatewpPro;
         }
     });
+
+    it('keeps its rows close together so the step fits the wizard card beside the connection bar', async () =>
+    {
+        const container = await render();
+        const step = container.querySelector('.setup-style-tone') as HTMLElement;
+        const grid = container.querySelector('[data-style-tone-grid]') as HTMLElement;
+
+        expect(step.className).toContain('gap-4');
+        expect(grid.className).toContain('gap-y-4');
+    });
 });
