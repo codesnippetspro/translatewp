@@ -104,6 +104,8 @@ class KeepWarm {
 			return;
 		}
 
+		( new Indexer( '', '', $queue ) )->queue_front_page_read( $post_id );
+
 		$rows = [];
 		foreach ( $languages as $language ) {
 			$rows[] = [
