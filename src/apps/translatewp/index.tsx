@@ -23,6 +23,8 @@ import { addAction, removeAction } from '@wordpress/hooks';
 import type { AppliedSegment } from '@/shared/lib/translations/segmentRegistry';
 import { effectivePlacement, livePlacement, mountPlacement, resolvePlacementTarget, unmountPlacement } from '@/apps/translatewp/inlinePlacement';
 import { AdminChunkBoundary, diagnoseSwitcher, warnSwitcherHidden } from '@/apps/translatewp/switcherDiagnostic';
+import { placementCollides } from '@/apps/translatewp/placementCollision';
+import { SWITCHER_MOBILE_WIDTH } from '@/shared/lib/switcherPosition';
 import { managerCan, opensEditMode } from '@/apps/translatewp/managerAccess';
 import { reportServiceBlocked } from '@/shared/api/wordpress';
 import { watchServiceBlock } from '@/shared/lib/translations/serviceBlock';
@@ -570,6 +572,32 @@ export const TranslateWP = () =>
     }, [placementVersion]);
     const hideFloating = anchorMissing && (switcher?.anchor_fallback ?? 'floating') === 'none';
 
+    // On a phone or tablet width a placed switcher that lands on its neighbours
+    // gives way to the floating one; a wide screen keeps the placement.
+    const [crowded, setCrowded] = useState(false);
+    useEffect(() =>
+    {
+        setCrowded(false);
+        if (!placedHost) return;
+        let timer = 0;
+        const check = (): void =>
+        {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() =>
+            {
+                if (window.innerWidth > SWITCHER_MOBILE_WIDTH) setCrowded(false);
+                else setCrowded(current => current || placementCollides(placedHost));
+            }, 250);
+        };
+        check();
+        window.addEventListener('resize', check);
+        return () =>
+        {
+            window.clearTimeout(timer);
+            window.removeEventListener('resize', check);
+        };
+    }, [placedHost]);
+
     useEffect(() => () =>
     {
         translationSessionRef.current?.dispose();
@@ -606,7 +634,7 @@ export const TranslateWP = () =>
 
     const placeholders = switcherHosts()
         .filter(placeholder => placeholder !== placedHost);
-    if (placedHost) placeholders.push(placedHost);
+    if (placedHost && !crowded) placeholders.push(placedHost);
     const FrontendEditor = managerCan().edit ? resolveFrontendSlot('frontendEditor') : null;
 
     const viewProps: SwitcherViewProps = {
