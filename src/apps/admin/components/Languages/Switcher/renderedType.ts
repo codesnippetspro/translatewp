@@ -7,3 +7,7 @@ import { getProState, isProActive } from '@/shared/lib/pro/proState';
  */
 export const renderedSwitcherType = (type: SwitcherType): SwitcherType =>
     type === 'side_tab' && !isProActive(getProState()) ? 'dropdown' : type;
+
+/** A Pro placement in the page turns a stored Side tab into the dropdown, on the site and so in the preview. */
+export const sitePlacedInPage = (switcher: { type: SwitcherType; inline_placement?: unknown }): boolean =>
+    switcher.type === 'side_tab' && Boolean(switcher.inline_placement) && isProActive(getProState());

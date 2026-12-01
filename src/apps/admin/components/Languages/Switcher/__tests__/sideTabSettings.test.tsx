@@ -118,3 +118,33 @@ describe('Settings, Switcher: the Side tab', () =>
         expect(switcher().type).toBe('side_tab');
     });
 });
+
+describe('Settings, Switcher: a Side tab with a placement in the page', () =>
+{
+    const placement = { kind: 'zone', zone: 'header' };
+
+    it('shows the placement, the dropdown in the preview and a note, as the site does', async () =>
+    {
+        setPro(true);
+        store({ type: 'side_tab', inline_placement: placement });
+        const container = await render();
+
+        expect(container.querySelector('[data-twp-where-it-shows]')?.getAttribute('data-twp-placed')).toBe('true');
+        expect(container.querySelector('[data-twp-placed-current]')?.textContent).toContain('Current: Header');
+        expect(container.querySelector('[data-twp-placement-details]')?.hasAttribute('open')).toBe(true);
+        expect(container.querySelector('[data-twp-switcher-preview] .twp-side-tab')).toBeNull();
+        expect(container.querySelector('[data-twp-switcher-preview] .twp-inline')).not.toBeNull();
+        expect(container.querySelector('[data-twp-side-tab-placed]')).not.toBeNull();
+    });
+
+    it('leaves the Side tab alone once the placement is gone', async () =>
+    {
+        setPro(true);
+        store({ type: 'side_tab', inline_placement: null });
+        const container = await render();
+
+        expect(container.querySelector('[data-twp-where-it-shows]')?.hasAttribute('data-twp-placed')).toBe(false);
+        expect(container.querySelector('[data-twp-side-tab-placed]')).toBeNull();
+        expect(container.querySelector('[data-twp-switcher-preview] .twp-side-tab')).not.toBeNull();
+    });
+});
