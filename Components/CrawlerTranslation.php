@@ -3,11 +3,12 @@
 namespace TranslateWP\Components;
 
 /**
- * The complete translation of one page, for a crawler. The segments the site
- * last read from the page are fingerprinted for the language and looked up
- * in the service's cache; the map exists only when the cache holds every
- * one of them. Nothing is translated here: a segment the cache does not hold
- * yet is left to the normal indexing, and the caller serves the original.
+ * The translation of one page for a crawler. The segments the site last read
+ * from the page are fingerprinted for the language and looked up in the
+ * service's cache; the map holds the texts of every segment the cache has,
+ * and says whether it holds them all. Nothing is translated here: a segment
+ * the cache does not hold yet is left to the normal indexing, and the caller
+ * serves the page translated only when no text of it is left without one.
  */
 class CrawlerTranslation {
 
@@ -19,25 +20,36 @@ class CrawlerTranslation {
 	private const COMPLETE_TTL   = 600;
 	private const INCOMPLETE_TTL = 60;
 
-	private const CACHE_PREFIX = 'twp_crawler_map_';
+	private const CACHE_PREFIX = 'twp_crawler_lookup_';
 
 	/**
-	 * The page's source text => translated text map, [] unless complete.
+	 * The page's source text => translated text map: every text the service's
+	 * cache holds for the page's read segments, which may be only some of them.
 	 *
 	 * @param int           $post_id The page; 0 for the posts index home page.
 	 * @param string        $locale  The translation language.
 	 * @param callable|null $lookup  fn( string $locale, string[] $hashes ): array|\WP_Error, the service's cache by default.
 	 */
 	public static function map( int $post_id, string $locale, ?callable $lookup = null ): array {
+		return self::lookup( $post_id, $locale, $lookup )['map'];
+	}
+
+	/**
+	 * The page's map and whether the cache held every segment of the page. A
+	 * complete answer is kept longer than one that still lacks segments.
+	 *
+	 * @return array{map: array<string,string>, complete: bool}
+	 */
+	public static function lookup( int $post_id, string $locale, ?callable $lookup = null ): array {
 		$cached = get_transient( self::cache_key( $post_id, $locale ) );
 		if ( is_array( $cached ) ) {
 			return $cached;
 		}
 
-		$map = self::build( $post_id, $locale, $lookup ?? [ TranslationStore::class, 'remote_lookup_result' ] );
-		set_transient( self::cache_key( $post_id, $locale ), $map, $map ? self::COMPLETE_TTL : self::INCOMPLETE_TTL );
+		$answer = self::build( $post_id, $locale, $lookup ?? [ TranslationStore::class, 'remote_lookup_result' ] );
+		set_transient( self::cache_key( $post_id, $locale ), $answer, $answer['complete'] ? self::COMPLETE_TTL : self::INCOMPLETE_TTL );
 
-		return $map;
+		return $answer;
 	}
 
 	public static function forget( int $post_id, string $locale ): void {
@@ -50,7 +62,10 @@ class CrawlerTranslation {
 			: ( \TranslateWP\Functionality\Indexer::NOT_FOUND_OBJECT_ID === $post_id ? \TranslateWP\Functionality\Indexer::NOT_FOUND_OBJECT_TYPE : 'home' );
 		$items       = ( new IndexQueue() )->read_items( $object_type, $post_id );
 		if ( ! $items ) {
-			return [];
+			return [
+				'map' => [],
+				'complete' => false,
+			];
 		}
 
 		$source_lang = TranslationProxySettings::default_locale();
@@ -66,35 +81,57 @@ class CrawlerTranslation {
 			$sources[ $hash ] = $payload;
 		}
 
-		$map = [];
+		$map      = [];
+		$complete = true;
 		foreach ( array_chunk( array_keys( $sources ), self::LOOKUP_BATCH_SIZE ) as $hashes ) {
 			$found = call_user_func( $lookup, $locale, $hashes );
 			if ( ! is_array( $found ) ) {
-				return [];
+				return [
+					'map' => $map,
+					'complete' => false,
+				];
 			}
 
 			foreach ( $hashes as $hash ) {
-				$translated = $found[ $hash ] ?? null;
-				if ( ! is_string( $translated ) || '' === trim( $translated ) ) {
-					return [];
+				$texts = self::group_texts( $sources[ $hash ], $found[ $hash ] ?? null );
+				if ( null === $texts ) {
+					$complete = false;
+					continue;
 				}
-
-				$translated_entries = TranslationMarkerPayload::parse( $translated );
-				foreach ( TranslationMarkerPayload::parse( $sources[ $hash ] ) as $id => $source_text ) {
-					$source_text     = trim( $source_text );
-					$translated_text = trim( (string) ( $translated_entries[ $id ] ?? '' ) );
-					if ( '' === $source_text ) {
-						continue;
-					}
-					if ( '' === $translated_text ) {
-						return [];
-					}
-					$map[ $source_text ] = $translated_text;
-				}
+				$map = array_merge( $map, $texts );
 			}
 		}
 
-		return $map;
+		return [
+			'map' => $map,
+			'complete' => $complete,
+		];
+	}
+
+	/**
+	 * The source text => translated text pairs of one segment, null when the
+	 * answer is missing or leaves any of its texts without a translation.
+	 */
+	private static function group_texts( string $payload, $translated ): ?array {
+		if ( ! is_string( $translated ) || '' === trim( $translated ) ) {
+			return null;
+		}
+
+		$translated_entries = TranslationMarkerPayload::parse( $translated );
+		$texts              = [];
+		foreach ( TranslationMarkerPayload::parse( $payload ) as $id => $source_text ) {
+			$source_text     = trim( $source_text );
+			$translated_text = trim( (string) ( $translated_entries[ $id ] ?? '' ) );
+			if ( '' === $source_text ) {
+				continue;
+			}
+			if ( '' === $translated_text ) {
+				return null;
+			}
+			$texts[ $source_text ] = $translated_text;
+		}
+
+		return $texts;
 	}
 
 	private static function cache_key( int $post_id, string $locale ): string {

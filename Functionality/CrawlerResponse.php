@@ -100,14 +100,16 @@ class CrawlerResponse {
 			$source = RequestedPage::source_url();
 		}
 
-		// First the whole page from the service's cache, the site's header and
-		// footer included; failing that, what this page's own store holds.
-		$map = $listing ? [] : CrawlerTranslation::map( $post_id, $locale );
-		if ( ! $map ) {
+		// The page's read segments from the service's cache, the site's header
+		// and footer included, whatever of them it holds; what this page's own
+		// store holds fills in what is left.
+		$own = $listing ? [ 'map' => [], 'complete' => false ] : CrawlerTranslation::lookup( $post_id, $locale );
+		$map = $own['map'];
+		if ( ! $own['complete'] ) {
 			TranslationStore::resolve_pending( $source, $post_id, $locale );
-			$map = 0 === TranslationStore::pending_count( $source, $locale, $post_id )
-				? TranslationStore::for_url( $source, $locale, $post_id )
-				: [];
+			if ( 0 === TranslationStore::pending_count( $source, $locale, $post_id ) ) {
+				$map += TranslationStore::for_url( $source, $locale, $post_id );
+			}
 		} else {
 			// The head the SEO plugin prints now (title, description) can differ
 			// from the one last read; what visitors reported since is in the store.
