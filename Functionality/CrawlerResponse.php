@@ -8,6 +8,7 @@ use TranslateWP\Components\CrawlerOutcomes;
 use TranslateWP\Components\CrawlerTranslation;
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\PageExclusion;
+use TranslateWP\Components\PageLinks;
 use TranslateWP\Components\PageTextTranslator;
 use TranslateWP\Components\ProEligibility;
 use TranslateWP\Components\RequestedPage;
@@ -95,6 +96,7 @@ class CrawlerResponse {
 
 	/** The finished page for the crawler, from the page WordPress rendered. */
 	public function render( string $html ): string {
+		$html    = PageLinks::localize( $html );
 		$locale  = LanguageUrl::requested_locale();
 		$is_404  = function_exists( 'is_404' ) && is_404();
 		// A listing's queried object is a term or a post type, whose id is no post's.
@@ -104,7 +106,7 @@ class CrawlerResponse {
 			$source = RequestedPage::source_url();
 		} else {
 			$source = $post_id > 0
-				? (string) get_permalink( $post_id )
+				? LanguageUrl::source( (string) get_permalink( $post_id ) )
 				: ( $is_404 ? home_url( '/' . Indexer::NOT_FOUND_PATH . '/' ) : home_url( '/' ) );
 		}
 		if ( '' === $source ) {

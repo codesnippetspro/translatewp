@@ -155,7 +155,7 @@ class SEO {
         $post_id = get_queried_object_id();
         if ( $post_id > 0 ) {
             $permalink = get_permalink( $post_id );
-            return is_string( $permalink ) ? $permalink : '';
+            return is_string( $permalink ) ? LanguageUrl::source( $permalink ) : '';
         }
 
         return home_url( '/' );
