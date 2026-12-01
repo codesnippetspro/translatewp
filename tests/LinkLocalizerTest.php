@@ -1,0 +1,234 @@
+<?php
+
+declare(strict_types=1);
+
+// A translated page keeps its visitors and its crawlers in the language: links
+// to this site's pages carry the language folder; everything else is left alone.
+
+use TranslateWP\Components\LanguageUrl;
+use TranslateWP\Components\LinkLocalizer;
+use TranslateWP\Components\PageLinks;
+use TranslateWP\Components\TranslationStore;
+use TranslateWP\Functionality\CrawlerResponse;
+use TranslateWP\Functionality\LocalizedLinks;
+
+require dirname( __DIR__ ) . '/vendor/autoload.php';
+require_once __DIR__ . '/wp-test-stubs.php';
+
+if ( ! defined( 'TRANSLATEWP_VERSION' ) ) {
+	define( 'TRANSLATEWP_VERSION', '1.2.0' );
+}
+
+$failures = 0;
+
+function lk_check( bool $condition, string $message ): void {
+	global $failures;
+	if ( ! $condition ) {
+		fwrite( STDERR, $message . "\n" );
+		++$failures;
+	}
+}
+
+/** A site in English with German and Italian on and French set up but switched off, asked for in $locale. */
+function lk_request( string $locale = 'de' ): void {
+	wp_test_reset(
+		[
+			'site'      => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 'site-token' ],
+			'setup'     => [ 'ended' => true ],
+			'languages' => [ 'list' => [
+				'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ],
+				'de' => [ 'locale' => 'de', 'slug' => 'de', 'active' => true, 'default' => false ],
+				'it' => [ 'locale' => 'it', 'slug' => 'it', 'active' => true, 'default' => false ],
+				'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => false, 'default' => false ],
+			] ],
+		]
+	);
+	$_SERVER['REQUEST_METHOD'] = 'GET';
+	$_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
+	unset( $GLOBALS['wp_test_doing_ajax'], $GLOBALS['wp_test_doing_cron'], $GLOBALS['wp_test_is_admin'] );
+	LinkLocalizer::reset();
+	LanguageUrl::set_requested_locale( $locale );
+}
+
+function lk_page( string $title, string $status = 'publish', array $meta = [] ): int {
+	return (int) wp_insert_post( [ 'post_type' => 'page', 'post_title' => $title, 'post_status' => $status, 'meta_input' => $meta ] );
+}
+
+lk_request();
+$H = 'https://example.com';
+
+// A link to a page of the site keeps the language of the request, once.
+lk_check( $H . '/de/about/' === LinkLocalizer::localize( $H . '/about/' ), 'A page link gets the language folder, got ' . LinkLocalizer::localize( $H . '/about/' ) );
+lk_check( $H . '/de/about/' === LinkLocalizer::localize( $H . '/de/about/' ), 'A link already in the language is not prefixed twice' );
+lk_check( $H . '/it/about/' === LinkLocalizer::localize( $H . '/it/about/' ), 'A link into another language is left, so the language switcher keeps working' );
+lk_check( $H . '/de/' === LinkLocalizer::localize( $H . '/' ), 'The home link gets the folder' );
+lk_check( '/de/about/?a=1#top' === LinkLocalizer::localize( '/about/?a=1#top' ), 'A root-relative link stays root-relative with its query and fragment, got ' . LinkLocalizer::localize( '/about/?a=1#top' ) );
+
+// Links that are not pages of this site, or not in this language's gift, are untouched.
+foreach ( [
+	'https://other.example/about/'            => 'a link to another host',
+	'mailto:me@example.com'                   => 'a mail link',
+	'tel:+3712'                               => 'a phone link',
+	'#top'                                    => 'an anchor',
+	'about/team/'                             => 'a relative link without a slash',
+	'javascript:void(0)'                      => 'a script link',
+	$H . '/wp-admin/post.php?post=1'          => 'the admin',
+	$H . '/wp-login.php?action=logout'        => 'the login',
+	$H . '/wp-json/wp/v2/pages'               => 'the REST API',
+	$H . '/wp-content/uploads/a.pdf'          => 'a file of the site',
+	$H . '/guide.pdf'                         => 'a document',
+	$H . '/blog/feed/'                        => 'a feed',
+	$H . '/shop/?add-to-cart=12'              => 'an add to cart link',
+	$H . '/shop/?wc-ajax=get_refreshed_fragments' => 'a shop AJAX link',
+	$H . '/?wc-api=paypal'                    => 'a shop callback',
+	$H . '/about/?_wpnonce=abc'               => 'a link with a nonce',
+	$H . '/fr/about/'                         => 'a link into a language that is switched off',
+] as $link => $what ) {
+	lk_check( $link === LinkLocalizer::localize( $link ), "Untouched: $what, got " . LinkLocalizer::localize( $link ) );
+}
+
+// A page left out of translation keeps its own address.
+$excluded = lk_page( 'Private matters', 'publish', [ '_translatewp_exclude' => 1 ] );
+$GLOBALS['wp_test_url_to_postid'][ $H . '/secret/' ] = $excluded;
+lk_check( $H . '/secret/' === LinkLocalizer::localize( $H . '/secret/' ), 'A page left out of translation keeps its address' );
+lk_check( $H . '/secret/' === LinkLocalizer::localize( $H . '/secret/', $excluded ), 'A page left out, known by id, keeps its address' );
+
+// The shop's transactional pages and everything beneath them keep the shop's address.
+$cart = lk_page( 'Cart' );
+$GLOBALS['wp_test_permalinks'][ $cart ] = $H . '/cart/';
+if ( ! function_exists( 'wc_get_page_id' ) ) {
+	function wc_get_page_id( string $page ): int {
+		return 'cart' === $page ? (int) ( $GLOBALS['wp_test_cart_page'] ?? 0 ) : 0;
+	}
+}
+$GLOBALS['wp_test_cart_page'] = $cart;
+LinkLocalizer::reset();
+lk_check( $H . '/cart/' === LinkLocalizer::localize( $H . '/cart/' ) && $H . '/cart/step/' === LinkLocalizer::localize( $H . '/cart/step/' ), 'The cart and what is beneath it are not localized' );
+lk_check( $H . '/de/shop/' === LinkLocalizer::localize( $H . '/shop/' ), 'A shop catalogue page is localized' );
+$GLOBALS['wp_test_cart_page'] = 0;
+LinkLocalizer::reset();
+
+// Only a front-end page request in a translation language rewrites anything.
+foreach ( [
+	'a default-language request' => static function (): void { LanguageUrl::set_requested_locale( '' ); },
+	'a POST'                     => static function (): void { $_SERVER['REQUEST_METHOD'] = 'POST'; },
+	'an AJAX call'               => static function (): void { $GLOBALS['wp_test_doing_ajax'] = true; },
+	'cron'                       => static function (): void { $GLOBALS['wp_test_doing_cron'] = true; },
+	'the admin'                  => static function (): void { $GLOBALS['wp_test_is_admin'] = true; },
+] as $what => $change ) {
+	lk_request();
+	$change();
+	lk_check( $H . '/about/' === LinkLocalizer::localize( $H . '/about/' ), "Not rewritten on $what" );
+}
+lk_request();
+LinkLocalizer::suspend();
+lk_check( $H . '/about/' === LinkLocalizer::localize( $H . '/about/' ), 'Not rewritten while suspended' );
+LinkLocalizer::resume();
+lk_check( $H . '/about/' === LinkLocalizer::unfiltered( static fn () => LinkLocalizer::localize( $H . '/about/' ) ), 'unfiltered() hands back the source address' );
+lk_check( $H . '/de/about/' === LinkLocalizer::localize( $H . '/about/' ), 'and rewriting resumes afterwards' );
+
+// WordPress's own links: permalinks, term links, pagination, menus, the logo.
+lk_request();
+new LocalizedLinks( 'translatewp', TRANSLATEWP_VERSION );
+$about = lk_page( 'About' );
+lk_check( $H . '/de/about/' === apply_filters( 'page_link', $H . '/about/', $about, false ), 'page_link is localized' );
+lk_check( $H . '/about/' === apply_filters( 'page_link', $H . '/about/', $about, true ), 'a sample permalink of the editor is not' );
+lk_check( $H . '/de/2026/a-post/' === apply_filters( 'post_link', $H . '/2026/a-post/', (object) [ 'ID' => 5 ], false ), 'post_link is localized' );
+lk_check( $H . '/de/product/hat/' === apply_filters( 'post_type_link', $H . '/product/hat/', (object) [ 'ID' => 6 ], false ), 'post_type_link (a shop product) is localized' );
+lk_check( $H . '/de/category/news/' === apply_filters( 'term_link', $H . '/category/news/', (object) [], 'category' ), 'term_link is localized' );
+lk_check( $H . '/de/blog/page/2/' === apply_filters( 'get_pagenum_link', $H . '/blog/page/2/' ), 'pagination is localized' );
+lk_check( 5 === (int) apply_filters( 'page_link', 5, $about, false ), 'something that is not an address passes through' );
+$menu = apply_filters( 'nav_menu_link_attributes', [ 'href' => $H . '/contact/', 'class' => 'x' ] );
+lk_check( $H . '/de/contact/' === $menu['href'] && 'x' === $menu['class'], 'a custom menu link is localized and keeps its attributes' );
+$logo = apply_filters( 'get_custom_logo', '<a href="' . $H . '/" class="custom-logo-link"><img src="' . $H . '/logo.png"></a>' );
+lk_check( false !== strpos( $logo, 'href="' . $H . '/de/"' ) && false !== strpos( $logo, 'src="' . $H . '/logo.png"' ), 'the logo link is localized and its image is not, got ' . $logo );
+
+// The head is left as it is built: rewriting is off from the first head hook to the last.
+lk_request();
+$GLOBALS['wp_test_action_registrations'] = [];
+new LocalizedLinks( 'translatewp', TRANSLATEWP_VERSION );
+$head = array_values( array_filter( $GLOBALS['wp_test_action_registrations'], static fn ( array $hook ): bool => 'wp_head' === $hook['tag'] ) );
+$state = [];
+$head[] = [ 'tag' => 'wp_head', 'priority' => 10, 'callback' => static function () use ( &$state, $H ): void { $state[] = LinkLocalizer::localize( $H . '/about/' ); } ];
+usort( $head, static fn ( array $a, array $b ): int => $a['priority'] <=> $b['priority'] );
+foreach ( $head as $hook ) {
+	call_user_func( $hook['callback'] );
+}
+lk_check( [ $H . '/about/' ] === $state, 'No link is rewritten while the head is built, got ' . wp_json_encode( $state ) );
+lk_check( $H . '/de/about/' === LinkLocalizer::localize( $H . '/about/' ), 'and rewriting is back after the head' );
+
+// The crawler's finished page.
+lk_request();
+$excluded = lk_page( 'Private matters', 'publish', [ '_translatewp_exclude' => 1 ] );
+$GLOBALS['wp_test_url_to_postid'][ $H . '/secret/' ] = $excluded;
+$html = '<html><head><title>T</title><link rel="canonical" href="' . $H . '/about/"><script>var a = "<a href=\'' . $H . '/in-script/\'>";</script></head><body>'
+	. '<a href="' . $H . '/about/">About</a> <a href=\'/contact/\' class="x">Contact</a> <a href="' . $H . '/de/team/">Team</a>'
+	. ' <a href="https://other.example/">Other</a> <a href="mailto:a@b.c">Mail</a> <a href="#top">Top</a> <a href="' . $H . '/wp-admin/">Admin</a>'
+	. ' <a href="' . $H . '/secret/">Secret</a> <a href="' . $H . '/fr/old/">French</a>'
+	. '<!-- <a href="' . $H . '/in-comment/">c</a> --></body></html>';
+$out = PageLinks::localize( $html );
+foreach ( [
+	'href="' . $H . '/de/about/"'   => 'a typed link is localized',
+	"href='/de/contact/'"           => 'a root-relative link stays relative and keeps its quotes and attributes',
+	'href="' . $H . '/de/team/"'    => 'a link already in the language is left',
+	'href="https://other.example/"' => 'an external link is left',
+	'href="mailto:a@b.c"'           => 'a mail link is left',
+	'href="#top"'                   => 'an anchor is left',
+	'href="' . $H . '/wp-admin/"'   => 'an admin link is left',
+	'href="' . $H . '/secret/"'     => 'a page left out is left',
+	'href="' . $H . '/fr/old/"'     => 'a switched-off language is left',
+	'<link rel="canonical" href="' . $H . '/about/">' => 'the canonical tag is not an anchor',
+	'/in-script/'                   => 'script text is left',
+	'/in-comment/'                  => 'a comment is left',
+] as $needle => $what ) {
+	lk_check( false !== strpos( $out, $needle ), "Page links: $what, got $out" );
+}
+lk_check( false === strpos( $out, '/de/in-script/' ) && false === strpos( $out, '/de/in-comment/' ), 'nothing inside a script or a comment was rewritten' );
+lk_check( $out === PageLinks::localize( $out ), 'a second pass changes nothing' );
+
+// A page with many links is capped, not slowed down.
+$many = '';
+for ( $n = 0; $n < 800; $n++ ) {
+	$many .= '<a href="' . $H . '/p' . $n . '/">p</a>';
+}
+$out = PageLinks::localize( $many );
+lk_check( PageLinks::MAX_ADDRESSES === substr_count( $out, '/de/p' ), 'The addresses resolved per page are capped, got ' . substr_count( $out, '/de/p' ) );
+
+// Through the crawler response: a page served translated keeps the language in its links, a page that falls back to the original is left as it was.
+function lk_crawler( array $pairs ): CrawlerResponse {
+	lk_request();
+	$page = lk_page( 'Contact' );
+	$GLOBALS['wp_test_permalinks'][ $page ]                           = 'https://example.com/de/contact/'; // what the filtered permalink looks like on this request
+	$GLOBALS['wp_test_url_to_postid']['https://example.com/contact/'] = $page;
+	$GLOBALS['wp_test_queried_object_id']                             = $page;
+	$GLOBALS['wp_test_is_singular']                                   = true;
+	CrawlerResponse::reset();
+	TranslationStore::flush_read_cache();
+	$segments = [];
+	$answers  = [];
+	foreach ( array_keys( $pairs ) as $n => $source ) {
+		$segments[]          = [ 'hash' => 's' . $n, 'markerPayload' => '⟪item_0001⟫' . $source ];
+		$answers[ 's' . $n ] = '⟪item_0001⟫' . $pairs[ $source ];
+	}
+	if ( $segments ) {
+		TranslationStore::record_pending( 'https://example.com/contact/', $page, 'de', 'en', $segments );
+		TranslationStore::resolve_pending( 'https://example.com/contact/', $page, 'de', static fn ( string $locale, array $hashes ): array => array_intersect_key( $answers, array_flip( $hashes ) ) );
+	}
+
+	return new CrawlerResponse( 'translatewp', TRANSLATEWP_VERSION );
+}
+
+$page_html = '<html lang="de"><head><title>Contact</title></head><body><h1>Contact</h1><p>Call us.</p><a href="https://example.com/about/">About</a> <a href="https://other.example/">Other</a></body></html>';
+$served    = lk_crawler( [ 'Contact' => 'Kontakt', 'Call us.' => 'Rufen Sie an.', 'About' => 'Über', 'Other' => 'Anderes' ] )->render( $page_html );
+lk_check( false !== strpos( $served, '<h1>Kontakt</h1>' ) && false !== strpos( $served, 'href="https://example.com/de/about/"' ) && false !== strpos( $served, 'href="https://other.example/"' ), 'A page served translated has its internal links in the language, got ' . $served );
+
+$fallback = lk_crawler( [ 'Contact' => 'Kontakt' ] )->render( $page_html );
+lk_check( false !== strpos( $fallback, '<h1>Contact</h1>' ) && false !== strpos( $fallback, 'href="https://example.com/about/"' ), 'A page that falls back to the original keeps its links as they were, got ' . $fallback );
+lk_check( false !== strpos( $fallback, '<link rel="canonical" href="https://example.com/contact/" />' ), 'and its canonical is the source address even though the permalink was localized, got ' . $fallback );
+
+if ( $failures > 0 ) {
+	fwrite( STDERR, "LinkLocalizerTest failed with {$failures} assertion(s)\n" );
+	exit( 1 );
+}
+
+echo "LinkLocalizerTest passed\n";

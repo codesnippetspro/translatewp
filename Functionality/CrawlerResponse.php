@@ -8,6 +8,7 @@ use TranslateWP\Components\CrawlerOutcomes;
 use TranslateWP\Components\CrawlerTranslation;
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\PageExclusion;
+use TranslateWP\Components\PageLinks;
 use TranslateWP\Components\PageTextTranslator;
 use TranslateWP\Components\ProEligibility;
 use TranslateWP\Components\RequestedPage;
@@ -94,7 +95,7 @@ class CrawlerResponse {
 			$source = RequestedPage::source_url();
 		} else {
 			$source = $post_id > 0
-				? (string) get_permalink( $post_id )
+				? LanguageUrl::source( (string) get_permalink( $post_id ) )
 				: ( $is_404 ? home_url( '/' . Indexer::NOT_FOUND_PATH . '/' ) : home_url( '/' ) );
 		}
 		if ( '' === $source ) {
@@ -130,7 +131,7 @@ class CrawlerResponse {
 			$translated = PageTextTranslator::translate( $html, $map, $attributes, $meta );
 			if ( 0 === $translated['missing'] && $translated['translated'] > 0 ) {
 				CrawlerOutcomes::record( true, $source, $locale );
-				return $translated['html'];
+				return PageLinks::localize( $translated['html'] );
 			}
 			CrawlerOutcomes::record(
 				false,

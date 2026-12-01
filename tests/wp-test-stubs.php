@@ -2318,6 +2318,12 @@ function seo_test_request_language( string $value ): void {
 	);
 }
 
+if ( ! function_exists( 'wp_doing_cron' ) ) {
+	function wp_doing_cron(): bool {
+		return ! empty( $GLOBALS['wp_test_doing_cron'] );
+	}
+}
+
 if ( ! function_exists( 'wp_doing_ajax' ) ) {
 	function wp_doing_ajax(): bool {
 		return ! empty( $GLOBALS['wp_test_doing_ajax'] );
