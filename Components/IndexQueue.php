@@ -449,6 +449,60 @@ class IndexQueue {
 	}
 
 	/**
+	 * The ids of the rows for one page and language, in list order: the rows
+	 * whose address, rebased onto the home address and canonicalized, is the
+	 * given canonical URL. The meta query only narrows the candidates by the
+	 * page path; each candidate is then compared exactly.
+	 */
+	public function page_row_ids( string $language, string $canonical_url ): array {
+		if ( '' === $language || self::READ_LANGUAGE === $language || '' === $canonical_url ) {
+			return [];
+		}
+
+		$meta_query = [
+			[
+				'key'   => self::META_LANGUAGE,
+				'value' => $language,
+			],
+		];
+		$home_path = untrailingslashit( (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
+		$path      = (string) wp_parse_url( $canonical_url, PHP_URL_PATH );
+		$tail      = untrailingslashit( '' !== $home_path && 0 === strpos( $path, $home_path . '/' ) ? substr( $path, strlen( $home_path ) ) : $path );
+		if ( '' !== $tail ) {
+			$meta_query[] = [
+				'key'     => self::META_URL,
+				'value'   => $tail,
+				'compare' => 'LIKE',
+			];
+		}
+
+		$ids = array_map(
+			'intval',
+			get_posts(
+				[
+					'post_type'      => self::POST_TYPE,
+					'post_status'    => 'private',
+					'posts_per_page' => -1,
+					'fields'         => 'ids',
+					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- narrows the lookup to one page's rows.
+					'meta_query'     => $meta_query,
+				]
+			)
+		);
+		if ( $ids && function_exists( 'update_meta_cache' ) ) {
+			update_meta_cache( 'post', $ids );
+		}
+
+		return array_values(
+			array_filter(
+				$ids,
+				fn( int $id ): bool => (string) $this->meta( $id, self::META_LANGUAGE ) === $language
+					&& TranslationUrl::canonicalize( TranslationUrl::rebase_to_home( (string) $this->meta( $id, self::META_URL ) ) ) === $canonical_url
+			)
+		);
+	}
+
+	/**
 	 * A done row is translated once its job was seen finished or every segment
 	 * of it was proven present; the flag is only meaningful while the row is
 	 * done, so it is cleared on completion and set again by the reconcile.
