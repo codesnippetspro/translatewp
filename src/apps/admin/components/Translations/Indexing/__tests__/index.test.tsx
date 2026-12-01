@@ -429,6 +429,19 @@ describe('LanguagesIndexing before the site status is known', () =>
         expect(callsTo('/start-translation')).toHaveLength(0);
     });
 
+    it('starts no confirmed read when the tab closes while it waits', async () =>
+    {
+        const finishWaitingRead = await openDialogThenStartWaitingRead();
+
+        act(() => root.unmount());
+        root = createRoot(document.createElement('div'));
+        await act(async () => { finishWaitingRead(); });
+        await flush();
+
+        expect(callsTo('/read-site')).toHaveLength(0);
+        expect(callsTo('/start-translation')).toHaveLength(0);
+    });
+
     it('claims unknown waiting pages once, not again after a read', async () =>
     {
         let now = 1_000_000;

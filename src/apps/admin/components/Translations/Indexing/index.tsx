@@ -58,6 +58,7 @@ export const LanguagesIndexing = () =>
     const unknownWaitingReadRef = useRef(false);
     const waitingReadRunRef = useRef<Promise<void> | null>(null);
     const stopCountRef = useRef(0);
+    const mountedRef = useRef(true);
     const pinSelectRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() =>
@@ -177,6 +178,7 @@ export const LanguagesIndexing = () =>
 
     useEffect(() =>
     {
+        mountedRef.current = true;
         void refreshStatus();
         const interval = window.setInterval(() => void refreshStatus(), STATUS_POLL_MS);
 
@@ -184,6 +186,7 @@ export const LanguagesIndexing = () =>
         {
             window.clearInterval(interval);
             extractingRef.current = false;
+            mountedRef.current = false;
         };
     }, []);
 
@@ -204,13 +207,13 @@ export const LanguagesIndexing = () =>
 
         // A read of waiting pages that started while the dialog was open
         // finishes first: one tab never runs two extraction loops. A Stop
-        // pressed during that wait cancels this read too.
+        // pressed, or the tab closed, during that wait cancels this read too.
         const stopsBeforeWait = stopCountRef.current;
         while (waitingReadRunRef.current)
         {
             await waitingReadRunRef.current;
         }
-        if (stopCountRef.current !== stopsBeforeWait) { return; }
+        if (stopCountRef.current !== stopsBeforeWait || !mountedRef.current) { return; }
 
         // A full read covers whatever was waiting to be read.
         unknownWaitingReadRef.current = true;
