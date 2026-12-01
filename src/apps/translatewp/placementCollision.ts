@@ -8,9 +8,14 @@ const overlaps = (a: DOMRect, b: DOMRect): boolean =>
 const hasContent = (element: Element): boolean =>
     element.matches(CONTENT_SELECTOR) || element.querySelector(CONTENT_SELECTOR) !== null || (element.textContent ?? '').trim() !== '';
 
-/** Whether a placed switcher sits on top of a visible neighbour or runs off the screen. */
-export const placementCollides = (host: HTMLElement): boolean =>
+/** How far the page runs past the screen's width, with nothing placed yet. */
+export const pageOverflow = (): number =>
+    Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+/** Whether a placed switcher sits on top of a visible neighbour, runs off the screen, or pushes the page wider than it was. */
+export const placementCollides = (host: HTMLElement, overflowBefore = 0): boolean =>
 {
+    if (pageOverflow() > overflowBefore + 1) return true;
     const box = host.getBoundingClientRect();
     if (box.width === 0 || box.height === 0) return false;
     if (box.right > document.documentElement.clientWidth + 1 || box.left < -1) return true;

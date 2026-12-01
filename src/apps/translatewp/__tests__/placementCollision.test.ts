@@ -31,3 +31,17 @@ it('a placed switcher running off the screen collides', () => {
 it('an empty host never collides', () => {
 	expect(placementCollides(header(rect(0, 0, 0, 0), rect(0, 0, 120, 36)))).toBe(false);
 });
+
+describe('a placement that pushes a neighbour off the screen', () => {
+	const scroll = (width: number) => Object.defineProperty(document.documentElement, 'scrollWidth', { configurable: true, value: width });
+
+	it('collides when the page became wider than it was before the placement', () => {
+		scroll(419);
+		expect(placementCollides(header(rect(200, 10, 90, 36), rect(20, 10, 106, 36)), 0)).toBe(true);
+	});
+
+	it('does not collide when the page was already that wide', () => {
+		scroll(419);
+		expect(placementCollides(header(rect(200, 10, 90, 36), rect(20, 10, 106, 36)), 29)).toBe(false);
+	});
+});

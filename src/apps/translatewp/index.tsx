@@ -23,7 +23,7 @@ import { addAction, removeAction } from '@wordpress/hooks';
 import type { AppliedSegment } from '@/shared/lib/translations/segmentRegistry';
 import { effectivePlacement, livePlacement, mountPlacement, resolvePlacementTarget, unmountPlacement } from '@/apps/translatewp/inlinePlacement';
 import { AdminChunkBoundary, diagnoseSwitcher, warnSwitcherHidden } from '@/apps/translatewp/switcherDiagnostic';
-import { placementCollides } from '@/apps/translatewp/placementCollision';
+import { pageOverflow, placementCollides } from '@/apps/translatewp/placementCollision';
 import { SWITCHER_MOBILE_WIDTH } from '@/shared/lib/switcherPosition';
 import { managerCan, opensEditMode } from '@/apps/translatewp/managerAccess';
 import { reportServiceBlocked } from '@/shared/api/wordpress';
@@ -530,6 +530,8 @@ export const TranslateWP = () =>
     // switcher at all.
     const [placedHost, setPlacedHost] = useState<HTMLElement | null>(null);
     const [anchorMissing, setAnchorMissing] = useState(false);
+    const [remount, setRemount] = useState(0);
+    const overflowBefore = useRef(0);
     // A placement the Pro editor just saved moves the switcher at once.
     const [placementVersion, setPlacementVersion] = useState(livePlacement.version());
     useEffect(() => livePlacement.subscribe(() => setPlacementVersion(livePlacement.version())), []);
@@ -560,6 +562,7 @@ export const TranslateWP = () =>
         host.className = 'translatewp-no-translate twp-placed';
         host.setAttribute('data-twp-switcher', '');
         host.setAttribute('data-twp-placed', placement?.kind === 'zone' ? placement.zone : (placement?.position ?? 'anchor'));
+        overflowBefore.current = pageOverflow();
         mountPlacement(target, host);
         setPlacedHost(host);
         return () =>
@@ -569,14 +572,17 @@ export const TranslateWP = () =>
         };
     // Runs on load and again for each placement the editor applies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [placementVersion]);
+    }, [placementVersion, remount]);
     const hideFloating = anchorMissing && (switcher?.anchor_fallback ?? 'floating') === 'none';
 
-    // On a phone or tablet width a placed switcher that lands on its neighbours
-    // gives way to the floating one; a wide screen keeps the placement.
+    // On a phone or tablet width a placed switcher that lands on its neighbours,
+    // or widens the page, is taken out again and the floating one shows; a wide
+    // screen puts the placement back.
     const [crowded, setCrowded] = useState(false);
+    const crowdedRef = useRef(false);
     useEffect(() =>
     {
+        crowdedRef.current = false;
         setCrowded(false);
         if (!placedHost) return;
         let timer = 0;
@@ -585,8 +591,19 @@ export const TranslateWP = () =>
             window.clearTimeout(timer);
             timer = window.setTimeout(() =>
             {
-                if (window.innerWidth > SWITCHER_MOBILE_WIDTH) setCrowded(false);
-                else setCrowded(current => current || placementCollides(placedHost));
+                if (window.innerWidth > SWITCHER_MOBILE_WIDTH)
+                {
+                    if (!crowdedRef.current) return;
+                    crowdedRef.current = false;
+                    setCrowded(false);
+                    setRemount(count => count + 1);
+                }
+                else if (!crowdedRef.current && placementCollides(placedHost, overflowBefore.current))
+                {
+                    crowdedRef.current = true;
+                    unmountPlacement(placedHost);
+                    setCrowded(true);
+                }
             }, 250);
         };
         check();
