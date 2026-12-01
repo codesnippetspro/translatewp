@@ -88,7 +88,7 @@ class LanguageUrl {
 
 		return [
 			'locale'    => $locale,
-			'path'      => '' === $hit['suffix'] ? $source : rtrim( $source, '/' ) . $hit['suffix'] . ( $trailing ? '/' : '' ),
+			'path'      => rtrim( $source, '/' ) . $hit['suffix'] . ( $trailing ? '/' : '' ),
 			'object_id' => $hit['object_id'],
 			'address'   => 'active' === $hit['status'] ? 'slug' : 'redirect',
 			'canonical' => '/' . TranslatedAddresses::encode( $hit['path'] ) . $hit['suffix'] . ( $trailing ? '/' : '' ),

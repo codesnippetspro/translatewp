@@ -149,6 +149,7 @@ assert_same( 0, $store->touched, 'Off: the table is never read' );
 $store = seed();
 assert_same( true, TranslatedAddresses::set( 10, 'it', 'Chi Siamo' )['ok'], 'A page gets a translated address' );
 assert_same( [ 'locale' => 'it', 'path' => '/about/' ], LanguageUrl::split_path( '/it/chi-siamo/' ), 'The translated address names the source page path' );
+assert_same( [ 'locale' => 'it', 'path' => '/about' ], LanguageUrl::split_path( '/it/chi-siamo' ), 'The written form without a trailing slash is kept, so WordPress can redirect it' );
 assert_same( [ 'locale' => 'it', 'path' => '/about/page/2/' ], LanguageUrl::split_path( '/it/chi-siamo/page/2/' ), 'A page number after the address is kept' );
 assert_same( [ 'locale' => 'it', 'path' => '/about/feed/' ], LanguageUrl::split_path( '/it/chi-siamo/feed/' ), 'A feed after the address is kept' );
 assert_same( [ 'locale' => 'it', 'path' => '/xyz/' ], LanguageUrl::split_path( '/it/xyz/' ), 'An unknown path stays as written' );
