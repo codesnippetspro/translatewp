@@ -47,7 +47,7 @@ export const SearchEngineOutcomes = () =>
         networkMode: 'always',
     });
 
-    if (!data || data.translated + data.original === 0)
+    if (!data || typeof data.translated !== 'number' || typeof data.original !== 'number' || !Array.isArray(data.recent) || data.translated + data.original === 0)
     {
         return null;
     }

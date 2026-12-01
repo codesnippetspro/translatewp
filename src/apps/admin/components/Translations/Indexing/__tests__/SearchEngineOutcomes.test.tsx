@@ -57,6 +57,13 @@ describe('SearchEngineOutcomes', () =>
         act(() => root.unmount());
     });
 
+    it('shows nothing, and does not break the tab, when the answer is not the expected shape', async () =>
+    {
+        const { container, root } = await render({});
+        expect(container.textContent).toBe('');
+        act(() => root.unmount());
+    });
+
     it('shows the week and why each page went out in the original language', async () =>
     {
         const { container, root } = await render({
