@@ -1,6 +1,6 @@
 import { switchRollbackTarget, type SwitchOutcome } from '@/apps/translatewp/switchRollback';
 import { applyDocumentLanguage } from '@/shared/lib/languages/textDirection';
-import { localizeUrl, requestedLocaleOfPath } from '@/shared/lib/languages/languageUrl';
+import { localizeCurrentUrl, localizeUrl, requestedLocaleOfPath } from '@/shared/lib/languages/languageUrl';
 import { createPortal, lazy, Suspense, useEffect, useMemo, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
@@ -168,7 +168,7 @@ export const TranslateWP = () =>
     // Back never lands on an address that moves the visitor forward again.
     function setLanguageAddress(locale: string | null, history: 'push' | 'replace'): void
     {
-        const target = new URL(localizeUrl(window.location.href, locale ?? defaultLocale, languages, window.TranslateWP.context.home_url));
+        const target = new URL(localizeCurrentUrl(window.location.href, locale ?? defaultLocale, languages, window.TranslateWP.context.home_url, window.TranslateWP.context.alternates));
         const address = target.pathname + target.search + target.hash;
         if (address === window.location.pathname + window.location.search + window.location.hash)
         {

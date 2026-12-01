@@ -54,6 +54,10 @@ export interface TranslateWPContext {
     page_placement?: import('@/apps/translatewp/inlinePlacement').InlinePlacement | null;
     // The translation language the address names, '' on a plain address.
     requested_locale?: string;
+    // Present only on a page that has translated addresses: the source address
+    // that keys the page, and its address in every language.
+    source_url?: string;
+    alternates?: Record<string, string>;
     orbital?: boolean;
     /** The single post or page on screen, for a user who may retranslate it; null elsewhere. */
     page_object?: { type: string; id: string; url: string } | null;
