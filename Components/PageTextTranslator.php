@@ -10,6 +10,12 @@ namespace TranslateWP\Components;
  *
  * It leaves alone what the browser runtime leaves alone: scripts, styles,
  * code, comments, and any element that opts out of translation.
+ *
+ * Text inside an element hidden in the markup itself (the `hidden` attribute,
+ * an inline `display:none`, `aria-hidden="true"`, a template) is translated
+ * where a translation is known but never counted: it is not part of the page a
+ * reader sees. Hiding by a CSS class is not visible to a reader of the markup
+ * and is counted as shown.
  */
 class PageTextTranslator {
 
@@ -59,13 +65,14 @@ class PageTextTranslator {
 		$heading    = false;
 		$open       = [];
 		$skip_from  = null;
+		$hide_from  = null;
 		$in_title   = false;
 
 		foreach ( $tokens as $index => $token ) {
 			// Odd positions are the captured tags and comments.
 			if ( 1 === $index % 2 ) {
 				$opted_out = null !== $skip_from;
-				self::track( $token, $open, $skip_from, $in_title );
+				self::track( $token, $open, $skip_from, $hide_from, $in_title );
 				// An element that opts out covers its own attributes too.
 				$output .= ( $opted_out || ( null !== $skip_from && self::opts_out( $token ) ) )
 					? $token
@@ -79,7 +86,12 @@ class PageTextTranslator {
 			}
 
 			$replacement = self::translate_text( $token, $normalized );
-			$length      = mb_strlen( self::normalize( html_entity_decode( $token, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
+			if ( null !== $hide_from ) {
+				$output .= $replacement ?? $token;
+				continue;
+			}
+
+			$length = mb_strlen( self::normalize( html_entity_decode( $token, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
 			if ( null === $replacement ) {
 				$output .= $token;
 				if ( ! $in_title ) {
@@ -160,7 +172,7 @@ class PageTextTranslator {
 	 * Follows the open elements so text inside a skipped or opted-out element
 	 * is left alone until that element closes.
 	 */
-	private static function track( string $tag, array &$open, ?int &$skip_from, bool &$in_title ): void {
+	private static function track( string $tag, array &$open, ?int &$skip_from, ?int &$hide_from, bool &$in_title ): void {
 		if ( ! preg_match( '/^<(\/?)([a-zA-Z][a-zA-Z0-9-]*)/', $tag, $parts ) ) {
 			return;
 		}
@@ -179,6 +191,9 @@ class PageTextTranslator {
 			if ( null !== $skip_from && count( $open ) <= $skip_from ) {
 				$skip_from = null;
 			}
+			if ( null !== $hide_from && count( $open ) <= $hide_from ) {
+				$hide_from = null;
+			}
 			return;
 		}
 
@@ -189,7 +204,36 @@ class PageTextTranslator {
 		if ( null === $skip_from && ( in_array( $name, self::SKIPPED_ELEMENTS, true ) || self::opts_out( $tag ) ) ) {
 			$skip_from = count( $open );
 		}
+		if ( null === $hide_from && self::is_hidden( $tag ) ) {
+			$hide_from = count( $open );
+		}
 		$open[] = $name;
+	}
+
+	/** An element hidden by its own attributes: `hidden`, an inline `display:none`, or `aria-hidden="true"`. */
+	private static function is_hidden( string $tag ): bool {
+		if ( ! preg_match_all( '/([^\s"\'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=<>`]+)))?/', $tag, $attributes, PREG_SET_ORDER, 1 ) ) {
+			return false;
+		}
+
+		foreach ( $attributes as $attribute ) {
+			$name  = strtolower( $attribute[1] );
+			$raw   = '';
+			foreach ( [ 2, 3, 4 ] as $group ) {
+				if ( isset( $attribute[ $group ] ) && '' !== $attribute[ $group ] ) {
+					$raw = $attribute[ $group ];
+					break;
+				}
+			}
+			$value = trim( html_entity_decode( $raw, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+			if ( 'hidden' === $name
+				|| ( 'aria-hidden' === $name && 'true' === strtolower( $value ) )
+				|| ( 'style' === $name && 1 === preg_match( '/(?:^|;)\s*display\s*:\s*none\b/i', $value ) ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private static function opts_out( string $tag ): bool {

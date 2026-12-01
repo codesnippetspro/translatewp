@@ -139,6 +139,58 @@ cc_check( ! cc_served( cc_render( $html, $pairs ) ), 'One missing long paragraph
 [ $html, $pairs ] = cc_page( 80, 60, array_fill( 0, 9, 4 ) );
 cc_check( ! cc_served( cc_render( $html, $pairs ) ), 'Nine small missing nodes fall back even on a long page' );
 
+// Text hidden in the markup itself is not part of the page a reader sees: it is left out of the measure, translated or not.
+$hidden_padding = '';
+$hidden_pairs   = [];
+for ( $n = 0; $n < 14; $n++ ) {
+	$text                  = cc_text( 5000 + $n, 40 );
+	$hidden_pairs[ $text ] = 'DE ' . $text;
+	$hidden_padding       .= '<p>' . $text . '</p>';
+}
+$visible = [ 'Title' => 'Titel', 'Body' => 'Inhalt' ];
+$page    = static fn ( string $hidden ): string => '<html lang="de"><head><title>T</title><link rel="canonical" href="https://example.com/de/contact/" /></head><body><h1>Title</h1><p>Body</p><p>Untranslated footer label</p>' . $hidden . '</body></html>';
+$measure = static fn ( string $hidden ): array => PageTextTranslator::translate( $page( $hidden ), $visible + $hidden_pairs );
+$bare    = $measure( '' );
+cc_check( 34 === $bare['characters'] && 25 === $bare['missing_characters'] && 'share' === CrawlerResponse::coverage_rule( $bare ), 'The visible page alone: 34 characters, 25 missing, falls back on the share, got ' . wp_json_encode( [ $bare['characters'], $bare['missing_characters'], CrawlerResponse::coverage_rule( $bare ) ] ) );
+foreach ( [
+	'the hidden attribute'      => '<div hidden>' . $hidden_padding . '</div>',
+	'an inline display:none'    => '<div style="color:red; display:none">' . $hidden_padding . '</div>',
+	'display: none !important'  => '<div STYLE=\'display : none !important\'>' . $hidden_padding . '</div>',
+	'aria-hidden true'          => '<div aria-hidden="true">' . $hidden_padding . '</div>',
+	'a template'                => '<template>' . $hidden_padding . '</template>',
+	'hidden many levels up'     => '<section hidden><div><ul><li>' . $hidden_padding . '</li></ul></div></section>',
+] as $what => $hidden ) {
+	$with = $measure( $hidden );
+	cc_check( $bare['characters'] === $with['characters'] && $bare['missing_characters'] === $with['missing_characters'] && $bare['missing'] === $with['missing'] && $bare['translated'] === $with['translated'], "Hidden padding ($what) changes nothing in the measure, got " . wp_json_encode( [ $with['characters'], $with['missing_characters'], $with['missing'], $with['translated'] ] ) );
+	cc_check( 'share' === CrawlerResponse::coverage_rule( $with ), "so a mostly untranslated page stays a fallback ($what)" );
+	$out = cc_render( $page( $hidden ), $visible + $hidden_pairs );
+	cc_check( ! cc_served( $out ) && isset( CrawlerResponse::sent_headers()['Retry-After'] ), "and the response is the original page with a Retry-After ($what)" );
+}
+// Hidden text that has a translation is still translated, just not counted.
+$with = PageTextTranslator::translate( $page( '<div hidden><p>' . cc_text( 5000, 40 ) . '</p></div>' ), $visible + $hidden_pairs );
+cc_check( false !== strpos( $with['html'], 'DE ' . cc_text( 5000, 40 ) ), 'Hidden text with a known translation is translated in the markup' );
+
+// The inverse: hidden untranslated text does not force a fallback, nor does a hidden untranslated heading text.
+$complete = [ 'Title' => 'Titel', 'Body' => 'Inhalt', 'Untranslated footer label' => 'Fusszeile' ];
+$long_hidden = '<div hidden><h1>A hidden heading</h1><p>' . str_repeat( 'Untranslated hidden words. ', 40 ) . '</p></div><nav aria-hidden="true"><a>Hidden menu one</a><a>Hidden menu two</a></nav>';
+$out = cc_render( $page( $long_hidden ), $complete );
+cc_check( cc_served( $out ) && 'complete' === CrawlerResponse::coverage_rule( PageTextTranslator::translate( $page( $long_hidden ), $complete ) ), 'A fully translated visible page is served although hidden text has no translation' );
+cc_check( 1 === CrawlerOutcomes::summary()['translated'] && 0 === CrawlerOutcomes::summary()['tolerated'], 'and it is counted as complete' );
+$hidden_nine = '<div hidden>' . str_repeat( '<p>Hidden gap</p>', 9 ) . '</div>';
+cc_check( cc_served( cc_render( $page( $hidden_nine ), $complete ) ), 'nine hidden untranslated texts are not nine missing nodes' );
+$heading_hidden = PageTextTranslator::translate( '<h1>Title</h1><h1 hidden>Hidden untranslated heading</h1><h1><span style="display:none">Also hidden</span>Title</h1>', [ 'Title' => 'Titel' ] );
+cc_check( false === $heading_hidden['heading_missing'] && 0 === $heading_hidden['missing'], 'a hidden heading text without a translation is not a missing heading' );
+
+// What is only hidden by a CSS class cannot be seen in the markup and counts as shown.
+$class_hidden = PageTextTranslator::translate( $page( '<div class="hidden mobile-only">' . $hidden_padding . '</div>' ), $visible + $hidden_pairs );
+cc_check( 34 + 14 * 40 === $class_hidden['characters'], 'Hiding by a class is not recognised: the text counts, got ' . $class_hidden['characters'] );
+
+// Words that only look like the attribute do not hide anything.
+foreach ( [ '<div data-hidden="1">', '<div title="a hidden thing">', '<div class="hidden">', '<div aria-hidden="false">', '<div style="display:block" data-style="display:none">' ] as $open ) {
+	$visible_text = PageTextTranslator::translate( $open . '<p>Visible words</p></div>', [] );
+	cc_check( 1 === $visible_text['missing'], "$open does not hide its text" );
+}
+
 // Nothing translated at all, and a complete page, as before.
 cc_check( ! cc_served( cc_render( '<html lang="de"><body><h1>Contact</h1><p>Hello there.</p></body></html>', [ 'Unrelated' => 'X' ] ) ), 'A page with nothing translated falls back' );
 [ $html, $pairs ] = cc_page( 10, 60, [] );
