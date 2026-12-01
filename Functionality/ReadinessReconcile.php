@@ -2,9 +2,11 @@
 
 namespace TranslateWP\Functionality;
 
+use TranslateWP\Components\CrawlerTranslation;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\ReadinessBudget;
 use TranslateWP\Components\SiteConnection;
+use TranslateWP\Components\TranslationProxySettings;
 use TranslateWP\Components\TranslationReadiness;
 
 class ReadinessReconcile {
@@ -22,6 +24,7 @@ class ReadinessReconcile {
 	// is walked in six passes while the service answers within the budget.
 	private const PASS_SECONDS = 40;
 	private const ARCHIVE_SECONDS = 10;
+	private const SHARED_MAP_SECONDS = 10;
 	private const GRACE_SECONDS = 120;
 	private const DEAD_BACKOFF_SECONDS = 600;
 
@@ -75,6 +78,7 @@ class ReadinessReconcile {
 			remove_filter( 'translatewp_readiness_pass_seconds', $seconds );
 		}
 		update_option( self::CURSOR_OPTION, (int) ( $result['cursor'] ?? 0 ) );
+		CrawlerTranslation::rebuild_shared_maps( TranslationProxySettings::target_languages(), self::SHARED_MAP_SECONDS, $this->lookup );
 	}
 
 	private function record_check( int $seconds ): void {

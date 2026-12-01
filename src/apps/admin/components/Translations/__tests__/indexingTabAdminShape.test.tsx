@@ -128,6 +128,7 @@ beforeEach(() =>
     {
         if (options.path.includes('/indexing/status')) return statusResponse();
         if (options.path.includes('/indexing/pages')) return pagesResponse();
+        if (options.path.includes('/indexing/search-engines')) return { translated: 0, original: 0, recent: [] };
         return {};
     });
 });
@@ -173,6 +174,7 @@ describe('Indexing tab on the wp-admin window shape (no TranslateWP.options)', (
         {
             if (options.path.includes('/indexing/status')) return statusResponse();
             if (options.path.includes('/indexing/pages')) return pagesWithRows();
+            if (options.path.includes('/indexing/search-engines')) return { translated: 0, original: 0, recent: [] };
             return {};
         });
 

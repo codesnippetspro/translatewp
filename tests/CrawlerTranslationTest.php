@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 // The complete translation of a page for a crawler: every segment the site
 // read from the page is fingerprinted for the language and looked up in the
-// service's cache. Any segment the cache does not hold yet means no map.
+// service's cache. The map holds the texts of the segments the cache has.
 
 use TranslateWP\Components\CrawlerTranslation;
 use TranslateWP\Components\IndexQueue;
@@ -83,12 +83,30 @@ assert_true( 1 === count( $asked ) && 'de' === $asked[0][0] && 2 === count( $ask
 $asked = [];
 assert_true( $map === CrawlerTranslation::map( PAGE_ID, 'de', $lookup ) && [] === $asked, 'A complete map is reused without another lookup' );
 
-// --- One segment the cache does not hold: no map ---
+// --- One segment the cache does not hold: the texts of the others, and not complete ---
 seed_read_page( $items );
 unset( $answer[ hash_of( $items[1] ) ] );
-assert_true( [] === CrawlerTranslation::map( PAGE_ID, 'de', $lookup ), 'A page with a segment not yet translated gives no map' );
+$partial = CrawlerTranslation::lookup( PAGE_ID, 'de', $lookup );
+assert_true( [ 'Skip to content' => 'Zum Inhalt springen' ] === $partial['map'] && false === $partial['complete'], 'A page with a segment not yet translated gives the texts the cache holds, got ' . wp_json_encode( $partial ) );
+assert_true( [ 'Skip to content' => 'Zum Inhalt springen' ] === CrawlerTranslation::map( PAGE_ID, 'de', $lookup ), 'The map is the same partial map' );
 $asked = [];
-assert_true( [] === CrawlerTranslation::map( PAGE_ID, 'de', $lookup ) && [] === $asked, 'An incomplete page is not looked up again straight away' );
+assert_true( $partial === CrawlerTranslation::lookup( PAGE_ID, 'de', $lookup ) && [] === $asked, 'An incomplete page is not looked up again straight away' );
+
+// --- A segment answered with some of its texts left empty counts as absent, never half a segment ---
+seed_read_page( $items );
+$answer[ hash_of( $items[1] ) ] = '⟪item_0001⟫Rufen Sie uns an unter ⟪item_0002⟫ ';
+$half = CrawlerTranslation::lookup( PAGE_ID, 'de', $lookup );
+assert_true( [ 'Skip to content' => 'Zum Inhalt springen' ] === $half['map'] && false === $half['complete'], 'A segment with an untranslated text adds none of its texts, got ' . wp_json_encode( $half ) );
+$answer[ hash_of( $items[1] ) ] = '⟪item_0001⟫Rufen Sie uns an unter ⟪item_0002⟫oder schreiben Sie uns.';
+
+// --- A completed page is complete ---
+seed_read_page( $items );
+assert_true( true === CrawlerTranslation::lookup( PAGE_ID, 'de', $lookup )['complete'], 'A page whose every segment is in the cache is complete' );
+
+// --- A cache entry from before the map could be partial is not read as one ---
+seed_read_page( $items );
+set_transient( 'twp_crawler_map_' . md5( PAGE_ID . '|de|' . \TranslateWP\Components\TranslationStore::cache_generation_for( 'de' ) ), [ 'Old' => 'Alt' ], 600 );
+assert_true( true === CrawlerTranslation::lookup( PAGE_ID, 'de', $lookup )['complete'] && 3 === count( CrawlerTranslation::map( PAGE_ID, 'de', $lookup ) ), 'A map kept by an earlier version of the plugin is not read' );
 
 // --- The lookup fails: no map ---
 seed_read_page( $items );
@@ -112,6 +130,16 @@ $all   = static function ( string $locale, array $hashes ) use ( &$asked ) {
 };
 assert_true( 230 === count( CrawlerTranslation::map( PAGE_ID, 'de', $all ) ), 'A long page gives its whole map' );
 assert_true( [ 100, 100, 30 ] === $asked, 'Fingerprints are looked up at most 100 at a time, got ' . wp_json_encode( $asked ) );
+
+// --- A lookup that fails after the first batch keeps what the first batch answered ---
+seed_read_page( $many );
+$calls = 0;
+$flaky = static function ( string $locale, array $hashes ) use ( &$calls ) {
+	++$calls;
+	return 1 === $calls ? array_fill_keys( $hashes, '⟪item_0001⟫Zeile' ) : new WP_Error( 'http', 'down' );
+};
+$flaky_answer = CrawlerTranslation::lookup( PAGE_ID, 'de', $flaky );
+assert_true( 100 === count( $flaky_answer['map'] ) && false === $flaky_answer['complete'], 'A failing second batch keeps the first batch, got ' . count( $flaky_answer['map'] ) );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "CrawlerTranslationTest: {$failures} assertion(s) failed\n" );

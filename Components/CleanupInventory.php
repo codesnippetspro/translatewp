@@ -78,6 +78,8 @@ class CleanupInventory {
 		'translatewp_translation_store_urls',
 		'translatewp_translation_store_work',
 		AnchorMisses::OPTION,
+		CrawlerOutcomes::OPTION,
+		CrawlerOutcomes::LOCK_OPTION,
 		TranslationSwitchNotice::SITE_OPTION,
 	];
 

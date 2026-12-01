@@ -1016,16 +1016,64 @@ class IndexQueue {
 	 *
 	 * @return array<int, array{id:int,object_type:string,object_id:int,url:string,page_title:string,priority:int,items:array}>
 	 */
-	public function read_rows(): array {
+	public function read_rows( int $limit = 0 ): array {
 		$rows = [];
 
-		foreach ( $this->row_ids() as $post_id ) {
+		foreach ( $this->read_row_ids( $limit ) as $post_id ) {
+			if ( $limit > 0 && count( $rows ) >= $limit ) {
+				break;
+			}
 			if ( $this->is_finished_read_row( $post_id ) ) {
 				$rows[] = $this->read_row( $post_id );
 			}
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * The rows to look through for finished read rows. With a limit, only the
+	 * finished read rows are selected, that many of them, so the rest of the
+	 * queue is neither loaded nor decoded.
+	 */
+	private function read_row_ids( int $limit ): array {
+		if ( $limit < 1 || null !== $this->snapshot ) {
+			return $this->row_ids();
+		}
+
+		$ids = array_map(
+			'intval',
+			get_posts(
+				[
+					'post_type'      => self::POST_TYPE,
+					'post_status'    => self::row_statuses( false ),
+					'posts_per_page' => $limit,
+					'orderby'        => 'ID',
+					'order'          => 'ASC',
+					'fields'         => 'ids',
+					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- picks the finished read rows out of the private queue.
+					'meta_query'     => [
+						[
+							'key'   => self::META_LANGUAGE,
+							'value' => self::READ_LANGUAGE,
+						],
+						[
+							'key'   => self::META_STAGE,
+							'value' => self::STAGE_READ,
+						],
+						[
+							'key'   => self::META_STATUS,
+							'value' => self::STATUS_DONE,
+						],
+					],
+				]
+			)
+		);
+		if ( $ids && function_exists( 'update_meta_cache' ) ) {
+			update_meta_cache( 'post', $ids );
+		}
+
+		return $ids;
 	}
 
 	/**

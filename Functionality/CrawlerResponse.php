@@ -4,6 +4,7 @@ namespace TranslateWP\Functionality;
 
 use TranslateWP\Components\Audience;
 use TranslateWP\Components\CrawlerDetection;
+use TranslateWP\Components\CrawlerOutcomes;
 use TranslateWP\Components\CrawlerTranslation;
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\PageExclusion;
@@ -100,19 +101,24 @@ class CrawlerResponse {
 			$source = RequestedPage::source_url();
 		}
 
-		// First the whole page from the service's cache, the site's header and
-		// footer included; failing that, what this page's own store holds.
-		$map = $listing ? [] : CrawlerTranslation::map( $post_id, $locale );
-		if ( ! $map ) {
+		// The page's read segments from the service's cache, the site's header
+		// and footer included, whatever of them it holds; what this page's own
+		// store holds fills in what is left.
+		$own = $listing ? CrawlerTranslation::NO_PAGE_MAP : CrawlerTranslation::lookup( $post_id, $locale );
+		$map = $own['map'];
+		if ( ! $own['complete'] ) {
 			TranslationStore::resolve_pending( $source, $post_id, $locale );
-			$map = 0 === TranslationStore::pending_count( $source, $locale, $post_id )
-				? TranslationStore::for_url( $source, $locale, $post_id )
-				: [];
+			if ( 0 === TranslationStore::pending_count( $source, $locale, $post_id ) ) {
+				$map += TranslationStore::for_url( $source, $locale, $post_id );
+			}
 		} else {
 			// The head the SEO plugin prints now (title, description) can differ
 			// from the one last read; what visitors reported since is in the store.
 			$map += TranslationStore::for_url( $source, $locale, $post_id );
 		}
+
+		// What the site's other pages already have translated (header, footer, menus).
+		$map += CrawlerTranslation::shared_map( $locale );
 
 		if ( $map ) {
 			// Alt text and the description tags are Pro translations; a Terrestrial crawler page keeps them as written.
@@ -123,8 +129,18 @@ class CrawlerResponse {
 			$meta       = $pro ? PageTextTranslator::TRANSLATED_META : [ 'og:title', 'twitter:title' ];
 			$translated = PageTextTranslator::translate( $html, $map, $attributes, $meta );
 			if ( 0 === $translated['missing'] && $translated['translated'] > 0 ) {
+				CrawlerOutcomes::record( true, $source, $locale );
 				return $translated['html'];
 			}
+			CrawlerOutcomes::record(
+				false,
+				$source,
+				$locale,
+				$translated['missing'],
+				$listing ? [] : static fn (): array => CrawlerTranslation::read_texts( $post_id, $translated['missing_texts'] )
+			);
+		} else {
+			CrawlerOutcomes::record( false, $source, $locale );
 		}
 
 		return $this->original_page( $html, $source );

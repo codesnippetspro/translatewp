@@ -24,6 +24,7 @@ import { elapsedLabel, indexFailureMessage, indexProgressMessage } from '@/apps/
 import { ScheduledTasksLateNotice } from '@/apps/admin/components/Translations/Indexing/ScheduledTasksLateNotice';
 import { ScanProgressBar } from '@/shared/components/ScanProgressBar';
 import { RetranslatePages } from '@/apps/admin/components/Translations/Indexing/RetranslatePages';
+import { SearchEngineOutcomes } from '@/apps/admin/components/Translations/Indexing/SearchEngineOutcomes';
 import { useTranslationReadiness } from '@/shared/hooks/useTranslationReadiness';
 import { ConfirmDialog } from '@/shared/components/confirmDialog';
 import { useConfirmDialog } from '@/shared/components/confirmDialog/useConfirmDialog';
@@ -563,6 +564,8 @@ export const LanguagesIndexing = () =>
                     })}
                 </Table>
             )}
+
+            <SearchEngineOutcomes />
 
             <RetranslatePages
                 targetLocales={targetLocales}
