@@ -147,4 +147,22 @@ describe('Settings, Switcher: a Side tab with a placement in the page', () =>
         expect(container.querySelector('[data-twp-side-tab-placed]')).toBeNull();
         expect(container.querySelector('[data-twp-switcher-preview] .twp-side-tab')).not.toBeNull();
     });
+
+    it('says no switcher shows on pages without the spot when that is the setting', async () =>
+    {
+        setPro(true);
+        store({ type: 'dropdown', inline_placement: placement, anchor_fallback: 'none' });
+        const container = await render();
+
+        expect(container.querySelector('[data-twp-placed-current]')?.textContent).toContain('show no switcher');
+    });
+
+    it('still shows the placement when Pro has lapsed, as the site keeps it', async () =>
+    {
+        setPro(false);
+        store({ type: 'dropdown', inline_placement: placement, anchor_fallback: 'floating' });
+        const container = await render();
+
+        expect(container.querySelector('[data-twp-where-it-shows]')?.getAttribute('data-twp-placed')).toBe('true');
+    });
 });

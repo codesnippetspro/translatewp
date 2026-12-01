@@ -9,7 +9,7 @@ import { ArrowUpRight, ChevronDown, Heart, Lock, Pencil, RefreshCw, Settings, Mo
 import { resolveSwitcherChrome, resolveSwitcherPosition } from '@/apps/translatewp/resolveSwitcherChrome';
 import { resolveFrontendSlot } from '@/shared/host/frontend';
 import { editMode, useEditMode } from '@/apps/translatewp/editMode';
-import { dragHint, useDragHintDone } from '@/apps/translatewp/dragHint';
+import { dragHint, placementHint, useDragHintDone, usePlacementHintDone } from '@/apps/translatewp/dragHint';
 import { retranslatePage, updateAdminData } from '@/shared/api/admin';
 import { managerCan, opensEditMode } from '@/apps/translatewp/managerAccess';
 import { flagEmoji } from '@/shared/lib/languages/flagEmoji';
@@ -200,9 +200,10 @@ export function SwitcherView({
 	const placementHandle = variant === 'inline' && can.settings;
 	// Once dismissed, the line gives way to a small round handle on the trigger's corner.
 	const dragHintDismissed = useDragHintDone();
+	const placementHintDismissed = usePlacementHintDone();
 	const positioningNotice = dragEnabled && !dragHintDismissed
 		? __('Drag the switcher to move it. It stays where you let go, on every page.', 'translate')
-		: (placementHandle && editing && !dragHintDismissed
+		: (placementHandle && editing && !placementHintDismissed
 			? __('Open the menu and choose Switcher placement to move this switcher or anchor it to another element.', 'translate')
 			: null);
     const visibleNotice = notice ?? positioningNotice;
@@ -1110,7 +1111,7 @@ export function SwitcherView({
 								type="button"
 								className="twp-toast-close"
 								aria-label={ __('Dismiss message', 'translate') }
-								onClick={notice ? onDismissNotice : () => dragHint.finish()}
+								onClick={notice ? onDismissNotice : () => (dragEnabled ? dragHint : placementHint).finish()}
 							>
 								&times;
 							</button>

@@ -6,7 +6,7 @@ jest.mock('@/shared/api/admin', () => ({ updateAdminData: jest.fn(() => Promise.
 
 import { SwitcherView } from '../SwitcherView';
 import { editMode } from '../editMode';
-import { dragHint } from '../dragHint';
+import { dragHint, placementHint } from '../dragHint';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -399,7 +399,8 @@ describe('Switcher placement while Side tab is the selected type', () => {
 
 describe('Edit mode hint on a switcher placed in the page', () => {
 	it('tells a manager where to move it, and a visitor nothing', async () => {
-		dragHint.reset();
+		placementHint.reset();
+		dragHint.finish();
 		window.TranslateWP = { canManage: true, context: { pro: { entitled: true } } } as any;
 		editMode.set(true);
 		await act(async () => { root.render(<SwitcherView {...props} switcher={{ type: 'dropdown' }} variant="inline" />); });

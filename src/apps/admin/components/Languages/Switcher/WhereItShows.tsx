@@ -81,7 +81,7 @@ export const WhereItShows = () =>
     const proActive = isProActive(getProState());
 
     // Each type keeps its own place; the row names and resets the one in use.
-    const placed = proActive && Boolean(switcher.inline_placement);
+    const placed = Boolean(switcher.inline_placement);
     const sideTab = !sitePlacedInPage(switcher) && renderedSwitcherType(switcher.type) === 'side_tab';
     const saved = sideTab ? switcher.side_tab_position ?? null : switcher.floating_position ?? null;
     const place = sideTab ? edgeLabel(resolveSideTabPosition(switcher, 'desktop').edge) : anchorLabel(switcher.floating_position?.anchor);
@@ -109,7 +109,9 @@ export const WhereItShows = () =>
                 {placed ? (
                     <span className="text-sm text-translatewp-muted!" data-twp-placed-current>
                         {/* translators: %s: where the switcher is placed in the page, such as "Footer". */}
-                        {sprintf(__('Current: %s. Pages without that spot show the floating switcher.', 'translate'), inlineLabel(switcher.inline_placement))}
+                        {sprintf(switcher.anchor_fallback === 'none'
+                            ? __('Current: %s. Pages without that spot show no switcher.', 'translate')
+                            : __('Current: %s. Pages without that spot show the floating switcher.', 'translate'), inlineLabel(switcher.inline_placement))}
                     </span>
                 ) : <span className="text-sm text-translatewp-muted!">
                     {saved
