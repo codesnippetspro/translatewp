@@ -121,6 +121,7 @@ function seed( bool $on = true ): MemoryAddressStore {
 	update_option( 'page_on_front', 99 );
 	update_option( 'permalink_structure', '/%postname%/' );
 	update_option( TranslatedAddresses::OPTION, $on ? '1' : '' );
+	update_option( TranslatedAddresses::SCHEMA_OPTION, '1' );
 	$store = new MemoryAddressStore();
 	TranslatedAddresses::use_store( $store );
 	LanguageUrl::set_requested_locale( '' );
@@ -299,6 +300,12 @@ assert_same( 'https://example.com/it/chi-siamo/', LinkLocalizer::localize( 'http
 assert_same( 'https://example.com/it/jobs/', LinkLocalizer::localize( 'https://example.com/jobs/', 13 ), 'A page without an address keeps folder plus source path' );
 assert_same( 'https://example.com/it/about/', LinkLocalizer::localize( 'https://example.com/about/', 0, false ), 'An archive link is not looked up as a page' );
 LanguageUrl::set_requested_locale( '' );
+
+// --- Before the table exists nothing reads it ---
+$store = seed();
+delete_option( TranslatedAddresses::SCHEMA_OPTION );
+assert_same( [], TranslatedAddresses::locales_with_addresses(), 'No language has addresses before the table is created' );
+assert_same( 0, $store->touched, 'and the table is not read' );
 
 // --- The table is created once and dropped on uninstall ---
 $store = seed();

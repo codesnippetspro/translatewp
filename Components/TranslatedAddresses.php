@@ -355,6 +355,9 @@ class TranslatedAddresses {
 
 	/** The languages in which a page has had a translated address; read from the table once, then kept in an option. */
 	public static function locales_with_addresses(): array {
+		if ( self::SCHEMA !== (string) get_option( self::SCHEMA_OPTION, '' ) ) {
+			return [];
+		}
 		if ( null === self::$locales ) {
 			$stored = get_option( self::LOCALES_OPTION, null );
 			if ( ! is_array( $stored ) ) {
