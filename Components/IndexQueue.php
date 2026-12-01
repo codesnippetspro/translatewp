@@ -674,6 +674,7 @@ class IndexQueue {
 		update_post_meta( $existing_id, self::META_PAGE_TITLE, (string) ( $row['page_title'] ?? '' ) );
 		delete_post_meta( $existing_id, self::META_CLAIMED_AT );
 		delete_post_meta( $existing_id, self::META_STARTED_AT );
+		$this->keep_live( (int) $existing_id );
 
 		return (int) $existing_id;
 	}
@@ -1842,16 +1843,7 @@ class IndexQueue {
 			$full  = count( $ids ) === self::ARCHIVE_BATCH_SIZE;
 			$batch = 0;
 			foreach ( $ids as $id ) {
-				// A visit that arrived since the query keeps its row live.
-				if ( self::STATUS_DONE !== $this->row_status( $id ) || (int) $this->meta( $id, self::META_UPDATED_AT ) >= $cutoff ) {
-					continue;
-				}
-				if ( wp_update_post(
-					[
-						'ID'          => $id,
-						'post_status' => self::POST_STATUS_ARCHIVED,
-					]
-				) ) {
+				if ( $this->archive_row_if_idle( $id, $cutoff ) ) {
 					$batch++;
 				}
 			}
@@ -1859,6 +1851,60 @@ class IndexQueue {
 		} while ( $batch > 0 && $full && microtime( true ) < $deadline );
 
 		return $archived;
+	}
+
+	/**
+	 * One statement checks the row is still live, done and untouched since the
+	 * cutoff while it moves it, so a visit that arrives in between keeps it live.
+	 */
+	private function archive_row_if_idle( int $id, int $cutoff ): bool {
+		global $wpdb;
+
+		// The statement holds only placeholders.
+		// phpcs:disable WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+		$moved = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->posts} AS p SET p.post_status = %s WHERE p.ID = %d AND p.post_status = 'private'
+				AND EXISTS ( SELECT 1 FROM {$wpdb->postmeta} AS s WHERE s.post_id = p.ID AND s.meta_key = %s AND s.meta_value = %s )
+				AND EXISTS ( SELECT 1 FROM {$wpdb->postmeta} AS u WHERE u.post_id = p.ID AND u.meta_key = %s AND CAST( u.meta_value AS UNSIGNED ) < %d )",
+				self::POST_STATUS_ARCHIVED,
+				$id,
+				self::META_STATUS,
+				self::STATUS_DONE,
+				self::META_UPDATED_AT,
+				$cutoff
+			)
+		);
+		// phpcs:enable
+
+		if ( $moved ) {
+			self::forget_cached_post( $id );
+		}
+
+		return (bool) $moved;
+	}
+
+	/**
+	 * Back to live once a visit has changed the row, however that overlapped
+	 * with the archive pass.
+	 */
+	private function keep_live( int $id ): void {
+		global $wpdb;
+
+		// The statement holds only placeholders.
+		// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+		$moved = $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->posts} SET post_status = 'private' WHERE ID = %d AND post_status = %s", $id, self::POST_STATUS_ARCHIVED ) );
+		if ( $moved ) {
+			self::forget_cached_post( $id );
+		}
+	}
+
+	/** Not clean_post_cache(): page-cache plugins hook it and purge pages, which a queue row is not. */
+	private static function forget_cached_post( int $id ): void {
+		wp_cache_delete( $id, 'posts' );
+		if ( function_exists( 'wp_cache_set_posts_last_changed' ) ) {
+			wp_cache_set_posts_last_changed();
+		}
 	}
 
 	private static function row_statuses( bool $with_archived ): array {

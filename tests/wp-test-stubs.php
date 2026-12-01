@@ -170,6 +170,44 @@ class WP_Testwpdb {
 		return 'prepared-query';
 	}
 
+	/**
+	 * The queue's conditional status moves: [ status, id, status key, done, updated key, cutoff ]
+	 * archives a live done row not touched since the cutoff, [ id, status ] puts an archived row back.
+	 */
+	private function update_post_status( array $args ): int {
+		$archiving = 6 === count( $args );
+		$id        = (int) ( $archiving ? $args[1] : $args[0] );
+		if ( isset( $GLOBALS['wp_test_before_post_status_update'] ) ) {
+			$seam = $GLOBALS['wp_test_before_post_status_update'];
+			unset( $GLOBALS['wp_test_before_post_status_update'] );
+			$seam( $id );
+		}
+		$key = wp_test_blog_store( 'wp_test_inserted_posts' );
+		foreach ( $GLOBALS[ $key ] ?? [] as $index => $post ) {
+			if ( (int) $post['ID'] !== $id ) {
+				continue;
+			}
+			$status = (string) ( $post['post_status'] ?? 'private' );
+			$meta   = (array) ( $post['meta_input'] ?? [] );
+			if ( $archiving ) {
+				$eligible = 'private' === $status
+					&& (string) ( $meta[ $args[2] ] ?? '' ) === (string) $args[3]
+					&& array_key_exists( $args[4], $meta ) && (float) $meta[ $args[4] ] < (float) $args[5];
+				if ( ! $eligible ) {
+					return 0;
+				}
+				$GLOBALS[ $key ][ $index ]['post_status'] = (string) $args[0];
+				return 1;
+			}
+			if ( $status !== (string) $args[1] ) {
+				return 0;
+			}
+			$GLOBALS[ $key ][ $index ]['post_status'] = 'private';
+			return 1;
+		}
+		return 0;
+	}
+
 	public function query( string $query ) {
 		unset( $query );
 
@@ -189,6 +227,10 @@ class WP_Testwpdb {
 				}
 			}
 			return count( $names );
+		}
+
+		if ( preg_match( '/^UPDATE wp_posts( AS p)? SET (p\.)?post_status/', $this->last_query ) ) {
+			return $this->update_post_status( $this->prepared_args );
 		}
 
 		if ( $this->force_query_failure ) {
@@ -922,6 +964,11 @@ function wp_insert_post( array $postarr, $wp_error = false ) {
 
 function wp_update_post( array $postarr, $wp_error = false ) {
 	unset( $wp_error );
+	if ( isset( $GLOBALS['wp_test_before_update_post'] ) ) {
+		$seam = $GLOBALS['wp_test_before_update_post'];
+		unset( $GLOBALS['wp_test_before_update_post'] );
+		$seam( $postarr );
+	}
 	$store = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
 	foreach ( $store as $index => $post ) {
 		if ( (int) $post['ID'] === (int) ( $postarr['ID'] ?? 0 ) ) {

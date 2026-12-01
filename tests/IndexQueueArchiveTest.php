@@ -160,6 +160,27 @@ $indexer = new Indexer( 'translatewp', TRANSLATEWP_VERSION, $queue );
 ( new ReadinessReconcile( 'translatewp', TRANSLATEWP_VERSION, $indexer, static fn ( string $language, array $hashes ): array => [], static fn (): int => time(), false ) )->run();
 iqa_check( IndexQueue::POST_STATUS_ARCHIVED === iqa_state( $old ), 'The scheduled pass archives the old visitor row' );
 
+// A visit that lands after the archive pass chose a row but before it moved it keeps the row live.
+$queue = iqa_reset();
+$old   = iqa_row( $queue, 'miss', 'https://example.com/busy/' );
+$url   = 'https://example.com/busy/';
+$GLOBALS['wp_test_before_post_status_update'] = static function () use ( $queue, $url ): void {
+	$queue->enqueue_miss_page( [ 'object_type' => 'miss', 'object_id' => (int) hexdec( substr( hash( 'sha256', $url ), 0, 15 ) ), 'url' => $url, 'page_title' => '', 'language' => 'de', 'priority' => 10 ], IQA_ITEMS );
+};
+iqa_check( 0 === $queue->archive_old_visitor_rows( 5 ), 'A row a visit made pending is not archived' );
+iqa_check( 'private' === iqa_state( $old ) && 'pending' === get_post_meta( $old, '_twp_status', true ), 'The visited row stays live and pending' );
+iqa_check( [ $old ] === iqa_ids( $queue->list_rows() ), 'The visited row is still in the queue walks' );
+
+// A visit that overlaps the other way round: the row is archived while the visit is being written.
+$queue = iqa_reset();
+$old   = iqa_row( $queue, 'miss', 'https://example.com/busy/' );
+$GLOBALS['wp_test_before_update_post'] = static function () use ( $queue ): void {
+	$queue->archive_old_visitor_rows( 5 );
+};
+$queue->enqueue_miss_page( [ 'object_type' => 'miss', 'object_id' => (int) hexdec( substr( hash( 'sha256', 'https://example.com/busy/' ), 0, 15 ) ), 'url' => 'https://example.com/busy/', 'page_title' => '', 'language' => 'de', 'priority' => 10 ], IQA_ITEMS );
+iqa_check( 'private' === iqa_state( $old ) && 'pending' === get_post_meta( $old, '_twp_status', true ), 'A visit written while the pass archived the row leaves it live and pending: ' . iqa_state( $old ) );
+iqa_check( [ $old ] === iqa_ids( $queue->list_rows() ), 'That row is in the queue walks' );
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "IndexQueueArchiveTest failed with {$failures} assertion(s)\n" );
 	exit( 1 );
