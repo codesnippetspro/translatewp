@@ -838,7 +838,11 @@ class TranslationStore {
 		}
 
 		// url_to_postid() needs the permalink without the switcher parameter (see url_key).
-		$post_id = (int) url_to_postid( self::without_switcher_param( $url ) );
+		$permalink = self::without_switcher_param( $url );
+		$post_id   = (int) self::scoped_read(
+			'url_to_postid:' . self::resolved_part( $permalink ),
+			static fn (): int => self::url_to_postid( $permalink )
+		);
 		if ( $post_id > 0 ) {
 			return $post_id;
 		}
@@ -851,6 +855,40 @@ class TranslationStore {
 		}
 
 		return 0;
+	}
+
+	/**
+	 * The part of a URL that url_to_postid() resolves: it drops the query and
+	 * the fragment unless a `url_to_postid` filter or a p, page_id or
+	 * attachment_id parameter could claim the URL first.
+	 */
+	private static function resolved_part( string $url ): string {
+		if ( has_filter( 'url_to_postid' ) || preg_match( '#[?&](p|page_id|attachment_id)=(\d+)#', $url ) ) {
+			return $url;
+		}
+
+		return explode( '?', explode( '#', $url )[0] )[0];
+	}
+
+	/**
+	 * Inside cached reads the query url_to_postid() runs skips priming the
+	 * found post's meta and terms; the post it returns is the same.
+	 */
+	private static function url_to_postid( string $url ): int {
+		if ( null === self::$scoped_reads ) {
+			return (int) url_to_postid( $url );
+		}
+
+		$lean = static function ( $query ): void {
+			$query->set( 'update_post_meta_cache', false );
+			$query->set( 'update_post_term_cache', false );
+		};
+		add_action( 'pre_get_posts', $lean, PHP_INT_MAX );
+		try {
+			return (int) url_to_postid( $url );
+		} finally {
+			remove_action( 'pre_get_posts', $lean, PHP_INT_MAX );
+		}
 	}
 
 	private static function same_url( string $left, string $right ): bool {

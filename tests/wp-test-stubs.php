@@ -1987,6 +1987,19 @@ function rest_url( string $path = '' ): string {
 	return 'https://example.com/wp-json/' . ltrim( $path, '/' );
 }
 
+function has_filter( $tag, $function_to_check = false ) {
+	return has_action( $tag, $function_to_check );
+}
+
+function remove_action( $tag, $callback = null, $priority = 10 ) {
+	unset( $priority );
+	$GLOBALS['wp_test_removed_actions'][] = [ (string) $tag, $callback ];
+	if ( null !== $callback && ( $GLOBALS['wp_test_filters'][ (string) $tag ] ?? null ) === $callback ) {
+		unset( $GLOBALS['wp_test_filters'][ (string) $tag ] );
+	}
+	return true;
+}
+
 function has_action( $tag, $function_to_check = false ) {
 	$callback = $GLOBALS['wp_test_filters'][ (string) $tag ] ?? null;
 	if ( false === $function_to_check ) {

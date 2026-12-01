@@ -173,6 +173,19 @@ assert_true( $uncached === $cached, 'cached reads must return what uncached read
 assert_true( 2 === count( $ids->lookups ), 'cached reads must resolve each URL once, got ' . count( $ids->lookups ) . ' (uncached ' . $uncached_lookups . ')' );
 assert_true( 1 === $uncached[0][0] && 1 === $uncached[2][0], 'precondition: both URLs hold one pending segment, got ' . wp_json_encode( $uncached ) );
 
+// --- inside cached reads, URLs differing only in their query resolve once ---
+$variants = [ $page_url . '?orderby=price', $page_url . '?orderby=date', $page_url . '#reviews', $page_url . '?p=5' ];
+foreach ( $variants as $variant ) {
+	// As url_to_postid() resolves them: the query and fragment dropped, a p= parameter first.
+	$ids[ $variant ] = false !== strpos( $variant, '?p=5' ) ? 5 : 2;
+}
+$expected = array_map( [ TranslationStore::class, 'resolve_post_id' ], $variants );
+$ids->lookups = [];
+$resolved     = TranslationStore::with_cached_reads( static fn (): array => array_map( [ TranslationStore::class, 'resolve_post_id' ], $variants ) );
+assert_true( $expected === $resolved, 'query variants must resolve as url_to_postid() resolves them: ' . wp_json_encode( $expected ) . ' vs ' . wp_json_encode( $resolved ) );
+assert_true( [ 2, 2, 2, 5 ] === $expected, 'precondition: the variants resolve, got ' . wp_json_encode( $expected ) );
+assert_true( [ $variants[0], $variants[3] ] === $ids->lookups, 'query variants must share one lookup and a p= URL keep its own, got ' . wp_json_encode( $ids->lookups ) );
+
 // --- a store write inside cached reads is seen by the next read ---
 $after_write = TranslationStore::with_cached_reads(
 	static function () use ( $miss_url ): int {
