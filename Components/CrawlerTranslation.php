@@ -22,6 +22,12 @@ class CrawlerTranslation {
 
 	private const CACHE_PREFIX = 'twp_crawler_lookup_';
 
+	/** What a page that has no read segments to look up gives. */
+	public const NO_PAGE_MAP = [
+		'map'      => [],
+		'complete' => false,
+	];
+
 	// The texts of the segments that stand on at least two read pages (header,
 	// footer, menus, widgets), kept for the pages the site never read. Built by
 	// the readiness pass, only read by a crawler request.
@@ -78,7 +84,8 @@ class CrawlerTranslation {
 	 * @return string[] The languages rebuilt.
 	 */
 	public static function rebuild_shared_maps( array $locales, float $seconds, ?callable $lookup = null ): array {
-		$due = array_values(
+		$deadline = microtime( true ) + $seconds;
+		$due      = array_values(
 			array_filter(
 				$locales,
 				static function ( $locale ): bool {
@@ -92,13 +99,16 @@ class CrawlerTranslation {
 			return [];
 		}
 
+		if ( microtime( true ) >= $deadline ) {
+			return [];
+		}
+
 		$pages = [];
-		foreach ( array_slice( ( new IndexQueue() )->read_rows(), 0, self::SHARED_MAX_PAGES ) as $row ) {
+		foreach ( ( new IndexQueue() )->read_rows( self::SHARED_MAX_PAGES ) as $row ) {
 			$pages[] = array_values( array_filter( (array) $row['items'], static fn ( $item ): bool => '' !== (string) ( $item['markerPayload'] ?? '' ) ) );
 		}
 
-		$deadline = microtime( true ) + $seconds;
-		$rebuilt  = [];
+		$rebuilt = [];
 		foreach ( $due as $locale ) {
 			if ( microtime( true ) >= $deadline ) {
 				break;
@@ -168,15 +178,43 @@ class CrawlerTranslation {
 		return $map;
 	}
 
+	/**
+	 * Of the given texts, the ones that are part of what the page's last read
+	 * collected: public source text, never what one visitor was shown.
+	 *
+	 * @param int      $post_id The page; 0 for the posts index home page.
+	 * @param string[] $texts   Texts found on the rendered page.
+	 * @return string[]
+	 */
+	public static function read_texts( int $post_id, array $texts ): array {
+		if ( ! $texts ) {
+			return [];
+		}
+
+		$read = [];
+		foreach ( ( new IndexQueue() )->read_items( self::object_type( $post_id ), $post_id ) as $item ) {
+			foreach ( TranslationMarkerPayload::parse( (string) ( $item['markerPayload'] ?? '' ) ) as $text ) {
+				$read[ trim( (string) $text ) ] = true;
+			}
+		}
+
+		return array_values( array_filter( $texts, static fn ( $text ): bool => isset( $read[ trim( (string) $text ) ] ) ) );
+	}
+
 	public static function forget( int $post_id, string $locale ): void {
 		delete_transient( self::cache_key( $post_id, $locale ) );
 	}
 
+	private static function object_type( int $post_id ): string {
+		if ( $post_id > 0 ) {
+			return (string) get_post_type( $post_id );
+		}
+
+		return \TranslateWP\Functionality\Indexer::NOT_FOUND_OBJECT_ID === $post_id ? \TranslateWP\Functionality\Indexer::NOT_FOUND_OBJECT_TYPE : 'home';
+	}
+
 	private static function build( int $post_id, string $locale, callable $lookup ): array {
-		$object_type = $post_id > 0
-			? (string) get_post_type( $post_id )
-			: ( \TranslateWP\Functionality\Indexer::NOT_FOUND_OBJECT_ID === $post_id ? \TranslateWP\Functionality\Indexer::NOT_FOUND_OBJECT_TYPE : 'home' );
-		$items       = ( new IndexQueue() )->read_items( $object_type, $post_id );
+		$items = ( new IndexQueue() )->read_items( self::object_type( $post_id ), $post_id );
 		if ( ! $items ) {
 			return [
 				'map' => [],

@@ -104,7 +104,7 @@ class CrawlerResponse {
 		// The page's read segments from the service's cache, the site's header
 		// and footer included, whatever of them it holds; what this page's own
 		// store holds fills in what is left.
-		$own = $listing ? [ 'map' => [], 'complete' => false ] : CrawlerTranslation::lookup( $post_id, $locale );
+		$own = $listing ? CrawlerTranslation::NO_PAGE_MAP : CrawlerTranslation::lookup( $post_id, $locale );
 		$map = $own['map'];
 		if ( ! $own['complete'] ) {
 			TranslationStore::resolve_pending( $source, $post_id, $locale );
@@ -132,7 +132,13 @@ class CrawlerResponse {
 				CrawlerOutcomes::record( true, $source, $locale );
 				return $translated['html'];
 			}
-			CrawlerOutcomes::record( false, $source, $locale, $translated['missing'], $translated['missing_texts'] );
+			CrawlerOutcomes::record(
+				false,
+				$source,
+				$locale,
+				$translated['missing'],
+				$listing ? [] : static fn (): array => CrawlerTranslation::read_texts( $post_id, $translated['missing_texts'] )
+			);
 		} else {
 			CrawlerOutcomes::record( false, $source, $locale );
 		}

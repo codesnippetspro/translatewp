@@ -156,6 +156,50 @@ csm_check( [] === array_filter( $GLOBALS['wp_test_remote_posts'], static fn ( ar
 $html = $response->render( '<html lang="de"><head><title>News</title></head><body><a href="#">Skip to content</a><p>Own news text.</p></body></html>' );
 csm_check( false !== strpos( $html, 'Own news text.' ) && false === strpos( $html, 'Zum Inhalt' ) && isset( CrawlerResponse::sent_headers()['Retry-After'] ), 'A page with a text of its own that nothing covers is still served as the original' );
 
+/** A queue of $n finished read rows of 40 ordinary paragraphs each. */
+function csm_many_read_rows( int $n ): void {
+	csm_site();
+	$template = $GLOBALS['wp_test_inserted_posts'][0];
+	$items    = [];
+	for ( $j = 0; $j < 40; $j++ ) {
+		$items[] = [
+			'groupId'       => 'g' . $j,
+			'markerPayload' => '⟪item_0001⟫' . str_repeat( 'Article content words ', 25 ) . $j,
+			'contextKind'   => 'text-flow',
+		];
+	}
+	$template['post_content'] = wp_json_encode( $items );
+	$GLOBALS['wp_test_inserted_posts'] = [];
+	for ( $j = 0; $j < $n; $j++ ) {
+		$row                                 = $template;
+		$row['ID']                           = 100 + $j;
+		$row['meta_input']['_twp_object_id'] = 10000 + $j;
+		$GLOBALS['wp_test_inserted_posts'][] = $row;
+	}
+	$GLOBALS['wp_test_posts']['twp_index_item'] = array_column( $GLOBALS['wp_test_inserted_posts'], 'ID' );
+}
+
+// A big queue: no more than 200 read pages are decoded, none when the time is spent, and other readers of the queue still get every row.
+csm_many_read_rows( 300 );
+$none = static fn (): array => [];
+$GLOBALS['wp_test_post_content_reads'] = 0;
+CrawlerTranslation::rebuild_shared_maps( [ 'de' ], 0.0, $none );
+csm_check( 0 === $GLOBALS['wp_test_post_content_reads'], 'With no time left no page is decoded, got ' . $GLOBALS['wp_test_post_content_reads'] );
+CrawlerTranslation::rebuild_shared_maps( [ 'de' ], 5.0, $none );
+csm_check( 200 === $GLOBALS['wp_test_post_content_reads'], 'The rebuild decodes at most 200 read pages of 300, got ' . $GLOBALS['wp_test_post_content_reads'] );
+$GLOBALS['wp_test_post_content_reads'] = 0;
+csm_check( 300 === count( ( new IndexQueue() )->read_rows() ) && 300 === $GLOBALS['wp_test_post_content_reads'], 'read_rows() without a limit still returns and decodes every row' );
+$GLOBALS['wp_test_post_content_reads'] = 0;
+csm_check( 5 === count( ( new IndexQueue() )->read_rows( 5 ) ) && 5 === $GLOBALS['wp_test_post_content_reads'], 'read_rows( 5 ) decodes five rows' );
+
+// Rows that are not finished read rows are never decoded.
+csm_site();
+$queue = new IndexQueue();
+$queue->enqueue( [ [ 'object_type' => 'page', 'object_id' => 91, 'url' => 'https://example.com/page-91/', 'language' => 'de', 'priority' => 1 ] ] );
+$queue->enqueue_read( [ [ 'object_type' => 'page', 'object_id' => 92, 'url' => 'https://example.com/page-92/', 'priority' => 1 ] ] );
+$GLOBALS['wp_test_post_content_reads'] = 0;
+csm_check( 2 === count( $queue->read_rows( 200 ) ) && 2 === $GLOBALS['wp_test_post_content_reads'], 'Only the finished read rows are returned and decoded, got ' . count( $queue->read_rows( 200 ) ) );
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "CrawlerSharedMapTest failed with {$failures} assertion(s)\n" );
 	exit( 1 );

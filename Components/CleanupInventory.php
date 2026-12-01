@@ -79,6 +79,7 @@ class CleanupInventory {
 		'translatewp_translation_store_work',
 		AnchorMisses::OPTION,
 		CrawlerOutcomes::OPTION,
+		CrawlerOutcomes::LOCK_OPTION,
 		TranslationSwitchNotice::SITE_OPTION,
 	];
 
@@ -102,7 +103,7 @@ class CleanupInventory {
 		Metrics::POST_TYPE,
 		IndexQueue::POST_TYPE,
 	];
-	public const TRANSIENTS = [ 'translatewp_pairing_verified', TranslationStoreSync::REQUEUE_CHECK_TRANSIENT, ReadinessReconcile::CHECK_TRANSIENT, CrawlerOutcomes::LOCK_TRANSIENT ];
+	public const TRANSIENTS = [ 'translatewp_pairing_verified', TranslationStoreSync::REQUEUE_CHECK_TRANSIENT, ReadinessReconcile::CHECK_TRANSIENT ];
 
 	public const SCHEDULED_HOOKS = [
 		SiteLanguageSync::RETRY_HOOK,

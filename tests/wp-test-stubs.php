@@ -233,6 +233,29 @@ class WP_Testwpdb {
 			return $this->update_post_status( $this->prepared_args );
 		}
 
+		// The one-row lock statements: create only when absent, replace only the value read.
+		if ( 0 === strpos( $this->last_query, 'INSERT IGNORE INTO wp_options' ) ) {
+			[ $name, $value ] = $this->prepared_args;
+			$before = $GLOBALS['wp_test_before_lock_insert'] ?? null;
+			if ( null !== $before ) {
+				unset( $GLOBALS['wp_test_before_lock_insert'] );
+				$before();
+			}
+			if ( false !== get_option( $name, false ) ) {
+				return 0;
+			}
+			update_option( $name, $value );
+			return 1;
+		}
+		if ( 0 === strpos( $this->last_query, 'UPDATE wp_options SET option_value' ) ) {
+			[ $value, $name, $read ] = $this->prepared_args;
+			if ( (string) get_option( $name, '' ) !== (string) $read ) {
+				return 0;
+			}
+			update_option( $name, $value );
+			return 1;
+		}
+
 		if ( $this->force_query_failure ) {
 			$this->last_error = 'forced storage failure';
 			return false;
@@ -358,6 +381,17 @@ class WP_Testwpdb {
 
 	public function get_var( string $query ) {
 		unset( $query );
+
+		if ( 0 === strpos( $this->last_query, 'SELECT option_value FROM wp_options' ) ) {
+			$name  = (string) $this->prepared_args[0];
+			$value = get_option( $name, false );
+			$after = $GLOBALS['wp_test_after_raw_option_read'] ?? null;
+			if ( null !== $after ) {
+				unset( $GLOBALS['wp_test_after_raw_option_read'] );
+				$after();
+			}
+			return false === $value ? null : (string) $value;
+		}
 
 		if ( false !== strpos( $this->last_query, 'SELECT payload FROM' ) ) {
 			$key     = (string) ( $this->prepared_args[0] ?? '' );
@@ -1045,6 +1079,9 @@ function register_post_status( $post_status, $args = [] ) {
 }
 
 function get_post_field( $field, $post_id ) {
+	if ( 'post_content' === $field ) {
+		$GLOBALS['wp_test_post_content_reads'] = (int) ( $GLOBALS['wp_test_post_content_reads'] ?? 0 ) + 1;
+	}
 	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
 		if ( (int) $post['ID'] === (int) $post_id ) {
 			return (string) ( $post[ $field ] ?? '' );
