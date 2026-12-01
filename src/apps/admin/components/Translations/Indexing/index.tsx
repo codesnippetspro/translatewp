@@ -7,7 +7,6 @@ import { CircleCheck, Search, X } from 'lucide-react';
 
 import {
     defaultLocale,
-    fetchIndexStatus,
     runExtractionLoop,
     runReadSiteAgain,
     searchContent,
@@ -20,6 +19,7 @@ import {
     type PinnedObject,
     type SearchResult,
 } from '@/apps/admin/components/Translations/Indexing/extractionDriver';
+import { fetchSharedIndexStatus } from '@/apps/admin/components/Translations/Indexing/sharedStatusRequest';
 import { elapsedLabel, indexFailureMessage, indexProgressMessage } from '@/apps/admin/components/Translations/Indexing/indexProgressMessage';
 import { ScheduledTasksLateNotice } from '@/apps/admin/components/Translations/Indexing/ScheduledTasksLateNotice';
 import { ScanProgressBar } from '@/shared/components/ScanProgressBar';
@@ -76,18 +76,33 @@ export const LanguagesIndexing = () =>
         return () => window.clearInterval(timer);
     }, [isRunning]);
 
-    const refreshStatus = async () =>
+    // A refresh asked for while a status request runs shares that request, also
+    // across leaving and reopening the tab; one that finishes after the tab
+    // closed starts none.
+    const refreshStatus = async (): Promise<void> =>
     {
+        if (!mountedRef.current)
+        {
+            return;
+        }
+
         try
         {
-            const nextStatus = await fetchIndexStatus();
+            const nextStatus = await fetchSharedIndexStatus();
+            if (!mountedRef.current)
+            {
+                return;
+            }
             setStatus(nextStatus);
             setPinsState(nextStatus.pins ?? []);
             setStatusFailed(false);
         }
         catch
         {
-            setStatusFailed(true);
+            if (mountedRef.current)
+            {
+                setStatusFailed(true);
+            }
         }
     };
 
@@ -179,12 +194,22 @@ export const LanguagesIndexing = () =>
     useEffect(() =>
     {
         mountedRef.current = true;
-        void refreshStatus();
-        const interval = window.setInterval(() => void refreshStatus(), STATUS_POLL_MS);
+        let stopped = false;
+        let timer: number | undefined;
+        const poll = async () =>
+        {
+            await refreshStatus();
+            if (!stopped)
+            {
+                timer = window.setTimeout(() => void poll(), STATUS_POLL_MS);
+            }
+        };
+        void poll();
 
         return () =>
         {
-            window.clearInterval(interval);
+            stopped = true;
+            window.clearTimeout(timer);
             extractingRef.current = false;
             mountedRef.current = false;
         };

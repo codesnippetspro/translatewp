@@ -11,6 +11,7 @@ jest.mock('@wordpress/api-fetch', () => ({
 
 import apiFetch from '@wordpress/api-fetch';
 import { LanguagesIndexing } from '../index';
+import { forgetSharedIndexStatus } from '../sharedStatusRequest';
 import { ErrorBoundary } from '@/shared/components/ErrorBoundary';
 import { useAdminSettingsStore } from '@/apps/admin/stores/settingsStore';
 import type { Language } from '@/shared/components/languageTable';
@@ -124,6 +125,7 @@ beforeEach(() =>
     installTranslateWP();
     onlineManager.setOnline(true);
     apiFetchMock.mockReset();
+    forgetSharedIndexStatus();
     apiFetchMock.mockImplementation(async (options: { path: string }) =>
     {
         if (options.path.includes('/indexing/status')) return statusResponse();

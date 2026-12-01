@@ -27,6 +27,7 @@ import { useAdminSettingsStore } from '@/apps/admin/stores/settingsStore';
 import type { Language } from '@/shared/components/languageTable';
 import type { IndexStatus } from '../extractionDriver';
 import { LanguagesIndexing } from '../index';
+import { forgetSharedIndexStatus } from '../sharedStatusRequest';
 
 const apiFetchMock = apiFetch as unknown as jest.Mock;
 
@@ -117,6 +118,7 @@ beforeEach(() =>
 {
     installTranslateWP();
     apiFetchMock.mockReset();
+    forgetSharedIndexStatus();
 });
 
 afterEach(() =>
@@ -260,8 +262,8 @@ describe('LanguagesIndexing before the site status is known', () =>
         expect(callsTo('/read-site')).toHaveLength(1);
         expect(callsTo('/claim-extract').length).toBeGreaterThan(0);
         expect(callsTo('/start-translation')).toHaveLength(1);
-        // The tab polls the status itself: the read adds no request of its own.
-        expect(callsTo('/status')).toHaveLength(2);
+        // The first status request is still running: the read and its closing refresh start no other.
+        expect(callsTo('/status')).toHaveLength(1);
     });
 
     it('reads the site when the status failed to load', async () =>
@@ -432,6 +434,7 @@ describe('LanguagesIndexing before the site status is known', () =>
     it('starts no confirmed read when the tab closes while it waits', async () =>
     {
         const finishWaitingRead = await openDialogThenStartWaitingRead();
+        const statusCallsAtClose = callsTo('/status').length;
 
         act(() => root.unmount());
         root = createRoot(document.createElement('div'));
@@ -440,6 +443,7 @@ describe('LanguagesIndexing before the site status is known', () =>
 
         expect(callsTo('/read-site')).toHaveLength(0);
         expect(callsTo('/start-translation')).toHaveLength(0);
+        expect(callsTo('/status')).toHaveLength(statusCallsAtClose);
     });
 
     it('claims unknown waiting pages once, not again after a read', async () =>
