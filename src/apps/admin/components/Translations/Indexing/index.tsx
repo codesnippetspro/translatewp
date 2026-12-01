@@ -200,6 +200,8 @@ export const LanguagesIndexing = () =>
             if (!confirmed) { return; }
         }
 
+        // A full read covers whatever was waiting to be read.
+        unknownWaitingReadRef.current = true;
         extractingRef.current = true;
         setIsRunning(true);
         setStatusFailed(false);

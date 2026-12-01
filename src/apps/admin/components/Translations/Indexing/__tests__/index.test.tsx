@@ -287,6 +287,50 @@ describe('LanguagesIndexing before the site status is known', () =>
         expect(callsTo('/claim-extract').length).toBeGreaterThan(0);
     });
 
+    const flush = async (): Promise<void> =>
+    {
+        for (let round = 0; round < 5; round++)
+        {
+            await act(async () =>
+            {
+                await new Promise(resolve => setTimeout(resolve, 0));
+            });
+        }
+    };
+
+    it('makes no extra claim when the status first fails during a manual read', async () =>
+    {
+        let failMountStatus: (error: Error) => void = () => undefined;
+        let statusCalls = 0;
+        apiFetchMock.mockImplementation((options: { path: string }) =>
+        {
+            if (options.path.endsWith('/status'))
+            {
+                statusCalls++;
+                return 1 === statusCalls
+                    ? new Promise((_resolve, reject) => { failMountStatus = reject; })
+                    : Promise.reject(new Error('status failed'));
+            }
+            if (options.path.endsWith('/read-site'))
+            {
+                failMountStatus(new Error('status failed'));
+                return Promise.resolve({ queued: 2 });
+            }
+            if (options.path.endsWith('/claim-extract')) return Promise.resolve({ rows: [] });
+            if (options.path.endsWith('/start-translation')) return Promise.resolve({ queued: 0 });
+            return new Promise(() => undefined);
+        });
+        await mountTab();
+
+        await click(readButton());
+        await confirmReadAgain();
+        await flush();
+
+        expect(callsTo('/read-site')).toHaveLength(1);
+        expect(callsTo('/start-translation')).toHaveLength(1);
+        expect(callsTo('/claim-extract')).toHaveLength(1);
+    });
+
     it('claims unknown waiting pages once, not again after a read', async () =>
     {
         let now = 1_000_000;
