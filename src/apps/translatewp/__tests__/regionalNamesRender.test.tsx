@@ -84,4 +84,22 @@ describe('the switcher labels regional languages by the Regional language names 
         expect(selectLabels(native)).toEqual(['DE-AT', 'EN-US', 'IT', 'PT-BR']);
         expect(native.querySelector('option')?.getAttribute('aria-label')).toBe('Österreichisches Deutsch');
     });
+
+    it('Code only also applies to a placed switcher, the shortcode and menu item surface, and the side tab', () =>
+    {
+        for (const [type, variant] of [['dropdown', 'inline'], ['side_tab', 'floating'], ['dropdown', 'preview']] as const)
+        {
+            const container = document.createElement('div');
+            document.body.appendChild(container);
+            const local = createRoot(container);
+            act(() => local.render(
+                <SwitcherView
+                    languages={languages} switcher={{ show_flag: false, regional_names: 'code', type }} variant={variant} selectedLocale="it" isOpen notice={null}
+                    onOpenChange={() => {}} onLanguageSelect={() => {}} onDismissNotice={() => {}}
+                />
+            ));
+            expect(dropdownLabels(container)).toEqual(['DE-AT', 'EN-US', 'IT', 'PT-BR']);
+            act(() => local.unmount());
+        }
+    });
 });
