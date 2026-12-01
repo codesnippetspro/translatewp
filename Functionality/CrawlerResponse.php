@@ -9,6 +9,7 @@ use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\PageTextTranslator;
 use TranslateWP\Components\ProEligibility;
+use TranslateWP\Components\RequestedPage;
 use TranslateWP\Components\TranslationStore;
 
 /**
@@ -85,14 +86,23 @@ class CrawlerResponse {
 	public function render( string $html ): string {
 		$locale  = LanguageUrl::requested_locale();
 		$is_404  = function_exists( 'is_404' ) && is_404();
-		$post_id = $is_404 ? Indexer::NOT_FOUND_OBJECT_ID : (int) get_queried_object_id();
-		$source  = $post_id > 0
-			? (string) get_permalink( $post_id )
-			: ( $is_404 ? home_url( '/' . Indexer::NOT_FOUND_PATH . '/' ) : home_url( '/' ) );
+		// A listing's queried object is a term or a post type, whose id is no post's.
+		$listing = ! $is_404 && RequestedPage::is_listing();
+		$post_id = $is_404 ? Indexer::NOT_FOUND_OBJECT_ID : ( $listing ? 0 : (int) get_queried_object_id() );
+		if ( $listing ) {
+			$source = RequestedPage::source_url();
+		} else {
+			$source = $post_id > 0
+				? (string) get_permalink( $post_id )
+				: ( $is_404 ? home_url( '/' . Indexer::NOT_FOUND_PATH . '/' ) : home_url( '/' ) );
+		}
+		if ( '' === $source ) {
+			$source = RequestedPage::source_url();
+		}
 
 		// First the whole page from the service's cache, the site's header and
 		// footer included; failing that, what this page's own store holds.
-		$map = CrawlerTranslation::map( $post_id, $locale );
+		$map = $listing ? [] : CrawlerTranslation::map( $post_id, $locale );
 		if ( ! $map ) {
 			TranslationStore::resolve_pending( $source, $post_id, $locale );
 			$map = 0 === TranslationStore::pending_count( $source, $locale, $post_id )
