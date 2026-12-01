@@ -29,6 +29,13 @@ function lk_check( bool $condition, string $message ): void {
 	}
 }
 
+/** The shop's page ids by name, as WooCommerce answers them. */
+if ( ! function_exists( 'wc_get_page_id' ) ) {
+	function wc_get_page_id( string $page ): int {
+		return (int) ( $GLOBALS['wp_test_shop_pages'][ $page ] ?? 0 );
+	}
+}
+
 /** A site in English with German and Italian on and French set up but switched off, asked for in $locale. */
 function lk_request( string $locale = 'de' ): void {
 	wp_test_reset(
@@ -119,6 +126,58 @@ foreach ( [
 $GLOBALS['wp_test_home_url'] = null;
 lk_request();
 
+// Protected destinations in every shape WordPress and the shop can be set up in.
+foreach ( [
+	$H . '/?feed=rss2'                           => 'a feed asked for by query',
+	$H . '/?rest_route=/wp/v2/posts'             => 'the REST API asked for by query',
+	$H . '/wc-api/WC_Gateway_Paypal/'            => 'a shop callback by path',
+	'/wc-api/WC_Gateway_Paypal/'                 => 'a shop callback by a root-relative path',
+	$H . '/about/?preview=true'                  => 'a preview',
+	$H . '/about/?lang=it'                       => 'a link that names a language the old way',
+	$H . '/about/?elementor-preview=5'           => 'a builder canvas',
+] as $link => $what ) {
+	lk_check( $link === LinkLocalizer::localize( $link ), "Protected, kept: $what, got " . LinkLocalizer::localize( $link ) );
+}
+
+// WordPress installed in a folder of its own while the site is served from the root: the folders come from WordPress's own settings.
+lk_request();
+$GLOBALS['wp_test_site_url']  = $H . '/wp';
+$GLOBALS['wp_test_admin_url'] = $H . '/wp/wp-admin/';
+$GLOBALS['wp_test_content_base'] = $H . '/wp/wp-content/';
+LinkLocalizer::reset();
+foreach ( [ '/wp/wp-login.php', '/wp/wp-login.php?action=logout', '/wp/wp-admin/', '/wp/wp-admin/edit.php', '/wp/wp-json/wp/v2/pages', '/wp/wp-content/uploads/x/', '/wp/wp-includes/js/jquery/', '/wp/xmlrpc.php', '/wp/wp-cron.php' ] as $link ) {
+	lk_check( $link === LinkLocalizer::localize( $link ) && $H . $link === LinkLocalizer::localize( $H . $link ), "WordPress in /wp: $link is kept, got " . LinkLocalizer::localize( $link ) );
+}
+lk_check( '/de/wp-pages/' === LinkLocalizer::localize( '/wp-pages/' ), 'a page whose path only starts like the WordPress folder is still localized' );
+unset( $GLOBALS['wp_test_site_url'], $GLOBALS['wp_test_admin_url'], $GLOBALS['wp_test_content_base'] );
+lk_request();
+
+// The shop's pages by id as well as by address, with pretty and with plain permalinks.
+$cart_page = lk_page( 'Cart' );
+$checkout  = lk_page( 'Checkout' );
+$account   = lk_page( 'My account' );
+$GLOBALS['wp_test_shop_pages'] = [ 'cart' => $cart_page, 'checkout' => $checkout, 'myaccount' => $account ];
+// Plain permalinks: every page is /?page_id=N, so the root path says nothing and the id does.
+foreach ( [ $cart_page, $checkout, $account ] as $shop_id ) {
+	$GLOBALS['wp_test_permalinks'][ $shop_id ] = $H . '/?page_id=' . $shop_id;
+}
+LinkLocalizer::reset();
+foreach ( [ $cart_page, $checkout, $account ] as $shop_id ) {
+	$link = $H . '/?page_id=' . $shop_id;
+	lk_check( $link === LinkLocalizer::localize( $link, $shop_id ), "Shop page $shop_id by id, plain permalink, is kept" );
+	lk_check( $link === LinkLocalizer::localize( $link ), "Shop page $shop_id by its plain address is kept" );
+	lk_check( $H . '/?p=' . $shop_id === LinkLocalizer::localize( $H . '/?p=' . $shop_id ), "Shop page $shop_id by its short link is kept" );
+}
+lk_check( $H . '/de/?page_id=999' === LinkLocalizer::localize( $H . '/?page_id=999' ), 'another page by a plain permalink is localized' );
+// Pretty permalinks: the pages and what is under them.
+$GLOBALS['wp_test_permalinks'][ $cart_page ] = $H . '/basket/';
+$GLOBALS['wp_test_permalinks'][ $account ]   = $H . '/my-account/';
+LinkLocalizer::reset();
+lk_check( $H . '/basket/' === LinkLocalizer::localize( $H . '/basket/' ) && $H . '/my-account/orders/' === LinkLocalizer::localize( $H . '/my-account/orders/' ) && $H . '/basket/' === LinkLocalizer::localize( $H . '/basket/', $cart_page ), 'Shop pages with pretty permalinks and their endpoints are kept' );
+lk_check( $H . '/de/basketball/' === LinkLocalizer::localize( $H . '/basketball/' ), 'a path that only starts like a shop page is localized' );
+unset( $GLOBALS['wp_test_shop_pages'] );
+lk_request();
+
 // A page left out of translation keeps its own address.
 $excluded = lk_page( 'Private matters', 'publish', [ '_translatewp_exclude' => 1 ] );
 $GLOBALS['wp_test_permalinks'][ $excluded ] = $H . '/secret/';
@@ -128,16 +187,11 @@ lk_check( $H . '/secret/' === LinkLocalizer::localize( $H . '/secret/', $exclude
 // The shop's transactional pages and everything beneath them keep the shop's address.
 $cart = lk_page( 'Cart' );
 $GLOBALS['wp_test_permalinks'][ $cart ] = $H . '/cart/';
-if ( ! function_exists( 'wc_get_page_id' ) ) {
-	function wc_get_page_id( string $page ): int {
-		return 'cart' === $page ? (int) ( $GLOBALS['wp_test_cart_page'] ?? 0 ) : 0;
-	}
-}
-$GLOBALS['wp_test_cart_page'] = $cart;
+$GLOBALS['wp_test_shop_pages'] = [ 'cart' => $cart ];
 LinkLocalizer::reset();
 lk_check( $H . '/cart/' === LinkLocalizer::localize( $H . '/cart/' ) && $H . '/cart/step/' === LinkLocalizer::localize( $H . '/cart/step/' ), 'The cart and what is beneath it are not localized' );
 lk_check( $H . '/de/shop/' === LinkLocalizer::localize( $H . '/shop/' ), 'A shop catalogue page is localized' );
-$GLOBALS['wp_test_cart_page'] = 0;
+$GLOBALS['wp_test_shop_pages'] = [];
 LinkLocalizer::reset();
 
 // Only a front-end page request in a translation language rewrites anything.

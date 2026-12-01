@@ -12,18 +12,29 @@ namespace TranslateWP\Components;
  */
 class LinkLocalizer {
 
-	private const BLOCKED_FIRST_SEGMENTS = [ 'wp-admin', 'wp-login.php', 'wp-json', 'wp-cron.php', 'wp-content', 'wp-includes', 'xmlrpc.php' ];
+	// Under the site's own folder, whatever else WordPress says.
+	private const PROTECTED_FIRST_SEGMENTS = [ 'wp-admin', 'wp-login.php', 'wp-json', 'wp-cron.php', 'wp-content', 'wp-includes', 'xmlrpc.php', 'wc-api' ];
 
-	private const TRANSACTION_QUERY_PARAMS = [ 'add-to-cart', 'remove_item', 'undo_item', 'wc-ajax', 'wc-api', '_wpnonce' ];
+	// Query forms of the same destinations (plain permalinks), shop actions and links that already name a language.
+	private const PROTECTED_QUERY_PARAMS = [ 'add-to-cart', 'remove_item', 'undo_item', 'wc-ajax', 'wc-api', '_wpnonce', 'rest_route', 'feed', 'lang' ];
 
 	private static int $suspended = 0;
 
 	/**
-	 * Source paths of the shop's cart, checkout and account pages.
+	 * Where the shop's cart, checkout and account pages are: their ids and
+	 * the paths of those with a pretty permalink.
+	 *
+	 * @var array{ids: array<int,bool>, paths: string[]}|null
+	 */
+	private static ?array $shop = null;
+
+	/**
+	 * The paths WordPress itself is configured to serve its admin, login,
+	 * REST API, content and cron from, whichever folder it is installed in.
 	 *
 	 * @var string[]|null
 	 */
-	private static ?array $shop_paths = null;
+	private static ?array $wordpress_paths = null;
 
 	/**
 	 * The pages left out of translation, read once per request: their ids and
@@ -56,8 +67,9 @@ class LinkLocalizer {
 
 	public static function reset(): void {
 		self::$suspended = 0;
-		self::$shop_paths = null;
-		self::$excluded   = null;
+		self::$shop            = null;
+		self::$wordpress_paths = null;
+		self::$excluded        = null;
 	}
 
 	/** Whether the request in hand is a front-end page of a translation language. */
@@ -121,18 +133,12 @@ class LinkLocalizer {
 			return $url;
 		}
 
-		$query = (string) wp_parse_url( $url, PHP_URL_QUERY );
-		if ( false !== strpos( $url, '%postname%' ) || self::is_blocked( $path, $query ) ) {
-			return $url;
-		}
-
-		$source = LanguageUrl::split_path( $path )['path'];
-		if ( LanguageUrl::names_language_folder( $path ) || self::is_shop_transaction( $source ) ) {
-			return $url;
-		}
-
+		$query    = (string) wp_parse_url( $url, PHP_URL_QUERY );
 		$origin   = (string) ( $home['scheme'] ?? 'https' ) . '://' . (string) $home['host'] . ( isset( $home['port'] ) ? ':' . (int) $home['port'] : '' );
 		$absolute = $relative ? $origin . $path : $base;
+		if ( false !== strpos( $url, '%postname%' ) || self::is_protected( $absolute, $path, $query, $post_id ) || LanguageUrl::names_language_folder( $path ) ) {
+			return $url;
+		}
 		if ( $post_id > 0 ? PageExclusion::is_excluded( $post_id ) : ( $lookup && self::is_excluded_address( $path, $query ) ) ) {
 			return $url;
 		}
@@ -146,55 +152,103 @@ class LinkLocalizer {
 		return $localized . $tail;
 	}
 
-	private static function is_blocked( string $path, string $query ): bool {
+	/**
+	 * Destinations that keep the address WordPress or the shop gives them:
+	 * admin, login, REST API, cron, content and includes, feeds, files, the
+	 * shop's cart, checkout, account and callbacks, previews, builder canvases
+	 * and links that already name a language.
+	 */
+	private static function is_protected( string $absolute, string $path, string $query, int $post_id ): bool {
 		$home_path = untrailingslashit( (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
 		$rest      = '' !== $home_path && 0 === strpos( $path, $home_path . '/' ) ? substr( $path, strlen( $home_path ) ) : $path;
 		$segments  = array_values( array_filter( explode( '/', strtolower( $rest ) ), static fn ( string $segment ): bool => '' !== $segment ) );
 
-		if ( in_array( $segments[0] ?? '', self::BLOCKED_FIRST_SEGMENTS, true ) || in_array( 'feed', $segments, true )
-			|| TranslationUrl::is_file_path( $path ) ) {
+		if ( in_array( $segments[0] ?? '', self::PROTECTED_FIRST_SEGMENTS, true ) || in_array( 'feed', $segments, true )
+			|| TranslationUrl::is_file_path( $path ) || ! TranslationUrl::is_indexable_url( $absolute . ( '' !== $query ? '?' . $query : '' ) ) ) {
 			return true;
 		}
 
+		$params = [];
 		if ( '' !== $query ) {
-			$params = [];
 			parse_str( $query, $params );
-			foreach ( self::TRANSACTION_QUERY_PARAMS as $param ) {
+			foreach ( self::PROTECTED_QUERY_PARAMS as $param ) {
 				if ( array_key_exists( $param, $params ) ) {
 					return true;
 				}
 			}
 		}
 
-		return false;
+		$normalized = untrailingslashit( LanguageUrl::split_path( $path )['path'] );
+		foreach ( self::wordpress_paths() as $wordpress_path ) {
+			if ( $normalized === $wordpress_path || 0 === strpos( $normalized, $wordpress_path . '/' ) ) {
+				return true;
+			}
+		}
+
+		return self::is_shop_page( $post_id, $params, $normalized );
 	}
 
-	/** The cart, checkout and account pages and everything beneath them stay as the shop has them. */
-	private static function is_shop_transaction( string $source_path ): bool {
-		if ( null === self::$shop_paths ) {
-			self::$shop_paths = [];
+	/** The cart, checkout and account pages, by id or address, and everything beneath them. */
+	private static function is_shop_page( int $post_id, array $params, string $normalized_path ): bool {
+		if ( null === self::$shop ) {
+			self::$shop = [
+				'ids'   => [],
+				'paths' => [],
+			];
 			if ( function_exists( 'wc_get_page_id' ) ) {
 				foreach ( [ 'cart', 'checkout', 'myaccount' ] as $page ) {
 					$id = (int) wc_get_page_id( $page );
 					if ( $id > 0 ) {
-						$link = self::unfiltered( static fn () => get_permalink( $id ) );
-						$path = is_string( $link ) ? untrailingslashit( (string) wp_parse_url( $link, PHP_URL_PATH ) ) : '';
+						self::$shop['ids'][ $id ] = true;
+						$link                     = self::unfiltered( static fn () => get_permalink( $id ) );
+						$path                     = is_string( $link ) ? untrailingslashit( (string) wp_parse_url( $link, PHP_URL_PATH ) ) : '';
 						if ( '' !== $path ) {
-							self::$shop_paths[] = $path;
+							self::$shop['paths'][] = $path;
 						}
 					}
 				}
 			}
 		}
 
-		$source_path = untrailingslashit( $source_path );
-		foreach ( self::$shop_paths as $shop_path ) {
-			if ( $source_path === $shop_path || 0 === strpos( $source_path, $shop_path . '/' ) ) {
+		if ( isset( self::$shop['ids'][ $post_id ] ) ) {
+			return true;
+		}
+		foreach ( [ 'page_id', 'p' ] as $key ) {
+			if ( isset( $params[ $key ] ) && is_scalar( $params[ $key ] ) && isset( self::$shop['ids'][ (int) $params[ $key ] ] ) ) {
+				return true;
+			}
+		}
+		foreach ( self::$shop['paths'] as $shop_path ) {
+			if ( $normalized_path === $shop_path || 0 === strpos( $normalized_path, $shop_path . '/' ) ) {
 				return true;
 			}
 		}
 
 		return false;
+	}
+
+	/** @return string[] The folders WordPress serves its own endpoints from, as it is configured. */
+	private static function wordpress_paths(): array {
+		if ( null === self::$wordpress_paths ) {
+			$urls = [];
+			foreach ( [ 'admin_url', 'wp_login_url', 'rest_url', 'content_url', 'includes_url' ] as $function ) {
+				$urls[] = function_exists( $function ) ? (string) $function() : '';
+			}
+			foreach ( [ 'xmlrpc.php', 'wp-cron.php' ] as $file ) {
+				$urls[] = function_exists( 'site_url' ) ? (string) site_url( $file ) : '';
+			}
+
+			self::$wordpress_paths = [];
+			foreach ( $urls as $url ) {
+				$path = untrailingslashit( (string) wp_parse_url( $url, PHP_URL_PATH ) );
+				if ( '' !== $path ) {
+					self::$wordpress_paths[ $path ] = $path;
+				}
+			}
+			self::$wordpress_paths = array_values( self::$wordpress_paths );
+		}
+
+		return self::$wordpress_paths;
 	}
 
 	/** Whether an address with no known page leads to a page left out of translation, or might. */

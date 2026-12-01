@@ -2161,7 +2161,31 @@ function wp_create_nonce( $action = -1 ): string {
 }
 
 function rest_url( string $path = '' ): string {
-	return 'https://example.com/wp-json/' . ltrim( $path, '/' );
+	return (string) ( $GLOBALS['wp_test_rest_base'] ?? ( (string) ( $GLOBALS['wp_test_site_url'] ?? 'https://example.com' ) . '/wp-json/' ) ) . ltrim( $path, '/' );
+}
+
+if ( ! function_exists( 'site_url' ) ) {
+	function site_url( string $path = '' ): string {
+		return (string) ( $GLOBALS['wp_test_site_url'] ?? 'https://example.com' ) . ( '' !== $path ? '/' . ltrim( $path, '/' ) : '' );
+	}
+}
+
+if ( ! function_exists( 'wp_login_url' ) ) {
+	function wp_login_url(): string {
+		return site_url( 'wp-login.php' );
+	}
+}
+
+if ( ! function_exists( 'content_url' ) ) {
+	function content_url( string $path = '' ): string {
+		return (string) ( $GLOBALS['wp_test_content_base'] ?? ( (string) ( $GLOBALS['wp_test_home_url'] ?? 'https://example.com' ) . '/wp-content/' ) ) . ltrim( $path, '/' );
+	}
+}
+
+if ( ! function_exists( 'includes_url' ) ) {
+	function includes_url( string $path = '' ): string {
+		return site_url( 'wp-includes/' ) . ltrim( $path, '/' );
+	}
 }
 
 function has_filter( $tag, $function_to_check = false ) {
