@@ -5,6 +5,7 @@ declare(strict_types=1);
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\Migrations;
 use TranslateWP\Components\Options;
+use TranslateWP\Functionality\Indexer;
 use TranslateWP\Includes\Loader;
 use TranslateWP\Includes\Lyfecycle;
 
@@ -149,6 +150,14 @@ $migrate_1_0_0->setAccessible( true );
 $migrate_1_0_0->invoke( null );
 $urls = array_column( $queue->list_rows(), 'url' );
 assert_true( [ 'https://example.com/about' ] === $urls, 'The 1.0.0 migration must drop the file rows and keep the page row, got ' . wp_json_encode( $urls ) );
+
+// --- 1.1.3 migration: the front page is checked for a read row shortly after the update ---
+wp_test_reset( [] );
+assert_true( false === wp_next_scheduled( Indexer::FRONT_PAGE_READ_HOOK ), 'No front page check is scheduled before the 1.1.3 migration' );
+$migrate_1_1_3 = new ReflectionMethod( Migrations::class, 'migrate_1_1_3' );
+$migrate_1_1_3->setAccessible( true );
+$migrate_1_1_3->invoke( null );
+assert_true( false !== wp_next_scheduled( Indexer::FRONT_PAGE_READ_HOOK ), 'The 1.1.3 migration schedules the front page check' );
 
 // --- 0.9.20 migration: the stored honest_indexing key is dropped, other seo keys kept ---
 wp_test_reset( [] );
