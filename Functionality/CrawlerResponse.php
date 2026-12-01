@@ -4,6 +4,7 @@ namespace TranslateWP\Functionality;
 
 use TranslateWP\Components\Audience;
 use TranslateWP\Components\CrawlerDetection;
+use TranslateWP\Components\CrawlerOutcomes;
 use TranslateWP\Components\CrawlerTranslation;
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\PageExclusion;
@@ -128,8 +129,12 @@ class CrawlerResponse {
 			$meta       = $pro ? PageTextTranslator::TRANSLATED_META : [ 'og:title', 'twitter:title' ];
 			$translated = PageTextTranslator::translate( $html, $map, $attributes, $meta );
 			if ( 0 === $translated['missing'] && $translated['translated'] > 0 ) {
+				CrawlerOutcomes::record( true, $source, $locale );
 				return $translated['html'];
 			}
+			CrawlerOutcomes::record( false, $source, $locale, $translated['missing'], $translated['missing_texts'] );
+		} else {
+			CrawlerOutcomes::record( false, $source, $locale );
 		}
 
 		return $this->original_page( $html, $source );

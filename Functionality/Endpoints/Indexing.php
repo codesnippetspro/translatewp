@@ -6,6 +6,7 @@ use TranslateWP\Components\PlainText;
 use PluboRoutes\Endpoint\GetEndpoint;
 use PluboRoutes\Endpoint\PostEndpoint;
 use PluboRoutes\Middleware\Cors;
+use TranslateWP\Components\CrawlerOutcomes;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\LoopbackKick;
 use TranslateWP\Components\Sites;
@@ -53,6 +54,7 @@ class Indexing extends BaseApiEndpoints {
 			new GetEndpoint( $this->namespace, 'status', [ $this, 'status' ], [ $this, 'admin_permissions_check' ] ),
 			new GetEndpoint( $this->namespace, 'search', [ $this, 'search_content' ], [ $this, 'admin_permissions_check' ] ),
 			new GetEndpoint( $this->namespace, 'pages', [ $this, 'pages' ], [ $this, 'admin_permissions_check' ] ),
+			new GetEndpoint( $this->namespace, 'search-engines', [ $this, 'search_engines' ], [ $this, 'admin_permissions_check' ] ),
 			new PostEndpoint( $this->namespace, 'readiness', [ $this, 'readiness' ], [ $this, 'admin_write_permissions_check' ] ),
 			new PostEndpoint( $this->namespace, 'retranslate-page', [ $this, 'retranslate_page' ], [ $this, 'retranslate_write_permissions_check' ] ),
 			new PostEndpoint( $this->namespace, 'retranslate-all', [ $this, 'retranslate_all' ], [ $this, 'retranslate_write_permissions_check' ] ),
@@ -349,6 +351,13 @@ class Indexing extends BaseApiEndpoints {
 	 * for the same page and language are collapsed on read so the newest row
 	 * wins. The totals drive the site-wide "Retranslate everything" cost guard.
 	 */
+	/** What search engines got in the last seven days, and the latest pages they got in the original language. */
+	public function search_engines( $request ) {
+		unset( $request );
+
+		return CrawlerOutcomes::summary();
+	}
+
 	public function pages( $request ) {
 		unset( $request );
 
