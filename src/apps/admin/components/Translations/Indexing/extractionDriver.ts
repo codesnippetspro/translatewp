@@ -79,6 +79,8 @@ export type ExtractRow = {
     language: string;
     objectType: string;
     objectId: string;
+    /** A page that can show a customer's own content (cart, checkout, account): read as an anonymous visitor only, never with the admin's cookies. */
+    anonymousOnly?: boolean;
 };
 
 export type IndexPushItem = {
@@ -351,7 +353,7 @@ export function defaultLocale(languages: Language[] = readAdminExtractionConfig(
 export async function extractRowItems(
     row: ExtractRow,
     parseHtml: (html: string) => Document = html => new DOMParser().parseFromString(html, 'text/html'),
-    fetchPage: (url: string, expectNotFound?: boolean) => Promise<string> = async (url, expectNotFound = false) =>
+    fetchPage: (url: string, expectNotFound?: boolean, anonymousOnly?: boolean) => Promise<string> = async (url, expectNotFound = false, anonymousOnly = false) =>
     {
         const controller = new AbortController();
         const timeout = window.setTimeout(() => controller.abort(), PAGE_FETCH_TIMEOUT_MS);
@@ -362,7 +364,7 @@ export async function extractRowItems(
             try {
                 response = await fetch(url, { credentials: 'omit', signal: controller.signal });
             } catch (error) {
-                if (!(error instanceof TypeError)) throw error;
+                if (anonymousOnly || !(error instanceof TypeError)) throw error;
                 authenticated = true;
                 response = await fetch(url, { credentials: 'same-origin', signal: controller.signal });
             }
@@ -371,7 +373,7 @@ export async function extractRowItems(
                 destination.origin !== new URL(url, window.location.href).origin
                 || destination.pathname.endsWith('/wp-login.php')
             );
-            if (!authenticated && (response.status === 401 || response.status === 403 || accessRedirect)) {
+            if (!anonymousOnly && !authenticated && (response.status === 401 || response.status === 403 || accessRedirect)) {
                 response = await fetch(url, { credentials: 'same-origin', signal: controller.signal });
             }
         }
@@ -408,7 +410,7 @@ export async function extractRowItems(
     config: AdminExtractionConfig = readAdminExtractionConfig(),
 ): Promise<IndexPushItem[]>
 {
-    const parsed = parseHtml(await fetchPage(row.url, row.objectType === NOT_FOUND_OBJECT_TYPE));
+    const parsed = parseHtml(await fetchPage(row.url, row.objectType === NOT_FOUND_OBJECT_TYPE, row.anonymousOnly === true));
     const extractor = new DOMExtractor({ noTranslateIds: ['wpadminbar'] });
     const entries = extractor.extract(parsed.body, config.extractionOptions);
 
