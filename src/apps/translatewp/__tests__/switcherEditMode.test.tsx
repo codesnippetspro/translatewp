@@ -335,13 +335,19 @@ describe('Switcher placement while Side tab is the selected type', () => {
 		expect(container.querySelector('.twp-side-tab')).not.toBeNull();
 	});
 
-	it('keeps the selected Side tab for the Pro menu in a switcher placed in the page, which stays a dropdown', async () => {
+	it('tells the Pro menu a switcher placed in the page is a dropdown, so it can be moved or re-anchored', async () => {
 		window.TranslateWP = { canManage: true, context: { pro: { entitled: true } } } as any;
 		proMenu();
 		await show({ type: 'side_tab', selected_type: 'side_tab' }, 'inline');
 		expect(container.querySelector('.twp-side-tab')).toBeNull();
 		expect(container.querySelector('.twp-dropdown')).not.toBeNull();
-		expect(container.querySelector('[data-twp-pro-menu]')?.getAttribute('data-switcher-type')).toBe('side_tab');
+		expect(container.querySelector('[data-twp-pro-menu]')?.getAttribute('data-switcher-type')).toBe('dropdown');
+	});
+
+	it('keeps the Switcher placement row in the locked menu of a placed switcher whose stored type is Side tab', async () => {
+		window.TranslateWP = { canManage: true, context: { pro: { entitled: false, upgrade_url: 'https://example.test/upgrade' } } } as any;
+		await show({ type: 'dropdown', selected_type: 'side_tab' }, 'inline');
+		expect(lockedLabels()).toEqual(['Edit translations', 'Switcher placement', 'Add to Lexicon']);
 	});
 
 	it('hides the locked placement row when Side tab is still selected but the plan no longer serves it', async () => {

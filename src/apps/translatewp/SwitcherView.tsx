@@ -125,7 +125,8 @@ export function SwitcherView({
     const switcherType = switcher?.type === 'native_select' ? 'native_select' : 'dropdown';
     const selectedType = switcher?.selected_type ?? switcher?.type ?? 'dropdown';
     // A selected Side tab sits on a screen edge, so it offers no place in the page content.
-    const placesInContent = selectedType !== 'side_tab';
+    // A switcher already placed in the page is a dropdown there, so it keeps its placement menu.
+    const placesInContent = selectedType !== 'side_tab' || variant === 'inline';
     // A side tab only exists on a screen edge; placed in the page it is the dropdown.
     const sideTab = variant !== 'inline' && switcher?.type === 'side_tab';
     const tabPlace = resolveSideTabPosition(switcher ?? {}, 'desktop');
@@ -967,7 +968,7 @@ export function SwitcherView({
                                         <span>{ editing ? __('Exit edit mode', 'translate') : __('Edit mode', 'translate') }</span>
                                     </button>
                                     { editing && (entitled && AdminMenu ? (
-                                        <AdminMenu onClose={() => onOpenChange(false)} switcherType={selectedType} />
+                                        <AdminMenu onClose={() => onOpenChange(false)} switcherType={variant === 'inline' && selectedType === 'side_tab' ? 'dropdown' : selectedType} />
                                     ) : (
                                         <>
                                             { ([
