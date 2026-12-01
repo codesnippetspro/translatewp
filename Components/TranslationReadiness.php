@@ -30,14 +30,12 @@ class TranslationReadiness {
 		}
 		if ( ! $full_page ) {
 			$url = TranslationUrl::canonicalize( (string) get_post_meta( $id, '_twp_url', true ) );
-			foreach ( ( new IndexQueue() )->list_rows() as $row ) {
-				if ( $row['language'] === $language && '' !== $url && TranslationUrl::canonicalize( $row['url'] ) === $url ) {
-					$previous = self::groups( (int) $row['id'], $language );
-					if ( $previous ) {
-						$groups += $previous;
-						$title = $title || self::has_title( (int) $row['id'], $language );
-						$full_page = true;
-					}
+			foreach ( ( new IndexQueue() )->page_row_ids( $language, $url ) as $row_id ) {
+				$previous = self::groups( $row_id, $language );
+				if ( $previous ) {
+					$groups += $previous;
+					$title = $title || self::has_title( $row_id, $language );
+					$full_page = true;
 				}
 			}
 		}
