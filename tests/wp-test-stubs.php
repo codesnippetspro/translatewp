@@ -872,7 +872,14 @@ function get_posts( array $args = [] ) {
 									continue;
 								}
 
-								if ( (string) ( $post['meta_input'][ $key ] ?? '' ) !== (string) $value ) {
+								$stored = (string) ( $post['meta_input'][ $key ] ?? '' );
+								if ( 'LIKE' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
+									if ( false === stripos( $stored, (string) $value ) ) {
+										return false;
+									}
+									continue;
+								}
+								if ( $stored !== (string) $value ) {
 									return false;
 								}
 							}
@@ -991,6 +998,7 @@ function get_post_field( $field, $post_id ) {
 
 function get_post_meta( $post_id, $key, $single = false ) {
 	unset( $single );
+	$GLOBALS['wp_test_meta_reads'][ (int) $post_id ] = (int) ( $GLOBALS['wp_test_meta_reads'][ (int) $post_id ] ?? 0 ) + 1;
 	$lexicon_meta = $GLOBALS['wp_test_lexicon_meta'][ (int) $post_id ] ?? null;
 	if ( is_array( $lexicon_meta ) && array_key_exists( $key, $lexicon_meta ) ) {
 		return $lexicon_meta[ $key ];
