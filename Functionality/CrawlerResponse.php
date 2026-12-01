@@ -8,6 +8,7 @@ use TranslateWP\Components\CrawlerOutcomes;
 use TranslateWP\Components\CrawlerTranslation;
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\PageExclusion;
+use TranslateWP\Components\PageLinks;
 use TranslateWP\Components\PageTextTranslator;
 use TranslateWP\Components\ProEligibility;
 use TranslateWP\Components\RequestedPage;
@@ -18,15 +19,25 @@ use TranslateWP\Components\TranslationStore;
  * the browser runtime translates it; a crawler gets one of two finished
  * pages instead, and never the runtime:
  *
- * - the complete translation, when every text of the page has one, or
+ * - the translation, when every text of the page has one or only a few
+ *   have not (at most MAX_MISSING_SHARE of the text, at most
+ *   MAX_MISSING_NODES texts, the main heading translated); the few texts
+ *   without a translation stay as written, or
  * - the original page with a canonical to its source address and a
- *   Retry-After, when anything is still missing.
- *
- * It is never served part of a translation.
+ *   Retry-After, when more is missing.
  */
 class CrawlerResponse {
 
 	public const RETRY_AFTER_SECONDS = 600;
+
+	public const MAX_MISSING_SHARE = 0.05;
+	public const MAX_MISSING_NODES = 8;
+
+	public const RULE_COMPLETE  = 'complete';
+	public const RULE_TOLERATED = 'tolerated';
+	public const RULE_HEADING   = 'heading';
+	public const RULE_NODES     = 'nodes';
+	public const RULE_SHARE     = 'share';
 
 	private static ?bool $applies = null;
 
@@ -85,6 +96,7 @@ class CrawlerResponse {
 
 	/** The finished page for the crawler, from the page WordPress rendered. */
 	public function render( string $html ): string {
+		$html    = PageLinks::localize( $html );
 		$locale  = LanguageUrl::requested_locale();
 		$is_404  = function_exists( 'is_404' ) && is_404();
 		// A listing's queried object is a term or a post type, whose id is no post's.
@@ -94,7 +106,7 @@ class CrawlerResponse {
 			$source = RequestedPage::source_url();
 		} else {
 			$source = $post_id > 0
-				? (string) get_permalink( $post_id )
+				? LanguageUrl::source( (string) get_permalink( $post_id ) )
 				: ( $is_404 ? home_url( '/' . Indexer::NOT_FOUND_PATH . '/' ) : home_url( '/' ) );
 		}
 		if ( '' === $source ) {
@@ -128,22 +140,46 @@ class CrawlerResponse {
 				: array_values( array_diff( PageTextTranslator::TRANSLATED_ATTRIBUTES, [ 'alt' ] ) );
 			$meta       = $pro ? PageTextTranslator::TRANSLATED_META : [ 'og:title', 'twitter:title' ];
 			$translated = PageTextTranslator::translate( $html, $map, $attributes, $meta );
-			if ( 0 === $translated['missing'] && $translated['translated'] > 0 ) {
-				CrawlerOutcomes::record( true, $source, $locale );
+			$rule  = self::coverage_rule( $translated );
+			$texts = $listing ? [] : static fn (): array => CrawlerTranslation::read_texts( $post_id, $translated['missing_texts'] );
+			$kept  = in_array( $rule, [ self::RULE_COMPLETE, self::RULE_TOLERATED ], true );
+			CrawlerOutcomes::record( $kept, $source, $locale, $translated['missing'], $texts, $rule );
+			if ( $kept ) {
 				return $translated['html'];
 			}
-			CrawlerOutcomes::record(
-				false,
-				$source,
-				$locale,
-				$translated['missing'],
-				$listing ? [] : static fn (): array => CrawlerTranslation::read_texts( $post_id, $translated['missing_texts'] )
-			);
 		} else {
 			CrawlerOutcomes::record( false, $source, $locale );
 		}
 
 		return $this->original_page( $html, $source );
+	}
+
+	/**
+	 * Which rule decides whether a page is served translated: complete when
+	 * nothing is missing, tolerated when only a few texts are, otherwise the
+	 * first of heading, nodes and share that the page breaks. A page with no
+	 * translated text at all breaks none of them and is not served.
+	 *
+	 * @param array $translated The result of PageTextTranslator::translate().
+	 */
+	public static function coverage_rule( array $translated ): string {
+		if ( $translated['translated'] < 1 ) {
+			return '';
+		}
+		if ( 0 === $translated['missing'] ) {
+			return self::RULE_COMPLETE;
+		}
+		if ( ! empty( $translated['heading_missing'] ) ) {
+			return self::RULE_HEADING;
+		}
+		if ( $translated['missing'] > self::MAX_MISSING_NODES ) {
+			return self::RULE_NODES;
+		}
+		if ( $translated['characters'] > 0 && $translated['missing_characters'] / $translated['characters'] > self::MAX_MISSING_SHARE ) {
+			return self::RULE_SHARE;
+		}
+
+		return self::RULE_TOLERATED;
 	}
 
 	/**

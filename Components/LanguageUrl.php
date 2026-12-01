@@ -176,6 +176,28 @@ class LanguageUrl {
 	}
 
 	/**
+	 * Whether the first folder of a path is the folder of a translation
+	 * language the site has set up, switched on or not.
+	 */
+	public static function names_language_folder( string $path ): bool {
+		$home_path = self::home_path();
+		$path      = '/' . ltrim( $path, '/' );
+		if ( '' !== $home_path && 0 !== strpos( $path . '/', $home_path . '/' ) ) {
+			return false;
+		}
+
+		$first     = strtolower( (string) explode( '/', ltrim( (string) substr( $path, strlen( $home_path ) ), '/' ), 2 )[0] );
+		$languages = Options::get( 'languages.list', [] );
+		foreach ( is_array( $languages ) ? $languages : [] as $language ) {
+			if ( is_array( $language ) && ! empty( $language['locale'] ) && empty( $language['default'] ) && '' !== $first && self::slug( $language ) === $first ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * The language an old ?lang= value names: the locale or the slug of an
 	 * active language, the default language included. '' for anything else.
 	 */

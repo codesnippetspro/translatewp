@@ -3,10 +3,11 @@
 namespace TranslateWP\Components;
 
 /**
- * What search engines got: the pages served translated and the pages served
- * as the original, counted per day for seven calendar days (UTC), and the last
- * pages that went out in the original language with how many texts they were
- * missing and a few of those texts. Recorded at most once a minute, so crawler
+ * What search engines got: the pages served translated, the pages served
+ * translated with a few texts still missing, and the pages served as the
+ * original, counted per day for seven calendar days (UTC), and the last pages
+ * that went out in the original language or with texts missing, with how many
+ * texts were missing, the rule that decided and a few of those texts. Recorded at most once a minute, so crawler
  * traffic never writes on every request; on a busy site the counts are of the
  * visits checked, not of all visits. Requests from logged-in visitors are never
  * recorded, and a text is kept only when the caller says it is public.
@@ -30,21 +31,26 @@ class CrawlerOutcomes {
 	 * @param string                 $language The translation language asked for.
 	 * @param int|null               $missing  How many texts had no translation, null when none was found at all.
 	 * @param string[]|callable|null $texts    Some of those texts, only ever public ones; a callable is run once, when the visit is written.
+	 * @param string                 $rule     The rule that decided: complete, tolerated, heading, nodes or share; empty when nothing was translated.
 	 */
-	public static function record( bool $served, string $address, string $language, ?int $missing = null, $texts = null ): void {
+	public static function record( bool $served, string $address, string $language, ?int $missing = null, $texts = null, string $rule = '' ): void {
 		if ( is_user_logged_in() || ! self::take_the_minute() ) {
 			return;
 		}
 
-		$data = self::read();
-		$day  = gmdate( 'Y-m-d' );
-		$data['days'][ $day ][ $served ? 'translated' : 'original' ] = (int) ( $data['days'][ $day ][ $served ? 'translated' : 'original' ] ?? 0 ) + 1;
+		$data   = self::read();
+		$day    = gmdate( 'Y-m-d' );
+		$gaps   = $served && (int) $missing > 0;
+		$counts = $served ? ( $gaps ? 'tolerated' : 'translated' ) : 'original';
+		$data['days'][ $day ][ $counts ] = (int) ( $data['days'][ $day ][ $counts ] ?? 0 ) + 1;
 
-		if ( ! $served ) {
+		if ( ! $served || $gaps ) {
 			$texts = is_callable( $texts ) ? $texts() : $texts;
 			$entry = [
 				'address'  => esc_url_raw( $address ),
 				'language' => $language,
+				'served'   => $served,
+				'rule'     => sanitize_key( $rule ),
 				'missing'  => $missing,
 				'texts'    => array_map(
 					static fn ( $text ): string => mb_substr( trim( wp_strip_all_tags( (string) $text ) ), 0, self::TEXT_LENGTH ),
@@ -66,21 +72,24 @@ class CrawlerOutcomes {
 	}
 
 	/**
-	 * The week's counts and the latest pages served in the original language.
+	 * The week's counts and the latest pages served in the original language or with texts missing.
 	 *
-	 * @return array{translated: int, original: int, recent: array<int,array>}
+	 * @return array{translated: int, tolerated: int, original: int, recent: array<int,array>}
 	 */
 	public static function summary(): array {
 		$data       = self::read();
 		$translated = 0;
+		$tolerated  = 0;
 		$original   = 0;
 		foreach ( $data['days'] as $counts ) {
 			$translated += (int) ( $counts['translated'] ?? 0 );
+			$tolerated  += (int) ( $counts['tolerated'] ?? 0 );
 			$original   += (int) ( $counts['original'] ?? 0 );
 		}
 
 		return [
 			'translated' => $translated,
+			'tolerated'  => $tolerated,
 			'original'   => $original,
 			'recent'     => $data['recent'],
 		];

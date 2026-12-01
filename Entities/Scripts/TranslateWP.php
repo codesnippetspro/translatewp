@@ -222,7 +222,7 @@ class TranslateWP extends Script {
         return [
             'type' => $type,
             'id'   => (string) $id,
-            'url'  => (string) get_permalink( $id ),
+            'url'  => \TranslateWP\Components\LanguageUrl::source( (string) get_permalink( $id ) ),
         ];
     }
 
