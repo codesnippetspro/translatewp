@@ -1,5 +1,5 @@
 import { TextEncoder } from 'node:util';
-import { act } from 'react';
+import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -31,6 +31,7 @@ import apiFetch from '@wordpress/api-fetch';
 import { useAdminSettingsStore } from '@/apps/admin/stores/settingsStore';
 import type { Language } from '@/shared/components/languageTable';
 import { LanguagesIndexing } from '../index';
+import { forgetSharedIndexStatus } from '../sharedStatusRequest';
 
 const apiFetchMock = apiFetch as unknown as jest.Mock;
 
@@ -76,20 +77,22 @@ const settle = async (index: number, outcome: 'resolve' | 'reject' = 'resolve'):
     await elapse(0);
 };
 
-const mountTab = async (): Promise<void> =>
+const mountTab = async (strict = false): Promise<void> =>
 {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
     await act(async () =>
     {
-        root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><LanguagesIndexing /></QueryClientProvider>);
+        const content = <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><LanguagesIndexing /></QueryClientProvider>;
+        root.render(strict ? <StrictMode>{content}</StrictMode> : content);
     });
 };
 
 beforeEach(() =>
 {
     jest.useFakeTimers();
+    forgetSharedIndexStatus();
     pending = [];
     explicitRefresh = undefined;
     Object.defineProperty(window, 'TranslateWP', {
@@ -132,6 +135,59 @@ afterEach(() =>
 
 describe('Indexing status polling', () =>
 {
+    it('shares the pending status request when React replays the tab effects', async () =>
+    {
+        await mountTab(true);
+        expect(statusCalls()).toBe(1);
+
+        await settle(0);
+        await elapse(POLL_MS);
+
+        expect(statusCalls()).toBe(2);
+    });
+
+    it('leaving the tab and reopening it before the status answers sends no second request', async () =>
+    {
+        await mountTab();
+        expect(statusCalls()).toBe(1);
+
+        act(() => root.unmount());
+        container.remove();
+        await mountTab();
+
+        expect(statusCalls()).toBe(1);
+        await settle(0);
+        await elapse(POLL_MS);
+        expect(statusCalls()).toBe(2);
+    });
+
+    it('a status answer that arrives after the tab was reopened is shown by the new tab', async () =>
+    {
+        await mountTab();
+        act(() => root.unmount());
+        container.remove();
+        await mountTab();
+
+        await settle(0);
+
+        expect(container.textContent).not.toContain('Indexing status could not be loaded');
+        expect(statusCalls()).toBe(1);
+    });
+
+    it('a refresh asked for by an action that finishes after the tab closed sends no request', async () =>
+    {
+        await mountTab();
+        const closingRefresh = explicitRefresh!;
+        await settle(0);
+
+        act(() => root.unmount());
+        void closingRefresh();
+        await elapse(0);
+
+        expect(statusCalls()).toBe(1);
+        root = createRoot(container);
+    });
+
     it('sends no second status request while one is still running', async () =>
     {
         await mountTab();

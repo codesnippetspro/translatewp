@@ -7,7 +7,6 @@ import { CircleCheck, Search, X } from 'lucide-react';
 
 import {
     defaultLocale,
-    fetchIndexStatus,
     runExtractionLoop,
     runReadSiteAgain,
     searchContent,
@@ -20,6 +19,7 @@ import {
     type PinnedObject,
     type SearchResult,
 } from '@/apps/admin/components/Translations/Indexing/extractionDriver';
+import { fetchSharedIndexStatus } from '@/apps/admin/components/Translations/Indexing/sharedStatusRequest';
 import { elapsedLabel, indexFailureMessage, indexProgressMessage } from '@/apps/admin/components/Translations/Indexing/indexProgressMessage';
 import { ScheduledTasksLateNotice } from '@/apps/admin/components/Translations/Indexing/ScheduledTasksLateNotice';
 import { ScanProgressBar } from '@/shared/components/ScanProgressBar';
@@ -76,34 +76,34 @@ export const LanguagesIndexing = () =>
         return () => window.clearInterval(timer);
     }, [isRunning]);
 
-    const statusRequestRef = useRef<Promise<void> | null>(null);
-
-    // One status request at a time: a refresh asked for while one is running
-    // waits for that one instead of starting another.
-    const refreshStatus = (): Promise<void> =>
+    // A refresh asked for while a status request runs shares that request, also
+    // across leaving and reopening the tab; one that finishes after the tab
+    // closed starts none.
+    const refreshStatus = async (): Promise<void> =>
     {
-        if (statusRequestRef.current)
+        if (!mountedRef.current)
         {
-            return statusRequestRef.current;
+            return;
         }
 
-        const request = (async () =>
+        try
         {
-            try
+            const nextStatus = await fetchSharedIndexStatus();
+            if (!mountedRef.current)
             {
-                const nextStatus = await fetchIndexStatus();
-                setStatus(nextStatus);
-                setPinsState(nextStatus.pins ?? []);
-                setStatusFailed(false);
+                return;
             }
-            catch
+            setStatus(nextStatus);
+            setPinsState(nextStatus.pins ?? []);
+            setStatusFailed(false);
+        }
+        catch
+        {
+            if (mountedRef.current)
             {
                 setStatusFailed(true);
             }
-        })().finally(() => { statusRequestRef.current = null; });
-        statusRequestRef.current = request;
-
-        return request;
+        }
     };
 
     const handlePinSearch = async (term: string) =>
