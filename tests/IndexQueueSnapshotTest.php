@@ -196,6 +196,13 @@ $after_write = TranslationStore::with_cached_reads(
 );
 assert_true( 2 === $after_write, 'a write inside cached reads must be seen by the next read, got ' . $after_write );
 
+// --- a hooked url_to_postid filter keeps every URL to its own lookup ---
+add_filter( 'url_to_postid', static fn ( $url ) => $url );
+$ids->lookups = [];
+TranslationStore::with_cached_reads( static fn (): array => array_map( [ TranslationStore::class, 'resolve_post_id' ], $variants ) );
+remove_filter( 'url_to_postid' );
+assert_true( $variants === $ids->lookups, 'with a url_to_postid filter hooked every variant must be looked up, got ' . wp_json_encode( $ids->lookups ) );
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "IndexQueueSnapshotTest: {$failures} assertion(s) failed\n" );
 	exit( 1 );
