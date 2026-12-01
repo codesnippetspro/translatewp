@@ -67,15 +67,13 @@ class Indexing extends BaseApiEndpoints {
 
 	/**
 	 * Queue the spine for reading in the admin tab. No language is
-	 * needed and nothing is sent to the service.
+	 * needed and nothing is sent to the service. The status is read on
+	 * its own route, so a slow status never holds the reading back.
 	 */
 	public function read_site( $request ) {
 		unset( $request );
 
-		return [
-			'queued' => $this->indexer->enqueue_read_rows(),
-			'status' => $this->indexer->status(),
-		];
+		return [ 'queued' => $this->indexer->enqueue_read_rows() ];
 	}
 
 	/**
@@ -106,10 +104,7 @@ class Indexing extends BaseApiEndpoints {
 			$languages = array_values( array_filter( array_map( 'sanitize_text_field', array_map( 'strval', $raw_languages ) ) ) );
 		}
 
-		return [
-			'queued' => $this->indexer->start_translation( $languages, rest_sanitize_boolean( $request->get_param( 'force' ) ) ),
-			'status' => $this->indexer->status(),
-		];
+		return [ 'queued' => $this->indexer->start_translation( $languages, rest_sanitize_boolean( $request->get_param( 'force' ) ) ) ];
 	}
 
 	/** The site's own loopback kick; signature and freshness are the permission. */
