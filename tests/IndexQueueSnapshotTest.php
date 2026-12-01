@@ -230,6 +230,27 @@ try {
 $ids->fail_on = '';
 assert_true( $thrown, 'precondition: the lookup failure must reach the caller' );
 assert_true( ! has_action( 'pre_get_posts' ), 'the lean-query hook must be removed when a lookup throws' );
+$ids->lookups = [];
+TranslationStore::resolve_post_id( $page_url );
+TranslationStore::resolve_post_id( $page_url );
+assert_true( 2 === count( $ids->lookups ), 'cached reads must end when their callback throws, got ' . count( $ids->lookups ) . ' lookups for two reads' );
+
+// --- a failing snapshot read still drops the snapshot ---
+$rows_before = count( $queue->list_rows() );
+$thrown      = false;
+try {
+	$queue->with_snapshot(
+		static function (): void {
+			throw new RuntimeException( 'read failed' );
+		}
+	);
+} catch ( RuntimeException $error ) {
+	$thrown = true;
+}
+$queue->enqueue( [ queue_row( 'page', 2, 'https://example.com/about/', 'it' ) ] );
+assert_true( $thrown, 'precondition: the snapshot read failure must reach the caller' );
+assert_true( count( $queue->list_rows() ) === $rows_before + 1, 'a snapshot must be dropped when its callback throws: a row queued afterwards must be listed' );
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "IndexQueueSnapshotTest: {$failures} assertion(s) failed\n" );
 	exit( 1 );
