@@ -126,6 +126,22 @@ $result = PageTextTranslator::translate( '<p>Contact</p>', [] );
 assert_same( '<p>Contact</p>', $result['html'], 'With no translations the page is unchanged' );
 assert_same( 1, $result['missing'], 'With no translations the text is missing' );
 
+// --- A title carrying the site name is translated as the browser translates it: page title and site name apart ---
+$GLOBALS['wp_test_bloginfo']['name'] = 'Dance Studio';
+$head = '<title>Contact &#8211; Dance Studio</title><meta property="og:title" content="Contact &#8211; Dance Studio">';
+$title_map = [ 'Contact' => 'Kontakt', 'Dance Studio' => 'Tanzstudio' ];
+$result = PageTextTranslator::translate( $head, $title_map );
+assert_same( '<title>Kontakt – Tanzstudio</title><meta property="og:title" content="Kontakt – Tanzstudio">', html_entity_decode( $result['html'], ENT_QUOTES | ENT_HTML5, 'UTF-8' ), 'The page title and the site name are translated apart in <title> and og:title' );
+$result = PageTextTranslator::translate( $head, [ 'Contact' => 'Kontakt' ] );
+assert_same( '<title>Kontakt – Dance Studio</title>', html_entity_decode( explode( '</title>', $result['html'] )[0], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) . '</title>', 'A site name with no translation stays as written' );
+$result = PageTextTranslator::translate( '<title>Dance Studio | Contact</title>', $title_map );
+assert_same( '<title>Tanzstudio | Kontakt</title>', $result['html'], 'A site name at the start is handled too' );
+$result = PageTextTranslator::translate( $head, [ 'Contact – Dance Studio' => 'Whole title' ] );
+assert_same( '<title>Whole title</title>', explode( '<meta', $result['html'] )[0], 'A stored translation of the whole title still serves' );
+$result = PageTextTranslator::translate( '<title>Contact</title>', [ 'Dance Studio' => 'Tanzstudio' ] );
+assert_same( '<title>Contact</title>', $result['html'], 'A title without the site name is looked up whole' );
+$GLOBALS['wp_test_bloginfo']['name'] = '';
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "PageTextTranslatorTest: {$failures} assertion(s) failed\n" );
 	exit( 1 );

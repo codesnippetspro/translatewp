@@ -54,6 +54,7 @@ class PageTextTranslator {
 			}
 		}
 
+		self::$site_name = PlainText::site_name();
 		$tokens     = preg_split( self::TOKEN, $html, -1, PREG_SPLIT_DELIM_CAPTURE );
 		$tokens     = is_array( $tokens ) ? $tokens : [ $html ];
 		$output     = '';
@@ -85,7 +86,7 @@ class PageTextTranslator {
 				continue;
 			}
 
-			$replacement = self::translate_text( $token, $normalized );
+			$replacement = $in_title ? self::translate_title( $token, $normalized ) : self::translate_text( $token, $normalized );
 			if ( null !== $hide_from ) {
 				$output .= $replacement ?? $token;
 				continue;
@@ -152,7 +153,73 @@ class PageTextTranslator {
 			return $tag;
 		}
 
-		return in_array( strtolower( trim( $name[2] ) ), $meta, true ) ? self::translate_attributes( $tag, $normalized, [ 'content' ] ) : $tag;
+		$property = strtolower( trim( $name[2] ) );
+		if ( ! in_array( $property, $meta, true ) ) {
+			return $tag;
+		}
+		if ( ! in_array( $property, [ 'og:title', 'twitter:title' ], true ) ) {
+			return self::translate_attributes( $tag, $normalized, [ 'content' ] );
+		}
+
+		$replaced = preg_replace_callback(
+			'/(\scontent\s*=\s*)(["\'])(.*?)\2/is',
+			static function ( array $match ) use ( $normalized ): string {
+				$title = self::title_translation( html_entity_decode( $match[3], ENT_QUOTES | ENT_HTML5, 'UTF-8' ), $normalized );
+
+				return null === $title ? $match[0] : $match[1] . $match[2] . htmlspecialchars( $title, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) . $match[2];
+			},
+			$tag
+		);
+
+		return is_string( $replaced ) ? $replaced : $tag;
+	}
+
+	/** The <title> text translated the way the browser translates the tab title; the text with its edge spaces kept, null when none is known. */
+	private static function translate_title( string $text, array $normalized ): ?string {
+		$title = self::title_translation( html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' ), $normalized );
+		if ( null === $title ) {
+			return null;
+		}
+
+		preg_match( '/^(\s*).*?(\s*)$/su', $text, $edges );
+
+		return ( $edges[1] ?? '' ) . htmlspecialchars( $title, ENT_NOQUOTES | ENT_HTML5, 'UTF-8' ) . ( $edges[2] ?? '' );
+	}
+
+	/**
+	 * A page title ending or starting with the site name, joined by a spaced
+	 * separator, is translated as the page title and the site name, as the
+	 * browser does; any other title, or one with no translated piece, is
+	 * looked up whole.
+	 */
+	private static function title_translation( string $title, array $normalized ): ?string {
+		$title = self::normalize( $title );
+		$site  = self::normalize( self::$site_name );
+		if ( '' !== $site && $title !== $site ) {
+			$page = '';
+			$join = null;
+			if ( substr( $title, -strlen( $site ) ) === $site && 1 === preg_match( '/^(.*?)(\s+[^\p{L}\p{N}\s]{1,3}\s+)$/su', substr( $title, 0, -strlen( $site ) ), $end ) && PlainText::has_letters( $end[1] ) ) {
+				$page = $end[1];
+				$join = static fn ( string $page_text, string $site_text ): string => $page_text . $end[2] . $site_text;
+			} elseif ( 0 === strpos( $title, $site ) && 1 === preg_match( '/^(\s+[^\p{L}\p{N}\s]{1,3}\s+)(.*)$/su', substr( $title, strlen( $site ) ), $start ) && PlainText::has_letters( $start[2] ) ) {
+				$page = $start[2];
+				$join = static fn ( string $page_text, string $site_text ): string => $site_text . $start[1] . $page_text;
+			}
+			if ( null !== $join ) {
+				$page_text = $normalized[ self::normalize( $page ) ] ?? null;
+				$site_text = $normalized[ $site ] ?? null;
+				if ( null !== $page_text ) {
+					return $join( $page_text, $site_text ?? $site );
+				}
+				if ( isset( $normalized[ $title ] ) ) {
+					return $normalized[ $title ];
+				}
+
+				return null !== $site_text ? $join( $page, $site_text ) : null;
+			}
+		}
+
+		return $normalized[ $title ] ?? null;
 	}
 
 	/** The text with its translation swapped in and its own edge spaces kept, null when none is known. */
@@ -261,6 +328,8 @@ class PageTextTranslator {
 		return 1 === preg_match( '/^[^\s@]+@[^\s@]+\.[^\s@]+$/u', $text )
 			|| 1 === preg_match( '#^(https?://|www\.)\S+$#i', $text );
 	}
+
+	private static string $site_name = '';
 
 	private static function normalize( string $text ): string {
 		$collapsed = preg_replace( '/\s+/u', ' ', $text );
