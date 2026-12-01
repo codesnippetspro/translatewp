@@ -124,6 +124,13 @@ describe('resolveOverviewAction, one next action per state', () =>
         expect(resolveOverviewAction({ ...base, quotaPaused: true, changedPages: 5, staleCount: 5 }).kind).toBe('quota');
     });
 
+    it('shows the hourly pause, with no allowance action, and hides read or retranslate while it lasts', () =>
+    {
+        expect(resolveOverviewAction({ ...base, hourlyPaused: true, changedPages: 5, staleCount: 5 }).kind).toBe('hourlyPause');
+        expect(resolveOverviewAction({ ...base, hourlyPaused: false, quotaPaused: false }).kind).not.toBe('hourlyPause');
+        expect(resolveOverviewAction({ ...base, quotaPaused: true, hourlyPaused: false }).kind).toBe('quota');
+    });
+
     it('offers Try again when the status failed to load', () =>
     {
         expect(resolveOverviewAction({ ...base, statusFailed: true, changedPages: 5 }).kind).toBe('retry');

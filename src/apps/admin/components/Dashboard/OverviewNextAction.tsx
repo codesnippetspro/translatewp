@@ -196,6 +196,7 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
         addressChanged: (connectStatus?.addressChange ?? null) !== null,
         statusFailed,
         quotaPaused: jobEvents?.events[0]?.kind === 'quota_block',
+        hourlyPaused: jobEvents?.events[0]?.kind === 'rate_limit_block',
         scheduledTasksLate: status?.scheduledTasksLate ?? false,
         hasTargetLanguage: targetLanguages.length > 0,
         readPages: status?.read?.pages ?? 0,
@@ -262,6 +263,13 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                         {__('Raise the allowance', 'translate')}
                     </a>
                 ) : null;
+
+            case 'hourlyPause':
+                return (
+                    <span className="text-sm text-translatewp-muted" role="status">
+                        {__('Paused until the hourly limit resets; nothing to do.', 'translate')}
+                    </span>
+                );
 
             case 'addLanguage':
                 return (

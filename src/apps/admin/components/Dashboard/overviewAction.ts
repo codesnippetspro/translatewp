@@ -26,6 +26,7 @@ export type OverviewActionInput = {
     addressChanged: boolean;
     statusFailed: boolean;
     quotaPaused: boolean;
+    hourlyPaused?: boolean;
     scheduledTasksLate: boolean;
     hasTargetLanguage: boolean;
     readPages: number;
@@ -39,6 +40,7 @@ export type OverviewAction =
     | { kind: 'connection' }
     | { kind: 'retry' }
     | { kind: 'quota' }
+    | { kind: 'hourlyPause' }
     | { kind: 'addLanguage' }
     | { kind: 'read' }
     | { kind: 'repairing'; count: number }
@@ -67,6 +69,10 @@ export function resolveOverviewAction(input: OverviewActionInput): OverviewActio
 
     if (input.quotaPaused) {
         return { kind: 'quota' };
+    }
+
+    if (input.hourlyPaused) {
+        return { kind: 'hourlyPause' };
     }
 
     if (!input.hasTargetLanguage) {

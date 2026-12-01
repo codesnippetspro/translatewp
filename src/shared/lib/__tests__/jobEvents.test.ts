@@ -9,6 +9,7 @@ describe('normalizeJobEventKind', () =>
     it('accepts known kinds and maps hostile values to unknown', () =>
     {
         expect(normalizeJobEventKind('quota_block')).toBe('quota_block');
+        expect(normalizeJobEventKind('rate_limit_block')).toBe('rate_limit_block');
         expect(normalizeJobEventKind('<script>alert(1)</script>')).toBe('unknown');
         expect(normalizeJobEventKind('')).toBe('unknown');
     });
@@ -29,6 +30,7 @@ describe('eventKindLabel', () =>
     it('maps known and unknown kinds to safe labels', () =>
     {
         expect(eventKindLabel('quota_block')).toBe('Usage limit reached');
+        expect(eventKindLabel('rate_limit_block')).toBe('Hourly limit reached');
         expect(eventKindLabel('unknown')).toBe('Translation event');
     });
 });
