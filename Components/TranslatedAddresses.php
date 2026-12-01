@@ -1,0 +1,423 @@
+<?php
+
+namespace TranslateWP\Components;
+
+/**
+ * Translated page addresses: /it/chi-siamo/ for the page at /about/. A
+ * translated address is a language folder followed by the translated path of
+ * one post or page, kept in its own table. The master switch is off until a
+ * site turns it on; while it is off nothing here changes an address or reads
+ * the table.
+ */
+class TranslatedAddresses {
+
+	public const OPTION        = 'translatewp_translated_addresses';
+	public const SCHEMA_OPTION = 'translatewp_addresses_db';
+
+	private const SCHEMA        = '1';
+	private const MAX_REDIRECTS = 5;
+	private const MAX_SEGMENT   = 190;
+	private const MAX_PATH      = 400;
+	private const ORIGINS       = [ 'ai', 'manual', 'lexicon' ];
+	private const SUFFIX        = '~^(.+?)((?:/(?:page/\d+|feed(?:/[a-z0-9]+)?|embed|comment-page-\d+|\d+))+)$~u';
+	private const RESERVED      = [ 'wp-admin', 'wp-json', 'wp-content', 'wp-includes', 'wp-login.php', 'wp-sitemap', 'sitemap.xml', 'robots.txt', 'feed', 'page', 'embed', 'attachment', 'comments', 'comment-page' ];
+
+	private static ?AddressStore $store = null;
+	private static array $matched       = [];
+	private static array $by_object     = [];
+	private static array $objects       = [];
+	private static ?array $locales      = null;
+	private static int $raw_depth       = 0;
+
+	public static function use_store( ?AddressStore $store ): void {
+		self::$store = $store;
+		self::forget();
+	}
+
+	public static function forget(): void {
+		self::$matched   = [];
+		self::$by_object = [];
+		self::$objects   = [];
+		self::$locales   = null;
+	}
+
+	private static function store(): AddressStore {
+		return self::$store ?? new AddressTable();
+	}
+
+	public static function enabled(): bool {
+		return '1' === (string) get_option( self::OPTION, '' );
+	}
+
+	public static function set_enabled( bool $on ): void {
+		update_option( self::OPTION, $on ? '1' : '', true );
+		if ( $on ) {
+			self::install();
+		}
+		self::forget();
+	}
+
+	/** Creates the table once; runs again only when the schema changes. */
+	public static function install(): void {
+		if ( self::SCHEMA === (string) get_option( self::SCHEMA_OPTION, '' ) ) {
+			return;
+		}
+
+		self::store()->create();
+		update_option( self::SCHEMA_OPTION, self::SCHEMA, true );
+	}
+
+	public static function uninstall(): void {
+		if ( '' === (string) get_option( self::SCHEMA_OPTION, '' ) ) {
+			return;
+		}
+
+		self::store()->drop();
+		delete_option( self::SCHEMA_OPTION );
+		self::forget();
+	}
+
+	public static function forget_object( $post_id ): void {
+		self::store()->delete_object( (int) $post_id );
+		self::forget();
+	}
+
+	/** The post types whose addresses can be translated. */
+	public static function post_types(): array {
+		return array_values( array_filter( (array) apply_filters( 'translatewp_address_post_types', [ 'post', 'page' ] ), 'is_string' ) );
+	}
+
+	/** Lower case, decoded, one slash between segments, none at the ends. */
+	public static function normalise( string $path ): string {
+		$path = rawurldecode( $path );
+		if ( class_exists( 'Normalizer' ) ) {
+			$composed = \Normalizer::normalize( $path, \Normalizer::FORM_C );
+			$path     = is_string( $composed ) ? $composed : $path;
+		}
+
+		return trim( (string) preg_replace( '~/+~', '/', mb_strtolower( $path, 'UTF-8' ) ), '/' );
+	}
+
+	/** One address segment from free text: lower case words joined by hyphens, accents folded in Latin script only. */
+	public static function slugify( string $text ): string {
+		$text = mb_strtolower( trim( wp_strip_all_tags( $text ) ), 'UTF-8' );
+		if ( 1 === preg_match( '/^[\p{Latin}\p{N}\p{P}\p{Zs}\p{S}\p{M}]*$/u', $text ) && function_exists( 'remove_accents' ) ) {
+			$text = remove_accents( $text );
+		}
+
+		return trim( (string) preg_replace( '/[^\p{L}\p{N}\p{M}]+/u', '-', $text ), '-' );
+	}
+
+	public static function encode( string $path ): string {
+		return implode( '/', array_map( 'rawurlencode', explode( '/', $path ) ) );
+	}
+
+	/** Sets the translated address of a post or page in a language; the old one becomes a permanent redirect. */
+	public static function set( int $object_id, string $locale, string $slug, string $origin = 'manual' ): array {
+		$post = get_post( $object_id );
+		if ( ! is_object( $post ) || ! in_array( (string) ( $post->post_type ?? '' ), self::post_types(), true ) ) {
+			return self::error( 'unsupported_object' );
+		}
+		if ( (int) get_option( 'page_on_front' ) === $object_id ) {
+			return self::error( 'front_page' );
+		}
+		if ( ! in_array( $origin, self::ORIGINS, true ) ) {
+			return self::error( 'invalid_origin' );
+		}
+		if ( '' === LanguageUrl::slug_of( $locale ) ) {
+			return self::error( 'unknown_language' );
+		}
+
+		$result = self::write( $post, $locale, $slug, $origin );
+		if ( ! empty( $result['ok'] ) ) {
+			self::refresh_descendants( $post, $locale );
+			self::forget();
+		}
+
+		return $result;
+	}
+
+	private static function write( object $post, string $locale, string $slug, string $origin ): array {
+		$slug = self::slugify( $slug );
+		if ( '' === $slug ) {
+			return self::error( 'empty_slug' );
+		}
+
+		$path = self::path_with_ancestors( $post, $locale, $slug );
+		if ( strlen( rawurlencode( $slug ) ) > self::MAX_SEGMENT || strlen( self::encode( $path ) ) > self::MAX_PATH ) {
+			return self::error( 'too_long' );
+		}
+		if ( in_array( explode( '/', $path )[0], array_merge( self::RESERVED, LanguageUrl::folders() ), true ) ) {
+			return self::error( 'reserved' );
+		}
+
+		$store    = self::store();
+		$id       = (int) $post->ID;
+		$hash     = md5( $locale . '|' . $path );
+		$existing = $store->find( $locale, $hash );
+		if ( null !== $existing && (int) $existing['object_id'] !== $id ) {
+			return self::error( 'taken' );
+		}
+
+		$rows   = $store->for_object( $id, $locale );
+		$active = null;
+		foreach ( $rows as $row ) {
+			if ( 'active' === $row['status'] ) {
+				$active = $row;
+			}
+		}
+		if ( null !== $active && 'manual' === $active['origin'] && 'manual' !== $origin ) {
+			return self::error( 'manual_kept' );
+		}
+		if ( null === $existing && self::source_address_exists( $path, $id ) ) {
+			return self::error( 'source_address' );
+		}
+		if ( null !== $existing && 'active' === $existing['status'] ) {
+			return [
+				'ok'      => true,
+				'path'    => $path,
+				'changed' => false,
+			];
+		}
+
+		if ( null !== $active ) {
+			$active['status'] = 'redirect';
+			$store->save( $active );
+		}
+		$store->save(
+			[
+				'slug'   => $slug,
+				'path'   => $path,
+				'status' => 'active',
+				'origin' => $origin,
+			] + ( $existing ?? [] ) + [
+				'locale'    => $locale,
+				'object_id' => $id,
+				'path_hash' => $hash,
+			]
+		);
+
+		self::trim_redirects( $id, $locale );
+
+		return [
+			'ok'      => true,
+			'path'    => $path,
+			'changed' => true,
+		];
+	}
+
+	private static function error( string $code ): array {
+		return [
+			'ok'    => false,
+			'error' => $code,
+		];
+	}
+
+	/** The translated segments of the ancestors (the source segment where an ancestor has none), then this one. */
+	private static function path_with_ancestors( object $post, string $locale, string $slug ): string {
+		$segments = [];
+		foreach ( array_reverse( function_exists( 'get_post_ancestors' ) ? (array) get_post_ancestors( $post ) : [] ) as $ancestor_id ) {
+			$row        = self::active_row( (int) $ancestor_id, $locale );
+			$ancestor   = get_post( (int) $ancestor_id );
+			$segments[] = null !== $row ? (string) $row['slug'] : (string) ( is_object( $ancestor ) ? $ancestor->post_name : '' );
+		}
+		$segments[] = $slug;
+
+		return implode( '/', array_filter( $segments, 'strlen' ) );
+	}
+
+	private static function refresh_descendants( object $post, string $locale ): void {
+		if ( ! function_exists( 'get_pages' ) || ! function_exists( 'is_post_type_hierarchical' ) || ! is_post_type_hierarchical( (string) $post->post_type ) ) {
+			return;
+		}
+
+		$children = (array) get_pages(
+			[
+				'child_of'    => (int) $post->ID,
+				'post_type'   => (string) $post->post_type,
+				'post_status' => 'any',
+			]
+		);
+		usort(
+			$children,
+			static fn ( $a, $b ): int => count( get_post_ancestors( $a ) ) <=> count( get_post_ancestors( $b ) )
+		);
+		foreach ( $children as $child ) {
+			$row = self::active_row( (int) $child->ID, $locale );
+			if ( null !== $row ) {
+				self::write( $child, $locale, (string) $row['slug'], (string) $row['origin'] );
+			}
+		}
+	}
+
+	private static function trim_redirects( int $object_id, string $locale ): void {
+		$redirects = array_values(
+			array_filter(
+				self::store()->for_object( $object_id, $locale ),
+				static fn ( array $row ): bool => 'redirect' === $row['status']
+			)
+		);
+		foreach ( array_slice( $redirects, 0, max( 0, count( $redirects ) - self::MAX_REDIRECTS ) ) as $row ) {
+			self::store()->delete( (int) $row['id'] );
+		}
+	}
+
+	private static function active_row( int $object_id, string $locale ): ?array {
+		foreach ( self::store()->for_object( $object_id, $locale ) as $row ) {
+			if ( 'active' === $row['status'] ) {
+				return $row;
+			}
+		}
+
+		return null;
+	}
+
+	private static function source_address_exists( string $path, int $object_id ): bool {
+		$found = self::object_at( '/' . $path . '/' );
+
+		return $found > 0 && $found !== $object_id;
+	}
+
+	/** The post at a source address, read once per request. */
+	public static function object_at( string $home_relative_path ): int {
+		if ( ! isset( self::$objects[ $home_relative_path ] ) ) {
+			self::$objects[ $home_relative_path ] = (int) url_to_postid( home_url( $home_relative_path ) );
+		}
+
+		return self::$objects[ $home_relative_path ];
+	}
+
+	/**
+	 * The address a request path names: the object, whether the path is its
+	 * current address or an old one that redirects, and the suffix (page/2,
+	 * feed) the path carries after the address.
+	 *
+	 * @return array{object_id:int,status:string,path:string,suffix:string}|null
+	 */
+	public static function match( string $locale, string $rest ): ?array {
+		$normal = self::normalise( $rest );
+		if ( '' === $normal || ! self::enabled() ) {
+			return null;
+		}
+
+		$suffix = '';
+		$hit    = self::lookup( $locale, $normal );
+		if ( null === $hit && 1 === preg_match( self::SUFFIX, $normal, $parts ) ) {
+			$hit    = self::lookup( $locale, $parts[1] );
+			$suffix = $parts[2];
+		}
+
+		return null === $hit ? null : $hit + [ 'suffix' => $suffix ];
+	}
+
+	private static function lookup( string $locale, string $normal ): ?array {
+		$hash = md5( $locale . '|' . $normal );
+		if ( ! array_key_exists( $locale . $hash, self::$matched ) ) {
+			$row     = self::store()->find( $locale, $hash );
+			$current = $row;
+			if ( null !== $row && 'active' !== $row['status'] ) {
+				$current = self::active_row( (int) $row['object_id'], $locale );
+			}
+			self::$matched[ $locale . $hash ] = null === $row || null === $current ? null : [
+				'object_id' => (int) $row['object_id'],
+				'status'    => (string) $row['status'],
+				'path'      => (string) $current['path'],
+			];
+		}
+
+		return self::$matched[ $locale . $hash ];
+	}
+
+	/** The active translated path of an object in a language, '' when it has none. */
+	public static function path_of( int $object_id, string $locale ): string {
+		if ( ! isset( self::$by_object[ $object_id ] ) ) {
+			self::$by_object[ $object_id ] = [];
+			foreach ( self::store()->active_for_object( $object_id ) as $row ) {
+				self::$by_object[ $object_id ][ (string) $row['locale'] ] = (string) $row['path'];
+			}
+		}
+
+		return self::$by_object[ $object_id ][ $locale ] ?? '';
+	}
+
+	/** Whether any page has a translated address in the language. */
+	public static function has_any( string $locale ): bool {
+		if ( ! self::enabled() ) {
+			return false;
+		}
+		self::$locales ??= self::store()->active_locales();
+
+		return in_array( $locale, self::$locales, true );
+	}
+
+	/** The permalink of a post as the source language prints it. */
+	public static function raw_permalink( int $object_id ): string {
+		++self::$raw_depth;
+		try {
+			$url = get_permalink( $object_id );
+		} finally {
+			--self::$raw_depth;
+		}
+
+		return is_string( $url ) ? $url : '';
+	}
+
+	public static function source_path( int $object_id ): string {
+		return (string) wp_parse_url( self::raw_permalink( $object_id ), PHP_URL_PATH );
+	}
+
+	/** True while a source permalink is being read, so address filters leave it alone. */
+	public static function raw_permalinks(): bool {
+		return self::$raw_depth > 0;
+	}
+
+	/**
+	 * The path that follows a language folder for a source path: the
+	 * translated address when the page has one in the language.
+	 *
+	 * @param string $source_rest Home-relative source path, with its slashes.
+	 */
+	public static function translated_rest( string $source_rest, int $object_id, string $locale ): string {
+		if ( '/' === $source_rest || ! self::has_any( $locale ) ) {
+			return $source_rest;
+		}
+
+		$base   = $source_rest;
+		$suffix = '';
+		if ( 1 === preg_match( self::SUFFIX, trim( $source_rest, '/' ), $parts ) ) {
+			$base   = '/' . $parts[1] . '/';
+			$suffix = $parts[2];
+		}
+
+		$object_id = $object_id > 0 ? $object_id : self::object_at( $base );
+		$path      = $object_id > 0 ? self::path_of( $object_id, $locale ) : '';
+		if ( '' === $path ) {
+			return $source_rest;
+		}
+
+		return '/' . self::encode( $path ) . $suffix . ( '/' === substr( $source_rest, -1 ) ? '/' : '' );
+	}
+
+	/** The addresses of the page being shown, for the browser; empty unless the page has translated ones. */
+	public static function page_context(): array {
+		if ( ! self::enabled() || ! is_singular() ) {
+			return [];
+		}
+
+		$id = (int) get_queried_object_id();
+		if ( $id <= 0 || [] === self::store()->active_for_object( $id ) ) {
+			return [];
+		}
+
+		$source     = self::raw_permalink( $id );
+		$alternates = [];
+		foreach ( LanguageUrl::locales() as $locale ) {
+			$alternates[ $locale ] = LanguageUrl::localize( $source, $locale, $id );
+		}
+
+		return [
+			'source_url' => $source,
+			'alternates' => $alternates,
+		];
+	}
+}
