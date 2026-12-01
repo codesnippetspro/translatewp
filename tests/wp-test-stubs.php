@@ -842,6 +842,7 @@ function get_posts( array $args = [] ) {
 				$ids[] = (int) $post['ID'];
 			}
 		}
+		rsort( $ids );
 		return array_slice( $ids, 0, (int) ( $args['posts_per_page'] ?? -1 ) > 0 ? (int) $args['posts_per_page'] : null );
 	}
 
