@@ -225,6 +225,7 @@ export const LanguagesIndexing = () =>
                 onPhase: setPhase,
                 onProgress: setProgress,
                 onTotal: (total, unit) => { setTotalPages(total); setTotalUnit(unit); },
+                statusPolled: true,
             });
         }
         catch

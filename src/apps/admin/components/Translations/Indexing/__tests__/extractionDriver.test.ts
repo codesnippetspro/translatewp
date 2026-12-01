@@ -996,6 +996,21 @@ describe('runReadSite status', () =>
         expect(totals).toEqual([3]);
     });
 
+    it('fetches no status when the caller polls it', async () =>
+    {
+        const paths = routes(() => Promise.resolve({}));
+
+        await runReadSite({
+            shouldContinue: () => true,
+            onStatus: () => {},
+            onPhase: () => {},
+            onProgress: () => {},
+            onTotal: () => {},
+            statusPolled: true,
+        });
+
+        expect(paths.filter(path => path.endsWith('/status'))).toHaveLength(0);
+    });
 });
 
 describe('identifier round trips', () =>

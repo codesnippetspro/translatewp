@@ -617,6 +617,8 @@ export type IndexSiteHandlers = {
     onProgress: (progress: ExtractionProgress) => void;
     onTotal: (total: number, unit: PageCountUnit) => void;
     extract?: typeof extractRowItems;
+    /** The caller polls the status itself, so the read fetches none. */
+    statusPolled?: boolean;
 };
 
 type PendingExtractEstimate = {
@@ -681,12 +683,15 @@ export async function runReadSite(handlers: IndexSiteHandlers): Promise<Extracti
     // The status can take long on a large site: reading starts without it,
     // and a status that lands after the run is older than the caller's own.
     let running = true;
-    void fetchIndexStatus().then((status) =>
+    if (!handlers.statusPolled)
     {
-        if (!running) return;
-        handlers.onStatus(status);
-        handlers.onTotal(status.read?.pending ?? response.queued, 'pages');
-    }).catch(() => undefined);
+        void fetchIndexStatus().then((status) =>
+        {
+            if (!running) return;
+            handlers.onStatus(status);
+            handlers.onTotal(status.read?.pending ?? response.queued, 'pages');
+        }).catch(() => undefined);
+    }
 
     const progress = await runExtractionLoop(handlers.shouldContinue, handlers.onProgress, handlers.extract)
         .finally(() => { running = false; });
