@@ -16,7 +16,7 @@ import { ManagedByNetwork } from '@/shared/components/managedByNetwork';
 import { ProLock } from '@/shared/components/pro/ProLock';
 import { ProMarker } from '@/shared/components/pro/ProMarker';
 import { getProState } from '@/shared/lib/pro/proState';
-import { renderedSwitcherType } from '@/apps/admin/components/Languages/Switcher/renderedType';
+import { renderedSwitcherType, sitePlacedInPage } from '@/apps/admin/components/Languages/Switcher/renderedType';
 
 const PENDING_MESSAGE_MAX_LENGTH = 200;
 
@@ -186,6 +186,11 @@ export const LanguagesSwitcher = () =>
         <section data-switcher-section="type" className={FIRST_SECTION_CLASS} aria-labelledby="twp-switcher-type">
             <h3 id="twp-switcher-type" className='text-sm! font-bold! text-translatewp-neutral m-0!'>{__('Switcher type', 'translate')}</h3>
             <SwitcherTypeControl value={renderedSwitcherType(settings.type)} onChange={(type) => updateSetting('type', type)} />
+            {sitePlacedInPage(settings) && (
+                <p data-twp-side-tab-placed className='text-sm text-translatewp-muted! m-0!'>
+                    {__('The Side tab is not showing: the switcher is placed in the page, where it is a dropdown. Remove the placement in edit mode on your site to use the Side tab.', 'translate')}
+                </p>
+            )}
         </section>
     );
 

@@ -9,7 +9,7 @@ import { ArrowUpRight, ChevronDown, Heart, Lock, Pencil, RefreshCw, Settings, Mo
 import { resolveSwitcherChrome, resolveSwitcherPosition } from '@/apps/translatewp/resolveSwitcherChrome';
 import { resolveFrontendSlot } from '@/shared/host/frontend';
 import { editMode, useEditMode } from '@/apps/translatewp/editMode';
-import { dragHint, useDragHintDone } from '@/apps/translatewp/dragHint';
+import { dragHint, placementHint, useDragHintDone, usePlacementHintDone } from '@/apps/translatewp/dragHint';
 import { retranslatePage, updateAdminData } from '@/shared/api/admin';
 import { managerCan, opensEditMode } from '@/apps/translatewp/managerAccess';
 import { flagEmoji } from '@/shared/lib/languages/flagEmoji';
@@ -125,7 +125,8 @@ export function SwitcherView({
     const switcherType = switcher?.type === 'native_select' ? 'native_select' : 'dropdown';
     const selectedType = switcher?.selected_type ?? switcher?.type ?? 'dropdown';
     // A selected Side tab sits on a screen edge, so it offers no place in the page content.
-    const placesInContent = selectedType !== 'side_tab';
+    // A switcher already placed in the page is a dropdown there, so it keeps its placement menu.
+    const placesInContent = selectedType !== 'side_tab' || variant === 'inline';
     // A side tab only exists on a screen edge; placed in the page it is the dropdown.
     const sideTab = variant !== 'inline' && switcher?.type === 'side_tab';
     const tabPlace = resolveSideTabPosition(switcher ?? {}, 'desktop');
@@ -199,9 +200,12 @@ export function SwitcherView({
 	const placementHandle = variant === 'inline' && can.settings;
 	// Once dismissed, the line gives way to a small round handle on the trigger's corner.
 	const dragHintDismissed = useDragHintDone();
+	const placementHintDismissed = usePlacementHintDone();
 	const positioningNotice = dragEnabled && !dragHintDismissed
 		? __('Drag the switcher to move it. It stays where you let go, on every page.', 'translate')
-		: null;
+		: (placementHandle && editing && !placementHintDismissed
+			? __('Open the menu and choose Switcher placement to move this switcher or anchor it to another element.', 'translate')
+			: null);
     const visibleNotice = notice ?? positioningNotice;
 
     useEffect(() =>
@@ -967,7 +971,7 @@ export function SwitcherView({
                                         <span>{ editing ? __('Exit edit mode', 'translate') : __('Edit mode', 'translate') }</span>
                                     </button>
                                     { editing && (entitled && AdminMenu ? (
-                                        <AdminMenu onClose={() => onOpenChange(false)} switcherType={selectedType} />
+                                        <AdminMenu onClose={() => onOpenChange(false)} switcherType={variant === 'inline' && selectedType === 'side_tab' ? 'dropdown' : selectedType} />
                                     ) : (
                                         <>
                                             { ([
@@ -1107,7 +1111,7 @@ export function SwitcherView({
 								type="button"
 								className="twp-toast-close"
 								aria-label={ __('Dismiss message', 'translate') }
-								onClick={notice ? onDismissNotice : () => dragHint.finish()}
+								onClick={notice ? onDismissNotice : () => (dragEnabled ? dragHint : placementHint).finish()}
 							>
 								&times;
 							</button>
