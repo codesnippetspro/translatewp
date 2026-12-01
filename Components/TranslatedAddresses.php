@@ -235,13 +235,16 @@ class TranslatedAddresses {
 			return;
 		}
 
-		$children = (array) get_pages(
+		$children = get_pages(
 			[
 				'child_of'    => (int) $post->ID,
 				'post_type'   => (string) $post->post_type,
 				'post_status' => 'any',
 			]
 		);
+		if ( ! is_array( $children ) ) {
+			return;
+		}
 		usort(
 			$children,
 			static fn ( $a, $b ): int => count( get_post_ancestors( $a ) ) <=> count( get_post_ancestors( $b ) )

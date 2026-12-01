@@ -2253,7 +2253,7 @@ function is_post_type_hierarchical( $type ): bool {
 	return 'page' === $type;
 }
 
-function get_pages( $args = [] ): array {
+function get_pages( $args = [] ) {
 	$found = [];
 	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
 		$candidate = get_post( (int) $post['ID'] );
@@ -2261,7 +2261,7 @@ function get_pages( $args = [] ): array {
 			$found[] = $candidate;
 		}
 	}
-	return $found;
+	return array() === $found ? false : $found;
 }
 
 function is_preview(): bool {
