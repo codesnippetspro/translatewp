@@ -381,6 +381,54 @@ describe('LanguagesIndexing before the site status is known', () =>
         expect(callsTo('/start-translation')).toHaveLength(1);
     });
 
+    // The status fails with the dialog open: a read of waiting pages starts and
+    // holds its first claim until the test lets it finish.
+    const openDialogThenStartWaitingRead = async (): Promise<() => void> =>
+    {
+        let failMountStatus: (error: Error) => void = () => undefined;
+        let finishFirstClaim: (value: { rows: never[] }) => void = () => undefined;
+        let statusCalls = 0;
+        apiFetchMock.mockImplementation((options: { path: string }) =>
+        {
+            if (options.path.endsWith('/status'))
+            {
+                statusCalls++;
+                return 1 === statusCalls
+                    ? new Promise((_resolve, reject) => { failMountStatus = reject; })
+                    : Promise.reject(new Error('status failed'));
+            }
+            if (options.path.endsWith('/claim-extract'))
+            {
+                return 1 === callsTo('/claim-extract').length
+                    ? new Promise(resolve => { finishFirstClaim = resolve; })
+                    : Promise.resolve({ rows: [] });
+            }
+            if (options.path.endsWith('/read-site')) return Promise.resolve({ queued: 2 });
+            if (options.path.endsWith('/start-translation')) return Promise.resolve({ queued: 0 });
+            return new Promise(() => undefined);
+        });
+        await mountTab();
+        await click(readButton());
+        await act(async () => { failMountStatus(new Error('status failed')); });
+        await flush();
+        await confirmReadAgain();
+        await flush();
+
+        return () => finishFirstClaim({ rows: [] });
+    };
+
+    it('starts no confirmed read when Stop is pressed while it waits', async () =>
+    {
+        const finishWaitingRead = await openDialogThenStartWaitingRead();
+
+        await click(buttonWithText('Stop'));
+        await act(async () => { finishWaitingRead(); });
+        await flush();
+
+        expect(callsTo('/read-site')).toHaveLength(0);
+        expect(callsTo('/start-translation')).toHaveLength(0);
+    });
+
     it('claims unknown waiting pages once, not again after a read', async () =>
     {
         let now = 1_000_000;
