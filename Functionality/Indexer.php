@@ -688,7 +688,7 @@ class Indexer {
 		$rows      = [];
 		$purges    = [];
 		$languages = [];
-		foreach ( $this->page_rows() as $row ) {
+		foreach ( $this->queue->list_rows( true ) as $row ) {
 			$language = (string) $row['language'];
 			if ( ! IndexQueue::is_target_row_language( $language ) || ( $only_languages && ! in_array( $language, $only_languages, true ) ) ) {
 				continue;

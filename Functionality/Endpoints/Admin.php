@@ -515,7 +515,7 @@ class Admin extends BaseApiEndpoints {
 
         $pages     = [];
         $languages = [];
-        foreach ( ( new IndexQueue() )->completed_rows() as $row ) {
+        foreach ( ( new IndexQueue() )->completed_rows( true ) as $row ) {
             $language = (string) $row['language'];
             if ( '' === $language ) {
                 continue;

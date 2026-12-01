@@ -203,7 +203,7 @@ class KeepWarm {
 		}
 
 		$queue = new IndexQueue();
-		$rows  = $queue->stale_rows( $group );
+		$rows  = $queue->stale_rows( $group, true );
 		if ( ! $rows ) {
 			return 0;
 		}
