@@ -2,6 +2,7 @@
 
 namespace TranslateWP\Functionality;
 
+use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\SiteConnection;
 use TranslateWP\Components\TranslationStore;
 
@@ -62,7 +63,7 @@ class TranslationStoreSync {
 			? (int) $object_id
 			: ( function_exists( 'get_queried_object_id' ) ? (int) get_queried_object_id() : 0 );
 
-		$url = $queried_object_id > 0 ? (string) get_permalink( $queried_object_id ) : $this->current_url();
+		$url = $queried_object_id > 0 ? LanguageUrl::source( (string) get_permalink( $queried_object_id ) ) : $this->current_url();
 
 		return TranslationStore::translated_string( $string, (string) $source_string, $url, (string) $locale, $queried_object_id );
 	}
