@@ -25,6 +25,7 @@ import {
     readAdminExtractionConfig,
     runExtractionLoop,
     runIndexSite,
+    runReadSiteAgain,
     type ExtractRow,
     type IndexPhase,
     type IndexPushItem,
@@ -917,6 +918,45 @@ describe('runIndexSite', () =>
     });
 });
 
+
+describe('runReadSiteAgain', () =>
+{
+    it('reads and starts translating without waiting for the status', async () =>
+    {
+        const paths: string[] = [];
+        let claimCall = 0;
+        apiFetchMock.mockImplementation((options: { path: string }) =>
+        {
+            paths.push(options.path);
+            if (options.path.endsWith('/status')) return new Promise(() => undefined);
+            if (options.path.endsWith('/read-site')) return Promise.resolve({ queued: 1 });
+            if (options.path.endsWith('/claim-extract'))
+            {
+                claimCall++;
+                return Promise.resolve({ rows: claimCall === 1 ? [{ ...ROW, id: '1' }] : [] });
+            }
+            if (options.path.endsWith('/submit-extract')) return Promise.resolve({ stored: true });
+            if (options.path.endsWith('/start-translation')) return Promise.resolve({ queued: 1 });
+            return Promise.reject(new Error(`Unexpected apiFetch path: ${options.path}`));
+        });
+
+        const phases: IndexPhase[] = [];
+        let total = -1;
+        const progress = await runReadSiteAgain({
+            shouldContinue: () => true,
+            onStatus: () => {},
+            onPhase: current => phases.push(current),
+            onProgress: () => {},
+            onTotal: count => { total = count; },
+            extract: jest.fn().mockResolvedValue([]),
+        });
+
+        expect(progress.processed).toBe(1);
+        expect(total).toBe(1);
+        expect(phases).toEqual(['fetching', 'done', 'translating', 'done']);
+        expect(paths.filter(path => path.endsWith('/start-translation'))).toHaveLength(1);
+    });
+});
 
 describe('identifier round trips', () =>
 {

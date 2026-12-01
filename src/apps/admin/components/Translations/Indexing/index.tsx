@@ -55,6 +55,7 @@ export const LanguagesIndexing = () =>
     const extractingRef = useRef(false);
     const waitingReadStartedAtRef = useRef(0);
     const waitingReadStoppedRef = useRef(false);
+    const unknownWaitingReadRef = useRef(false);
     const pinSelectRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() =>
@@ -186,13 +187,10 @@ export const LanguagesIndexing = () =>
 
     const handleIndexSite = async () =>
     {
-        // Until the status has loaded, whether the site was read is unknown,
-        // so the read cannot start and skip the confirmation below.
-        if (status === null || statusFailed) { return; }
-
-        // On a site that has been read, a full re-read asks first and
-        // says what it does and what it may cost.
-        if ((status?.read?.pages ?? 0) > 0)
+        // On a site that has been read, or while the status has not loaded and
+        // that is unknown, a full re-read asks first and says what it does and
+        // what it may cost.
+        if (status === null || statusFailed || (status.read?.pages ?? 0) > 0)
         {
             const confirmed = await requestConfirmation({
                 title: __('Read your whole site again?', 'translate'),
@@ -263,19 +261,24 @@ export const LanguagesIndexing = () =>
 
     // Pages queued to be read again, and language rows sent back to
     // extraction, are extracted as soon as this tab is open; a stopped or
-    // unclaimable run is not retried in a loop.
+    // unclaimable run is not retried in a loop. While the status cannot load,
+    // what waits is unknown, so the tab claims whatever the queue hands out,
+    // once.
     const waitingReads = (status?.read?.pending ?? 0)
         + Object.values(status?.languages ?? {}).reduce((sum, count) => sum + (count.pending_extract ?? 0), 0);
     useEffect(() =>
     {
-        if (isRunning || extractingRef.current || waitingReads < 1 || waitingReadStoppedRef.current
+        const unknownWaiting = statusFailed && !unknownWaitingReadRef.current;
+        if (isRunning || extractingRef.current || waitingReadStoppedRef.current
+            || (waitingReads < 1 && !unknownWaiting)
             || Date.now() - waitingReadStartedAtRef.current < WAITING_READ_RETRY_MS)
         {
             return;
         }
 
+        unknownWaitingReadRef.current = unknownWaitingReadRef.current || unknownWaiting;
         void handleReadWaitingPages();
-    }, [waitingReads, isRunning]);
+    }, [waitingReads, statusFailed, isRunning]);
 
     const handleStopIndexing = () =>
     {
@@ -353,7 +356,6 @@ export const LanguagesIndexing = () =>
                         variant="primary"
                         className="rounded-sm!"
                         onClick={isRunning ? handleStopIndexing : () => void handleIndexSite()}
-                        disabled={!isRunning && (status === null || statusFailed)}
                     >
                         {isRunning
                             ? __('Stop', 'translate')

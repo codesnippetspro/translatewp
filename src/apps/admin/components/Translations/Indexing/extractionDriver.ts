@@ -179,12 +179,12 @@ export const fetchIndexStatus = async (): Promise<IndexStatus> =>
     await apiFetch({ path: '/translatewp/v1/indexing/status', method: 'GET' }) as IndexStatus;
 
 /** Queue the spine for reading; no language, no service call. */
-export const readSite = async (): Promise<{ queued: number; status: IndexStatus }> =>
-    await apiFetch({ path: '/translatewp/v1/indexing/read-site', method: 'POST', data: {} }) as { queued: number; status: IndexStatus };
+export const readSite = async (): Promise<{ queued: number }> =>
+    await apiFetch({ path: '/translatewp/v1/indexing/read-site', method: 'POST', data: {} }) as { queued: number };
 
 /** Fan the read pages out into the target languages and start translating. */
-export const startTranslation = async (input: { languages?: string[]; force?: boolean } = {}): Promise<{ queued: number; status: IndexStatus }> =>
-    await apiFetch({ path: '/translatewp/v1/indexing/start-translation', method: 'POST', data: input }) as { queued: number; status: IndexStatus };
+export const startTranslation = async (input: { languages?: string[]; force?: boolean } = {}): Promise<{ queued: number }> =>
+    await apiFetch({ path: '/translatewp/v1/indexing/start-translation', method: 'POST', data: input }) as { queued: number };
 
 /** Queue only the pages changed since they were read for a fresh reading. */
 export const rereadChanged = async (): Promise<{ requeued: number; status: IndexStatus }> =>
@@ -677,8 +677,13 @@ export async function runReadSite(handlers: IndexSiteHandlers): Promise<Extracti
     handlers.onPhase('fetching');
 
     const response = await readSite();
-    handlers.onStatus(response.status);
-    handlers.onTotal(response.status.read?.pending ?? response.queued, 'pages');
+    handlers.onTotal(response.queued, 'pages');
+    // The status can take long on a large site: reading starts without it.
+    void fetchIndexStatus().then((status) =>
+    {
+        handlers.onStatus(status);
+        handlers.onTotal(status.read?.pending ?? response.queued, 'pages');
+    }).catch(() => undefined);
 
     const progress = await runExtractionLoop(handlers.shouldContinue, handlers.onProgress, handlers.extract);
 
@@ -697,8 +702,7 @@ export async function runReadSiteAgain(handlers: IndexSiteHandlers): Promise<Ext
     const progress = await runReadSite(handlers);
 
     handlers.onPhase('translating');
-    const started = await startTranslation({ force: true });
-    handlers.onStatus(started.status);
+    await startTranslation({ force: true });
 
     handlers.onPhase('done');
 

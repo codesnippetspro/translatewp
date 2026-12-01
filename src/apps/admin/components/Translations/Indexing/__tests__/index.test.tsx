@@ -209,53 +209,108 @@ describe('LanguagesIndexing reading again', () =>
 
 describe('LanguagesIndexing before the site status is known', () =>
 {
-    const readCalls = () => apiFetchMock.mock.calls
-        .filter(([options]) => String((options as { path: string }).path).endsWith('/read-site'));
+    const callsTo = (route: string) => apiFetchMock.mock.calls
+        .filter(([options]) => String((options as { path: string }).path).endsWith(route));
 
     const readButton = (): HTMLButtonElement | undefined => buttonWithText('Read my site') ?? buttonWithText('Read my site again');
 
-    const clickReadButton = async (): Promise<void> =>
+    const click = async (element: HTMLElement | undefined): Promise<void> =>
     {
         await act(async () =>
         {
-            readButton()?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            element?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
             await Promise.resolve();
         });
     };
 
-    it('cannot start a read while the status is still loading', async () =>
+    const confirmReadAgain = async (): Promise<void> =>
+    {
+        const dialog = document.querySelector('[role="dialog"]');
+        expect(dialog?.textContent).toContain('Are you sure');
+        await click(Array.from(dialog?.querySelectorAll('button') ?? []).find(button => button.textContent === 'Read my site again') as HTMLElement | undefined);
+        await act(async () =>
+        {
+            await new Promise(resolve => setTimeout(resolve, 0));
+        });
+    };
+
+    const mockRoutes = (status: () => Promise<unknown>): void =>
     {
         apiFetchMock.mockImplementation((options: { path: string }) =>
         {
-            if (options.path.endsWith('/status')) return new Promise(() => undefined);
-            if (options.path.endsWith('/read-site')) return Promise.resolve({ total: 0, unit: 'pages' });
+            if (options.path.endsWith('/status')) return status();
+            if (options.path.endsWith('/read-site')) return Promise.resolve({ queued: 2 });
+            if (options.path.endsWith('/claim-extract')) return Promise.resolve({ rows: [] });
+            if (options.path.endsWith('/start-translation')) return Promise.resolve({ queued: 0 });
             return new Promise(() => undefined);
         });
+    };
+
+    it('reads the site while the status is still loading, after asking', async () =>
+    {
+        mockRoutes(() => new Promise(() => undefined));
         await mountTab();
 
-        expect(readButton()).toBeDefined();
-        expect(readButton()?.disabled).toBe(true);
+        expect(readButton()?.disabled).toBe(false);
+        await click(readButton());
+        expect(callsTo('/read-site')).toHaveLength(0);
 
-        await clickReadButton();
+        await confirmReadAgain();
 
-        expect(readCalls()).toHaveLength(0);
+        expect(callsTo('/read-site')).toHaveLength(1);
+        expect(callsTo('/claim-extract').length).toBeGreaterThan(0);
+        expect(callsTo('/start-translation')).toHaveLength(1);
     });
 
-    it('cannot start a read when the status failed to load', async () =>
+    it('reads the site when the status failed to load', async () =>
     {
-        apiFetchMock.mockImplementation((options: { path: string }) =>
-        {
-            if (options.path.endsWith('/status')) return Promise.reject(new Error('status failed'));
-            if (options.path.endsWith('/read-site')) return Promise.resolve({ total: 0, unit: 'pages' });
-            return new Promise(() => undefined);
-        });
+        mockRoutes(() => Promise.reject(new Error('status failed')));
         await mountTab();
 
-        expect(readButton()?.disabled).toBe(true);
+        expect(readButton()?.disabled).toBe(false);
+        await click(readButton());
+        await confirmReadAgain();
 
-        await clickReadButton();
+        expect(callsTo('/read-site')).toHaveLength(1);
+        expect(callsTo('/start-translation')).toHaveLength(1);
+    });
 
-        expect(readCalls()).toHaveLength(0);
+    it('claims waiting pages without a click when the status failed to load', async () =>
+    {
+        mockRoutes(() => Promise.reject(new Error('status failed')));
+        await mountTab();
+        await act(async () =>
+        {
+            await new Promise(resolve => setTimeout(resolve, 0));
+        });
+
+        expect(callsTo('/claim-extract').length).toBeGreaterThan(0);
+    });
+
+    it('claims unknown waiting pages once, not again after a read', async () =>
+    {
+        let now = 1_000_000;
+        const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        mockRoutes(() => Promise.reject(new Error('status failed')));
+        await mountTab();
+        await act(async () =>
+        {
+            await new Promise(resolve => setTimeout(resolve, 0));
+        });
+        const claimsAfterMount = callsTo('/claim-extract').length;
+        now += 60_000;
+
+        await click(readButton());
+        await confirmReadAgain();
+        await act(async () =>
+        {
+            await new Promise(resolve => setTimeout(resolve, 0));
+        });
+        clock.mockRestore();
+
+        expect(claimsAfterMount).toBeGreaterThan(0);
+        expect(callsTo('/read-site')).toHaveLength(1);
+        expect(callsTo('/claim-extract')).toHaveLength(claimsAfterMount + 1);
     });
 });
 
