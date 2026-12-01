@@ -26,11 +26,15 @@ class LinkLocalizer {
 	private static ?array $shop_paths = null;
 
 	/**
-	 * Page ids by address, resolved once per request.
+	 * The pages left out of translation, read once per request: their ids and
+	 * their source paths, null in `paths` when there are too many to list.
 	 *
-	 * @var array<string,int>
+	 * @var array{ids: array<int,bool>, paths: array<string,bool>, complete: bool}|null
 	 */
-	private static array $resolved = [];
+	private static ?array $excluded = null;
+
+	/** Pages left out of translation listed per request; beyond this an address alone is not rewritten. */
+	public const MAX_EXCLUDED = 500;
 
 	/** Runs the callback with no link rewritten, for code that needs the address as the source site has it. */
 	public static function unfiltered( callable $callback ) {
@@ -53,7 +57,7 @@ class LinkLocalizer {
 	public static function reset(): void {
 		self::$suspended = 0;
 		self::$shop_paths = null;
-		self::$resolved   = [];
+		self::$excluded   = null;
 	}
 
 	/** Whether the request in hand is a front-end page of a translation language. */
@@ -82,9 +86,10 @@ class LinkLocalizer {
 	 * The query string and the fragment are kept byte for byte.
 	 *
 	 * @param string $url     An absolute address, or a root-relative one.
-	 * @param int    $post_id The page it leads to when the caller knows it, 0 to look it up.
+	 * @param int    $post_id The page it leads to when the caller knows it.
+	 * @param bool   $lookup  Whether an address with no known page is checked against the pages left out of translation; false for archive and pagination links.
 	 */
-	public static function localize( string $url, int $post_id = 0 ): string {
+	public static function localize( string $url, int $post_id = 0, bool $lookup = true ): string {
 		if ( '' === $url || ! self::applies() ) {
 			return $url;
 		}
@@ -128,8 +133,7 @@ class LinkLocalizer {
 
 		$origin   = (string) ( $home['scheme'] ?? 'https' ) . '://' . (string) $home['host'] . ( isset( $home['port'] ) ? ':' . (int) $home['port'] : '' );
 		$absolute = $relative ? $origin . $path : $base;
-		$page_id  = $post_id > 0 ? $post_id : self::page_id_of( $absolute );
-		if ( $page_id > 0 && PageExclusion::is_excluded( $page_id ) ) {
+		if ( $post_id > 0 ? PageExclusion::is_excluded( $post_id ) : ( $lookup && self::is_excluded_address( $path, $query ) ) ) {
 			return $url;
 		}
 
@@ -193,15 +197,83 @@ class LinkLocalizer {
 		return false;
 	}
 
-	private static function page_id_of( string $url ): int {
-		$key = TranslationUrl::canonicalize( $url );
-		if ( '' === $key ) {
-			return 0;
-		}
-		if ( ! array_key_exists( $key, self::$resolved ) ) {
-			self::$resolved[ $key ] = (int) url_to_postid( LanguageUrl::source( $url ) );
+	/** Whether an address with no known page leads to a page left out of translation, or might. */
+	private static function is_excluded_address( string $path, string $query ): bool {
+		$excluded = self::excluded_pages();
+		if ( ! $excluded['complete'] ) {
+			return true;
 		}
 
-		return self::$resolved[ $key ];
+		$params = [];
+		parse_str( $query, $params );
+		foreach ( [ 'page_id', 'p' ] as $key ) {
+			if ( isset( $params[ $key ] ) && is_scalar( $params[ $key ] ) && isset( $excluded['ids'][ (int) $params[ $key ] ] ) ) {
+				return true;
+			}
+		}
+
+		return isset( $excluded['paths'][ untrailingslashit( LanguageUrl::split_path( $path )['path'] ) ] );
+	}
+
+	/**
+	 * The pages left out of translation, in three queries once per request:
+	 * those an editor excluded, the private ones and the password-protected
+	 * ones. Not complete when there are more than MAX_EXCLUDED.
+	 *
+	 * @return array{ids: array<int,bool>, paths: array<string,bool>, complete: bool}
+	 */
+	private static function excluded_pages(): array {
+		if ( null !== self::$excluded ) {
+			return self::$excluded;
+		}
+
+		$types = get_post_types( [ 'public' => true ], 'names' );
+		$ask   = static fn ( array $args ): array => array_map(
+			'intval',
+			(array) get_posts(
+				array_merge(
+					[
+						'post_type'      => $types,
+						'post_status'    => 'any',
+						'fields'         => 'ids',
+						'posts_per_page' => self::MAX_EXCLUDED + 1,
+						'no_found_rows'  => true,
+						'orderby'        => 'ID',
+					],
+					$args
+				)
+			)
+		);
+
+		$ids = [];
+		foreach ( $ask( [ 'meta_key' => PageExclusion::META_KEY ] ) as $id ) { // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- the few pages an editor excluded.
+			if ( PageExclusion::is_excluded( $id ) ) {
+				$ids[ $id ] = true;
+			}
+		}
+		if ( ! PageExclusion::protected_pages_translated() ) {
+			foreach ( array_merge( $ask( [ 'post_status' => 'private' ] ), $ask( [ 'has_password' => true ] ) ) as $id ) {
+				$ids[ $id ] = true;
+			}
+		}
+
+		$paths = [];
+		if ( count( $ids ) <= self::MAX_EXCLUDED ) {
+			foreach ( array_keys( $ids ) as $id ) {
+				$link = self::unfiltered( static fn () => get_permalink( $id ) );
+				$path = is_string( $link ) ? untrailingslashit( (string) wp_parse_url( $link, PHP_URL_PATH ) ) : '';
+				if ( '' !== $path ) {
+					$paths[ $path ] = true;
+				}
+			}
+		}
+
+		self::$excluded = [
+			'ids'      => $ids,
+			'paths'    => $paths,
+			'complete' => count( $ids ) <= self::MAX_EXCLUDED,
+		];
+
+		return self::$excluded;
 	}
 }

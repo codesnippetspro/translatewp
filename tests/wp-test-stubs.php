@@ -827,6 +827,24 @@ function get_posts( array $args = [] ) {
 		return $ids;
 	}
 
+	// The pages of the public types that are excluded by a flag, private, or password-protected.
+	if ( is_array( $post_type ) && 'ids' === ( $args['fields'] ?? '' ) && ! empty( $args['no_found_rows'] ) && ( isset( $args['meta_key'] ) || isset( $args['has_password'] ) || 'private' === ( $args['post_status'] ?? '' ) ) ) {
+		$GLOBALS['wp_test_post_reads']['public-pages'] = (int) ( $GLOBALS['wp_test_post_reads']['public-pages'] ?? 0 ) + 1;
+		$ids = [];
+		foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+			if ( ! in_array( (string) ( $post['post_type'] ?? 'post' ), $post_type, true ) ) {
+				continue;
+			}
+			$matches = isset( $args['meta_key'] )
+				? array_key_exists( (string) $args['meta_key'], (array) ( $post['meta_input'] ?? [] ) )
+				: ( isset( $args['has_password'] ) ? '' !== (string) ( $post['post_password'] ?? '' ) : 'private' === ( $post['post_status'] ?? 'publish' ) );
+			if ( $matches ) {
+				$ids[] = (int) $post['ID'];
+			}
+		}
+		return array_slice( $ids, 0, (int) ( $args['posts_per_page'] ?? -1 ) > 0 ? (int) $args['posts_per_page'] : null );
+	}
+
 	if ( is_array( $post_type ) ) {
 		$ids = [];
 		foreach ( $post_type as $type ) {

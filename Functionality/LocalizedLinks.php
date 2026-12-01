@@ -18,9 +18,9 @@ class LocalizedLinks {
 		add_filter( 'post_link', [ $this, 'post_link' ], 20, 2 );
 		add_filter( 'post_type_link', [ $this, 'post_link' ], 20, 2 );
 		add_filter( 'page_link', [ $this, 'page_link' ], 20, 3 );
-		add_filter( 'term_link', [ $this, 'address' ], 20 );
-		add_filter( 'get_pagenum_link', [ $this, 'address' ], 20 );
-		add_filter( 'nav_menu_link_attributes', [ $this, 'menu_link' ], 20 );
+		add_filter( 'term_link', [ $this, 'archive_link' ], 20 );
+		add_filter( 'get_pagenum_link', [ $this, 'archive_link' ], 20 );
+		add_filter( 'nav_menu_link_attributes', [ $this, 'menu_link' ], 20, 2 );
 		add_filter( 'get_custom_logo', [ $this, 'logo' ], 20 );
 		add_action( 'wp_head', [ LinkLocalizer::class, 'suspend' ], -9999 );
 		add_action( 'wp_head', [ LinkLocalizer::class, 'resume' ], 9999 );
@@ -48,21 +48,31 @@ class LocalizedLinks {
 	}
 
 	/**
-	 * An address built by term links and pagination.
+	 * An address of a category, a tag, another archive or a page of a list: no page is left out of translation by it.
 	 *
 	 * @param mixed $link The address.
 	 */
-	public function address( $link ) {
-		return is_string( $link ) ? LinkLocalizer::localize( $link ) : $link;
+	public function archive_link( $link ) {
+		return is_string( $link ) ? LinkLocalizer::localize( $link, 0, false ) : $link;
 	}
 
 	/**
-	 * A menu link, custom ones included.
+	 * A menu link. A page or post entry knows its page; an archive entry needs no check; a custom one is checked by its address.
 	 *
 	 * @param mixed $attributes The attributes of a menu link.
+	 * @param mixed $item       The menu entry.
 	 */
-	public function menu_link( $attributes ) {
-		if ( is_array( $attributes ) && isset( $attributes['href'] ) && is_string( $attributes['href'] ) ) {
+	public function menu_link( $attributes, $item = null ) {
+		if ( ! is_array( $attributes ) || ! isset( $attributes['href'] ) || ! is_string( $attributes['href'] ) ) {
+			return $attributes;
+		}
+
+		$type = is_object( $item ) ? (string) ( $item->type ?? '' ) : '';
+		if ( 'post_type' === $type ) {
+			$attributes['href'] = LinkLocalizer::localize( $attributes['href'], (int) ( $item->object_id ?? 0 ) );
+		} elseif ( in_array( $type, [ 'taxonomy', 'post_type_archive' ], true ) ) {
+			$attributes['href'] = LinkLocalizer::localize( $attributes['href'], 0, false );
+		} else {
 			$attributes['href'] = LinkLocalizer::localize( $attributes['href'] );
 		}
 

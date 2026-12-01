@@ -99,7 +99,7 @@ lk_request();
 $GLOBALS['wp_test_home_url'] = $H . '/blog';
 LinkLocalizer::reset();
 $secret = lk_page( 'Secret', 'publish', [ '_translatewp_exclude' => 1 ] );
-$GLOBALS['wp_test_url_to_postid'][ $H . '/blog/secret/' ] = $secret;
+$GLOBALS['wp_test_permalinks'][ $secret ] = $H . '/blog/secret/';
 foreach ( [
 	'/blog/about/'                  => '/blog/de/about/',
 	'/blog/about/?a=1#x'            => '/blog/de/about/?a=1#x',
@@ -121,7 +121,7 @@ lk_request();
 
 // A page left out of translation keeps its own address.
 $excluded = lk_page( 'Private matters', 'publish', [ '_translatewp_exclude' => 1 ] );
-$GLOBALS['wp_test_url_to_postid'][ $H . '/secret/' ] = $excluded;
+$GLOBALS['wp_test_permalinks'][ $excluded ] = $H . '/secret/';
 lk_check( $H . '/secret/' === LinkLocalizer::localize( $H . '/secret/' ), 'A page left out of translation keeps its address' );
 lk_check( $H . '/secret/' === LinkLocalizer::localize( $H . '/secret/', $excluded ), 'A page left out, known by id, keeps its address' );
 
@@ -192,7 +192,7 @@ lk_check( $H . '/de/about/' === LinkLocalizer::localize( $H . '/about/' ), 'and 
 // The crawler's finished page.
 lk_request();
 $excluded = lk_page( 'Private matters', 'publish', [ '_translatewp_exclude' => 1 ] );
-$GLOBALS['wp_test_url_to_postid'][ $H . '/secret/' ] = $excluded;
+$GLOBALS['wp_test_permalinks'][ $excluded ] = $H . '/secret/';
 $html = '<html><head><title>T</title><link rel="canonical" href="' . $H . '/about/"><script>var a = "<a href=\'' . $H . '/in-script/\'>";</script></head><body>'
 	. '<a href="' . $H . '/about/">About</a> <a href=\'/contact/\' class="x">Contact</a> <a href="' . $H . '/de/team/">Team</a>'
 	. ' <a href="https://other.example/">Other</a> <a href="mailto:a@b.c">Mail</a> <a href="#top">Top</a> <a href="' . $H . '/wp-admin/">Admin</a>'
@@ -225,6 +225,72 @@ for ( $n = 0; $n < 800; $n++ ) {
 }
 $out = PageLinks::localize( $many );
 lk_check( PageLinks::MAX_ADDRESSES === substr_count( $out, '/de/p' ), 'The addresses resolved per page are capped, got ' . substr_count( $out, '/de/p' ) );
+
+// No page lookup per link: archive and pagination links need none, and the typed links share one read of the excluded pages.
+class Lk_Counter implements ArrayAccess {
+	public int $asked = 0;
+	public function offsetExists( $offset ): bool {
+		++$this->asked;
+		return false;
+	}
+	public function offsetGet( $offset ): mixed {
+		return 0;
+	}
+	public function offsetSet( $offset, $value ): void {}
+	public function offsetUnset( $offset ): void {}
+}
+lk_request();
+$GLOBALS['wp_test_post_reads'] = [];
+new LocalizedLinks( 'translatewp', TRANSLATEWP_VERSION );
+$counter = new Lk_Counter();
+$GLOBALS['wp_test_url_to_postid'] = $counter;
+for ( $n = 0; $n < 100; $n++ ) {
+	apply_filters( 'term_link', $H . '/category/c' . $n . '/', (object) [], 'category' );
+}
+for ( $n = 0; $n < 5; $n++ ) {
+	apply_filters( 'get_pagenum_link', $H . '/blog/page/' . $n . '/' );
+}
+lk_check( 0 === $counter->asked && 0 === (int) ( $GLOBALS['wp_test_post_reads']['public-pages'] ?? 0 ), '105 archive and pagination links ask for no page, got ' . $counter->asked . ' lookups and ' . (int) ( $GLOBALS['wp_test_post_reads']['public-pages'] ?? 0 ) . ' reads' );
+$typed = '';
+for ( $n = 0; $n < 100; $n++ ) {
+	$typed .= '<a href="' . $H . '/typed-' . $n . '/">t</a>';
+}
+$out = PageLinks::localize( $typed );
+lk_check( 100 === substr_count( $out, '/de/typed-' ) && 0 === $counter->asked, '100 typed links are localized with no url_to_postid, got ' . $counter->asked );
+lk_check( 3 === (int) ( $GLOBALS['wp_test_post_reads']['public-pages'] ?? 0 ), 'and one read of the excluded pages (three queries), got ' . (int) ( $GLOBALS['wp_test_post_reads']['public-pages'] ?? 0 ) );
+$id = lk_page( 'Known' );
+apply_filters( 'page_link', $H . '/known/', $id, false );
+apply_filters( 'post_link', $H . '/a-post/', (object) [ 'ID' => 9 ], false );
+lk_check( 0 === $counter->asked && 3 === (int) ( $GLOBALS['wp_test_post_reads']['public-pages'] ?? 0 ), 'a permalink uses the id it is given and reads nothing more' );
+
+// Pages left out of translation in every form: flagged, private, password-protected, plain permalinks, and too many to list.
+lk_request();
+$flagged   = lk_page( 'Flagged', 'publish', [ '_translatewp_exclude' => 1 ] );
+$private   = lk_page( 'Private', 'private' );
+$protected = (int) wp_insert_post( [ 'post_type' => 'page', 'post_title' => 'Protected', 'post_status' => 'publish', 'post_password' => 'secret' ] );
+foreach ( [ $flagged => '/flagged/', $private => '/private-page/', $protected => '/protected/' ] as $excluded_id => $slug ) {
+	$GLOBALS['wp_test_permalinks'][ $excluded_id ] = $H . $slug;
+}
+LinkLocalizer::reset();
+foreach ( [
+	$H . '/flagged/'              => 'a flagged page',
+	'/flagged/'                   => 'a flagged page by a root-relative link',
+	$H . '/private-page/'         => 'a private page',
+	$H . '/protected/'            => 'a password-protected page',
+	$H . '/?page_id=' . $flagged  => 'a flagged page by a plain permalink',
+	$H . '/?p=' . $private        => 'a private page by its short link',
+] as $link => $what ) {
+	lk_check( $link === LinkLocalizer::localize( $link ), "Left out of translation, kept: $what, got " . LinkLocalizer::localize( $link ) );
+}
+lk_check( $H . '/de/ordinary/' === LinkLocalizer::localize( $H . '/ordinary/' ), 'an ordinary page is localized next to them' );
+lk_request();
+for ( $n = 0; $n <= LinkLocalizer::MAX_EXCLUDED; $n++ ) {
+	lk_page( 'Excluded ' . $n, 'publish', [ '_translatewp_exclude' => 1 ] );
+}
+LinkLocalizer::reset();
+lk_check( $H . '/ordinary/' === LinkLocalizer::localize( $H . '/ordinary/' ), 'With more excluded pages than can be listed an address alone is not rewritten' );
+lk_check( $H . '/de/ordinary/' === LinkLocalizer::localize( $H . '/ordinary/', 77 ), 'while a link whose page is known still is' );
+lk_check( $H . '/de/category/x/' === LinkLocalizer::localize( $H . '/category/x/', 0, false ), 'and so is an archive link' );
 
 // Through the crawler response: the links keep the language whether the page is served translated or falls back to the original.
 function lk_crawler( array $pairs ): CrawlerResponse {
