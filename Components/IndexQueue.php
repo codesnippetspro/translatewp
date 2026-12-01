@@ -438,26 +438,61 @@ class IndexQueue {
 			if ( self::READ_LANGUAGE === (string) $this->meta( $post_id, self::META_LANGUAGE ) ) {
 				continue;
 			}
-			$rows[] = [
-				'id'          => (int) $post_id,
-				'object_type' => (string) $this->meta( $post_id, self::META_OBJECT_TYPE ),
-				'object_id'   => (int) $this->meta( $post_id, self::META_OBJECT_ID ),
-				'url'         => TranslationUrl::rebase_to_home( (string) $this->meta( $post_id, self::META_URL ) ),
-				'page_title'  => $this->stored_title( $post_id ),
-				'language'    => (string) $this->meta( $post_id, self::META_LANGUAGE ),
-				'stage'       => (string) $this->meta( $post_id, self::META_STAGE ),
-				'status'      => $this->row_status( $post_id ),
-				'retranslate' => (int) $this->meta( $post_id, self::META_RETRANSLATE ) > 0,
-				'reason'      => (string) $this->meta( $post_id, self::META_FAIL_REASON ),
-				'updated'     => (int) $this->meta( $post_id, self::META_UPDATED_AT ),
-				'claimed_at'  => (int) $this->meta( $post_id, self::META_CLAIMED_AT ),
-				'started_at'  => (int) $this->meta( $post_id, self::META_STARTED_AT ),
-				'translated'  => $this->is_translated( $post_id ),
-				'cold_retries' => (int) $this->meta( $post_id, self::META_COLD_RETRIES ),
-			];
+			$rows[] = $this->list_row( (int) $post_id );
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * The archived rows that recorded readiness groups: the only archived rows
+	 * that can still count as translated pages on the Overview.
+	 */
+	public function archived_rows_with_groups(): array {
+		$ids = array_map(
+			'intval',
+			get_posts(
+				[
+					'post_type'      => self::POST_TYPE,
+					'post_status'    => self::POST_STATUS_ARCHIVED,
+					'posts_per_page' => -1,
+					'fields'         => 'ids',
+					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- one query over the archived rows.
+					'meta_query'     => [
+						[
+							'key'     => TranslationReadiness::META,
+							'value'   => 's:6:"groups";a:0:{}',
+							'compare' => 'NOT LIKE',
+						],
+					],
+				]
+			)
+		);
+		if ( $ids && function_exists( 'update_meta_cache' ) ) {
+			update_meta_cache( 'post', $ids );
+		}
+
+		return array_map( [ $this, 'list_row' ], $ids );
+	}
+
+	private function list_row( int $post_id ): array {
+		return [
+			'id'          => $post_id,
+			'object_type' => (string) $this->meta( $post_id, self::META_OBJECT_TYPE ),
+			'object_id'   => (int) $this->meta( $post_id, self::META_OBJECT_ID ),
+			'url'         => TranslationUrl::rebase_to_home( (string) $this->meta( $post_id, self::META_URL ) ),
+			'page_title'  => $this->stored_title( $post_id ),
+			'language'    => (string) $this->meta( $post_id, self::META_LANGUAGE ),
+			'stage'       => (string) $this->meta( $post_id, self::META_STAGE ),
+			'status'      => $this->row_status( $post_id ),
+			'retranslate' => (int) $this->meta( $post_id, self::META_RETRANSLATE ) > 0,
+			'reason'      => (string) $this->meta( $post_id, self::META_FAIL_REASON ),
+			'updated'     => (int) $this->meta( $post_id, self::META_UPDATED_AT ),
+			'claimed_at'  => (int) $this->meta( $post_id, self::META_CLAIMED_AT ),
+			'started_at'  => (int) $this->meta( $post_id, self::META_STARTED_AT ),
+			'translated'  => $this->is_translated( $post_id ),
+			'cold_retries' => (int) $this->meta( $post_id, self::META_COLD_RETRIES ),
+		];
 	}
 
 	/**

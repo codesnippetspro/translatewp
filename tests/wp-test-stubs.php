@@ -914,7 +914,14 @@ function get_posts( array $args = [] ) {
 									continue;
 								}
 
-								$stored = (string) ( $post['meta_input'][ $key ] ?? '' );
+								$raw    = $post['meta_input'][ $key ] ?? '';
+								$stored = is_array( $raw ) ? serialize( $raw ) : (string) $raw;
+								if ( 'NOT LIKE' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
+									if ( ! array_key_exists( $key, (array) $post['meta_input'] ) || false !== stripos( $stored, (string) $value ) ) {
+										return false;
+									}
+									continue;
+								}
 								if ( 'LIKE' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
 									if ( false === stripos( $stored, (string) $value ) ) {
 										return false;

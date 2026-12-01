@@ -4,7 +4,7 @@ namespace TranslateWP\Components;
 
 class TranslationReadiness {
 
-	private const META = '_twp_delivery_manifest';
+	public const META = '_twp_delivery_manifest';
 	// Long enough for one full check cycle of a larger site under the service's
 	// look-up rate limit; settings and cache generation changes still withdraw
 	// readiness at once through the record scope.
@@ -268,6 +268,11 @@ class TranslationReadiness {
 			$groups += count( self::groups( (int) $row['id'], $language ) );
 		}
 		return (int) ceil( $groups / self::BATCH_SIZE );
+	}
+
+	/** Whether the row recorded a manifest of groups under the scope in force. */
+	public static function has_recorded_groups( array $row ): bool {
+		return [] !== self::groups( (int) ( $row['id'] ?? 0 ), (string) ( $row['language'] ?? '' ) );
 	}
 
 	private static function groups( int $id, string $language ): array {

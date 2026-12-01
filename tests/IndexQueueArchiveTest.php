@@ -6,7 +6,10 @@ declare(strict_types=1);
 // walks, still reached by the refreshes, brought back by a new visit.
 
 use TranslateWP\Components\CacheVersions;
+use TranslateWP\Components\DashboardTranslations;
 use TranslateWP\Components\IndexQueue;
+use TranslateWP\Components\TranslationReadiness;
+use TranslateWP\Components\TranslationStore;
 use TranslateWP\Functionality\Endpoints\Admin;
 use TranslateWP\Functionality\Indexer;
 use TranslateWP\Functionality\KeepWarm;
@@ -63,6 +66,21 @@ function iqa_ids( array $rows ): array {
 	$ids = array_map( static fn ( array $row ): int => (int) $row['id'], $rows );
 	sort( $ids );
 	return $ids;
+}
+
+/** A finished visitor row of the given age whose segments are recorded and proven, as the readiness pass leaves it. */
+function iqa_ready_row( IndexQueue $queue, string $url, int $age_days, string $hash ): int {
+	$id = iqa_row( $queue, 'miss', $url, 'done', $age_days );
+	TranslationReadiness::record( $id, 'de', [ [ 'groupId' => 'body', 'cache' => [ 'hash' => str_repeat( $hash, 64 ) ], 'markerPayload' => '⟪item_0001⟫Hello' ] ] );
+	return $id;
+}
+
+function iqa_prove( IndexQueue $queue, array $hashes ): void {
+	TranslationReadiness::refresh( $queue->list_rows( true ), 0, static fn ( string $language, array $asked ): array => array_fill_keys( array_intersect( $asked, array_map( static fn ( string $hash ): string => str_repeat( $hash, 64 ), $hashes ) ), '⟪item_0001⟫Hallo' ) );
+}
+
+function iqa_overview( IndexQueue $queue ): array {
+	return DashboardTranslations::summary( $queue, [ [ 'locale' => 'de', 'name' => 'German' ] ], time() );
 }
 
 const IQA_ITEMS = [ [ 'groupId' => 'body', 'markerPayload' => '⟪item_0001⟫Text' ] ];
@@ -180,6 +198,37 @@ $GLOBALS['wp_test_before_update_post'] = static function () use ( $queue ): void
 $queue->enqueue_miss_page( [ 'object_type' => 'miss', 'object_id' => (int) hexdec( substr( hash( 'sha256', 'https://example.com/busy/' ), 0, 15 ) ), 'url' => 'https://example.com/busy/', 'page_title' => '', 'language' => 'de', 'priority' => 10 ], IQA_ITEMS );
 iqa_check( 'private' === iqa_state( $old ) && 'pending' === get_post_meta( $old, '_twp_status', true ), 'A visit written while the pass archived the row leaves it live and pending: ' . iqa_state( $old ) );
 iqa_check( [ $old ] === iqa_ids( $queue->list_rows() ), 'That row is in the queue walks' );
+
+// The Overview keeps counting translated visitor pages that were set aside.
+$queue  = iqa_reset();
+$old_a  = iqa_ready_row( $queue, 'https://example.com/old-a/', 40, 'a' );
+$recent = iqa_ready_row( $queue, 'https://example.com/recent/', 2, 'b' );
+$cold   = iqa_ready_row( $queue, 'https://example.com/cold/', 41, 'c' );
+iqa_row( $queue, 'miss', 'https://example.com/bare/', 'done', 42 );
+iqa_prove( $queue, [ 'a', 'b' ] );
+$before = iqa_overview( $queue );
+iqa_check( 2 === ( $before['languageUsage'][0]['translations'] ?? 0 ), 'Precondition: two ready pages before archiving: ' . wp_json_encode( $before['languageUsage'] ) );
+iqa_check( 3 === $queue->archive_old_visitor_rows( 5 ), 'Three old rows are archived' );
+$after = iqa_overview( $queue );
+iqa_check( $before === $after, 'The Overview is the same after archiving: ' . wp_json_encode( [ $before, $after ] ) );
+iqa_check( 2 === count( $after['recentContent'] ), 'The recent list still has both pages' );
+
+// An archived page whose translation was never proven or marked, or whose groups are gone, does not count, as when it was live.
+$queue = iqa_reset();
+$cold  = iqa_ready_row( $queue, 'https://example.com/cold/', 41, 'c' );
+iqa_row( $queue, 'miss', 'https://example.com/bare/', 'done', 42 );
+$queue->archive_old_visitor_rows( 5 );
+iqa_check( [] === iqa_overview( $queue )['languageUsage'], 'Unproven and bare archived pages are not translations' );
+
+// Archived pages count as long as the settings they were translated under are in force.
+$queue = iqa_reset();
+$marked = iqa_ready_row( $queue, 'https://example.com/old-a/', 40, 'a' );
+iqa_prove( $queue, [ 'a' ] );
+$queue->mark_translated( [ $marked ] );
+$queue->archive_old_visitor_rows( 5 );
+iqa_check( 1 === ( iqa_overview( $queue )['languageUsage'][0]['translations'] ?? 0 ), 'An archived page counts' );
+TranslationStore::bump_cache_generation( [ 'de' ] );
+iqa_check( [] === iqa_overview( $queue )['languageUsage'], 'A settings change withdraws archived pages like live ones' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "IndexQueueArchiveTest failed with {$failures} assertion(s)\n" );

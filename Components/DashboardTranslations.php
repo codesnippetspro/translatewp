@@ -10,7 +10,12 @@ class DashboardTranslations {
 
 	public static function summary( IndexQueue $queue, array $languages_config, int $now ): array {
 		$locale_names = self::locale_names( $languages_config );
-		$pages        = self::distinct_pages( array_filter( $queue->list_rows(), [ TranslationReadiness::class, 'is_ready' ] ) );
+		$pages        = self::distinct_pages(
+			array_merge(
+				array_filter( $queue->list_rows(), [ TranslationReadiness::class, 'is_ready' ] ),
+				self::archived_translated_rows( $queue )
+			)
+		);
 
 		$cutoff             = $now - DAY_IN_SECONDS;
 		$translations_today = 0;
@@ -31,6 +36,19 @@ class DashboardTranslations {
 			'languageUsage'     => self::language_usage( $by_language, $locale_names ),
 			'recentContent'     => self::recent_content( $pages, $locale_names ),
 		];
+	}
+
+	/**
+	 * Visitor pages set aside after 30 days still count as translated while they
+	 * keep their recorded groups and were translated or proven.
+	 */
+	private static function archived_translated_rows( IndexQueue $queue ): array {
+		return array_filter(
+			$queue->archived_rows_with_groups(),
+			static fn ( array $row ): bool => IndexQueue::STATUS_DONE === $row['status']
+				&& TranslationReadiness::has_recorded_groups( $row )
+				&& ( $row['translated'] || TranslationReadiness::is_ready( $row ) )
+		);
 	}
 
 	/**
