@@ -128,6 +128,7 @@ class Lyfecycle {
 		}
 
 		CleanupInventory::wipe_scheduled_hooks();
+		CleanupInventory::wipe_runtime_rows();
 		IndexQueue::delete_all();
 	}
 
@@ -135,6 +136,7 @@ class Lyfecycle {
 	private static function stop_schedules( array $release ): void {
 		TranslatedEmails::release_held( $release );
 		CleanupInventory::wipe_scheduled_hooks();
+		CleanupInventory::wipe_runtime_rows();
 	}
 
 	/** One time limit for sending held emails, shared by every site the request reaches. */
