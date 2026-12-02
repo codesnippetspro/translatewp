@@ -128,7 +128,7 @@ class CronFallback {
 	 * to a fresh time only while work remains.
 	 */
 	public function run_batch(): void {
-		if ( ! SiteConnection::is_connected() ) {
+		if ( ! SiteConnection::is_connected() || \TranslateWP\Components\EngineSwitch::off() ) {
 			return;
 		}
 

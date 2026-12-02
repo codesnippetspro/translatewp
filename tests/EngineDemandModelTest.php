@@ -124,7 +124,7 @@ class World {
 		$pages = [];
 		foreach ( $want as $item ) {
 			$this->service_calls++;
-			$effective = 'mixed' === $mode ? [ 'ok', 'ok', 'err500', 'timeout', 'noecho', 'busy' ][ mt_rand( 0, 5 ) ] : $mode;
+			$effective = 'mixed' === $mode ? [ 'ok', 'ok', 'err500', 'timeout', 'wrongurl', 'busy' ][ mt_rand( 0, 5 ) ] : $mode;
 			if ( 'busy' === $effective ) {
 				$pages[] = [ 'url' => $item['url'], 'status' => 0, 'error' => 'deferred', 'retryAfter' => 600 ];
 				continue;
@@ -133,7 +133,7 @@ class World {
 				$pages[] = [ 'url' => $item['url'], 'status' => 200, 'html' => '<html><body><main><h1>Post title</h1><p>Some words of the post that need translating.</p></main></body></html>' ];
 			} elseif ( 'err500' === $effective ) {
 				$pages[] = [ 'url' => $item['url'], 'status' => 500, 'error' => 'http_500' ];
-			} elseif ( 'noecho' === $effective ) {
+			} elseif ( 'wrongurl' === $effective ) {
 				$pages[] = [ 'url' => 'https://example.com/other/', 'status' => 200, 'html' => '<p>wrong page</p>' ];
 			}
 		}
@@ -247,7 +247,7 @@ $report = [];
 
 // --- Sizes and fault modes ---
 foreach ( [ 15, 300, 5000 ] as $size ) {
-	foreach ( [ 'ok', 'err500', 'timeout', 'noecho', 'mixed' ] as $mode ) {
+	foreach ( [ 'ok', 'err500', 'timeout', 'wrongurl', 'mixed' ] as $mode ) {
 		$w       = new World( $size );
 		$arrive  = arrivals_for( $w, 6 );
 		$started = microtime( true );
@@ -371,11 +371,11 @@ check( isset( $w->handed[7], $w->handed[17], $w->handed[27] ), 'raw, decomposed 
 // --- Lock busy, pause, kill mid-step ---
 $w = new World( 300 );
 DemandReads::note( 7 );
-EngineLock::acquire( EngineStep::LOCK, 30 );
+$held = EngineLock::acquire( EngineStep::LOCK, 30 );
 $before   = options_dump();
 $response = EngineStep::run( [ 'pages' => [] ], $w->handoff(), $w->pusher() );
 check( 'busy' === $response['state'] && options_dump() === $before, 'a busy lock answers busy and changes nothing' );
-EngineLock::release( EngineStep::LOCK );
+EngineLock::release( EngineStep::LOCK, (string) $held );
 EngineSwitch::set_paused( true );
 $before   = options_dump();
 $response = EngineStep::run( [ 'pages' => [] ], $w->handoff(), $w->pusher() );
@@ -416,6 +416,285 @@ for ( $id = 8001; $id < 8001 + 1000; $id++ ) {
 }
 update_option( DemandReads::OPTION, [ 'entries' => $fresh, 'day' => gmdate( 'Y-m-d', $w->now ), 'taken' => 0 ], false );
 check( ! DemandReads::note( 4997 ), 'a ledger full of recent dead entries refuses new pages (the brake when everything fails)' );
+
+
+// Grader 2: concrete production-boundary fault sequences missing from the original model.
+// A crawler arrives while a step is handing another entry to the queue.
+$w = new World( 30 );
+DemandReads::note( 7 );
+EngineStep::run( [], $w->handoff(), $w->pusher() );
+$handoff = $w->handoff();
+$response = EngineStep::run( [ 'pages' => [ [ 'url' => 'https://example.com/p7/', 'html' => '<p>Ordinary public page text.</p>' ] ] ], function( $id, $entry, $items ) use ( $handoff ): bool {
+    check( DemandReads::note( 17 ), 'the concurrent crawler demand was accepted' );
+    return $handoff( $id, $entry, $items );
+}, $w->pusher() );
+echo 'RACE after handoff: ' . wp_json_encode( DemandReads::ledger() ) . "\n";
+check( isset( DemandReads::ledger()['entries'][17] ), 'concurrent accepted demand survives the step save' );
+
+// Two caller snapshots must not both consume the last daily allowance.
+$w = new World( 30 );
+DemandReads::save( [ 'entries' => [], 'day' => gmdate( 'Y-m-d', $w->now ), 'taken' => 199 ] );
+$second_accepted = false;
+$GLOBALS['wp_test_after_option_read'][DemandReads::OPTION] = function() use (&$second_accepted): void { $second_accepted = DemandReads::note( 17 ); };
+$first_accepted = DemandReads::note( 18 );
+echo 'DAILY CAP interleave: ' . wp_json_encode( [ 'accepted' => (int)$first_accepted + (int)$second_accepted, 'taken' => DemandReads::ledger()['taken'], 'entries' => array_keys(DemandReads::ledger()['entries']) ] ) . "\n";
+check( (int)$first_accepted + (int)$second_accepted <= 1, 'only one concurrent request can take the last daily slot' );
+
+// Real queue row created, but claim lost: has_read_row is existence, not completed extraction.
+class GraderClaimLostQueue extends IndexQueue {
+    public function claim_rows( array $ids ): array { return []; }
+}
+$w = new World( 30 );
+$q = new GraderClaimLostQueue();
+DemandReads::$queue = $q;
+DemandReads::note( 7 );
+$wanted = EngineStep::run( [], null, static fn(bool $count = false): array => [0,0] );
+$page = [ 'pages' => [ [ 'url' => 'https://example.com/p7/', 'html' => '<p>Ordinary public page text.</p>' ] ] ];
+EngineStep::run( $page, null, static fn(bool $count = false): array => [0,0] );
+$after_fail = DemandReads::ledger()['entries'][7];
+$w->now += 301;
+EngineStep::run( [], null, static fn(bool $count = false): array => [0,0] );
+$answer = EngineStep::run( $page, null, static fn(bool $count = false): array => [0,0] );
+$row_id = $q->read_row_id( 'post', 7 );
+$stage = get_post_meta( $row_id, '_twp_stage', true );
+echo 'REAL CLAIM LOST: ' . wp_json_encode( [ 'first'=>$after_fail, 'last'=>DemandReads::ledger()['entries'][7], 'queueRow'=>$row_id, 'queueStage'=>$stage, 'queueStatus'=>get_post_meta($row_id,'_twp_status',true), 'answer'=>$answer ] ) . "\n";
+check( !(DemandReads::READ === DemandReads::ledger()['entries'][7]['state'] && IndexQueue::STAGE_READ !== $stage), 'a pending extraction row must not become terminal READ in the ledger' );
+
+// A killed step after storing the extraction but before fan-out must still resume translation.
+class GraderCrashAfterStoreQueue extends IndexQueue {
+    public bool $crash = true;
+    public function append_extraction( int $id, array $items, bool $is_final ): bool {
+        $ok = parent::append_extraction( $id, $items, $is_final );
+        if ( $ok && $this->crash ) { $this->crash = false; throw new RuntimeException('crash after persisted extraction'); }
+        return $ok;
+    }
+}
+$w = new World(30);
+\TranslateWP\Components\Options::update('languages.list', ['en'=>['locale'=>'en','slug'=>'en','active'=>true,'default'=>true],'fr'=>['locale'=>'fr','slug'=>'fr','active'=>true,'default'=>false]]);
+$q = new GraderCrashAfterStoreQueue(); DemandReads::$queue=$q;
+DemandReads::note(7);
+EngineStep::run([],null);
+try { EngineStep::run($page,null); } catch(RuntimeException $e) { check($e->getMessage()==='crash after persisted extraction','expected persisted-boundary crash'); }
+$answer=EngineStep::run($page,null);
+$counts=$q->counts();
+echo 'REAL CRASH AFTER STORE: '.wp_json_encode(['entry'=>DemandReads::ledger()['entries'][7],'counts'=>$counts,'answer'=>$answer])."\n";
+check(($counts['fr']['pending_push']??0)>0,'persisted extraction after crash still fans out to a target-language push');
+
+// Demand retry ordering (Law 3) and per-row failure charging (Law 2) are executable assertions here.
+$w = new World( 30 );
+foreach([7,8,9,17] as $id) DemandReads::note($id);
+$first = EngineStep::run([], $w->handoff(), $w->pusher());
+$errors = array_map(static fn($v): array => ['url'=>$v['url'],'error'=>'http_500'], $first['want']);
+EngineStep::run(['pages'=>$errors],$w->handoff(),$w->pusher());
+foreach([7,8,9] as $id) {
+    $entry=DemandReads::ledger()['entries'][$id];
+    check($entry['attempts']===1 && $entry['not_before']>$w->now && $entry['state']===DemandReads::QUEUED,'Law 2: failure charged with future backoff for '.$id);
+}
+$next=EngineStep::run([],$w->handoff(),$w->pusher());
+check(($next['want'][0]['url']??'')==='https://example.com/p17/','Law 3: new due row proceeds ahead of charged rows');
+
+
+
+// An ownership-safe lock: a holder whose lock expired cannot release the one that replaced it.
+EngineLock::$clock = static fn(): int => 1000;
+$now_lock          = 1000;
+EngineLock::$clock = static function () use ( &$now_lock ): int {
+	return $now_lock;
+};
+$lock_a = EngineLock::acquire( 'test_lock', 30 );
+$now_lock = 1031;
+$lock_b = EngineLock::acquire( 'test_lock', 30 );
+EngineLock::release( 'test_lock', (string) $lock_a );
+check( null !== $lock_a && null !== $lock_b && null === EngineLock::acquire( 'test_lock', 30 ), 'an expired holder releasing does not free its successor lock' );
+check( ! EngineLock::owns( 'test_lock', (string) $lock_a ) && EngineLock::owns( 'test_lock', (string) $lock_b ), 'only the current holder owns the lock' );
+EngineLock::release( 'test_lock', (string) $lock_b );
+
+// A paused engine stops the retained cron drain too, and disconnect removes the key.
+$queue = new IndexQueue();
+$queue->enqueue_push( [ 'object_type' => 'post', 'object_id' => 7, 'url' => 'https://example.com/p7/', 'page_title' => 'P', 'language' => 'fr', 'priority' => 100, 'payload' => wp_json_encode( [ [ 'groupId' => 'g1', 'markerPayload' => 'x', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ] ) ] );
+EngineSwitch::set_paused( true );
+$posts_before = count( $GLOBALS['wp_test_remote_posts'] ?? [] );
+( new \TranslateWP\Functionality\Indexer() )->drain_tick();
+check( count( $GLOBALS['wp_test_remote_posts'] ?? [] ) === $posts_before, 'a paused engine stops the cron drain' );
+EngineSwitch::set_paused( false );
+update_option( \TranslateWP\Components\EngineSignature::KEY_OPTION, str_repeat( 'a', 64 ), false );
+\TranslateWP\Components\SiteConnection::disconnect();
+check( '' === (string) get_option( \TranslateWP\Components\EngineSignature::KEY_OPTION, '' ), 'disconnecting deletes the engine key' );
+
+
+// Background pushes carry the purpose and need its echo; visitor pushes carry none.
+function twp_push_probe( bool $echo, string $type ): array {
+	wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 't', 'connection_status' => 'connected' ] ] );
+	$GLOBALS['wp_test_job_purpose_not_echoed'] = ! $echo;
+	$GLOBALS['wp_test_remote_posts']           = [];
+	DemandReads::$queue                        = new IndexQueue();
+	DemandReads::queue()->enqueue_push( [ 'object_type' => $type, 'object_id' => 7, 'url' => 'https://example.com/p7/', 'page_title' => 'P', 'language' => 'fr', 'priority' => 100, 'payload' => wp_json_encode( [ [ 'groupId' => 'g1', 'markerPayload' => 'x', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ] ) ] );
+	( new \TranslateWP\Functionality\Indexer() )->drain_tick( 5.0, true );
+	$jobs = array_values( array_filter( $GLOBALS['wp_test_remote_posts'], static fn( array $r ): bool => '/v1/translation/jobs' === $r['path'] ) );
+	$all  = array_map( static fn( array $r ): string => $r['path'], $GLOBALS['wp_test_remote_posts'] );
+	unset( $GLOBALS['wp_test_job_purpose_not_echoed'] );
+
+	return [ $jobs, $all ];
+}
+[ $jobs, $paths ] = twp_push_probe( true, 'post' );
+check( 1 === count( $jobs ) && 'background_refresh' === ( $jobs[0]['body']['purpose'] ?? '' ), 'a background push opens its job with purpose background_refresh' );
+[ $jobs, $paths ] = twp_push_probe( false, 'post' );
+check( 1 === count( $jobs ) && 1 === count( $paths ), 'without the purpose echo no batch is sent' );
+[ $jobs, $paths ] = twp_push_probe( true, 'miss' );
+check( 1 === count( $jobs ) && ! isset( $jobs[0]['body']['purpose'] ), 'a visitor-miss push carries no purpose' );
+
+
+// --- The lock: one winner among simultaneous acquirers, one winner among simultaneous takeovers ---
+$now_lock = 5000;
+EngineLock::$clock = static function () use ( &$now_lock ): int {
+	return $now_lock;
+};
+$other = null;
+$GLOBALS['wp_test_before_lock_insert'] = static function () use ( &$other ): void {
+	$other = EngineLock::acquire( 'race_lock', 30 );
+};
+$mine = EngineLock::acquire( 'race_lock', 30 );
+check( null !== $other && null === $mine, 'of two simultaneous acquirers exactly one gets the lock' );
+EngineLock::release( 'race_lock', (string) $other );
+$expired = EngineLock::acquire( 'takeover_lock', 30 );
+$now_lock = 5031;
+$second   = null;
+$GLOBALS['wp_test_before_lock_update'] = static function () use ( &$second ): void {
+	$second = EngineLock::acquire( 'takeover_lock', 30 );
+};
+$first = EngineLock::acquire( 'takeover_lock', 30 );
+check( null !== $second && null === $first, 'of two processes that both see an expired lock exactly one takes it over' );
+check( EngineLock::owns( 'takeover_lock', (string) $second ) && ! EngineLock::owns( 'takeover_lock', (string) $expired ), 'and the one it replaced no longer owns it' );
+EngineLock::release( 'takeover_lock', (string) $expired );
+check( EngineLock::owns( 'takeover_lock', (string) $second ), 'the replaced holder releasing leaves the new holder in place' );
+EngineLock::release( 'takeover_lock', (string) $second );
+check( ! EngineLock::owns( 'takeover_lock', (string) $second ), 'the holder releases its own lock' );
+check( EngineStep::BUDGET_SECONDS * 4 < EngineStep::LOCK_SECONDS, 'the engine work budget stays far below the lease' );
+
+// --- The step itself does not drift past its budget: no push starts once the budget is spent ---
+wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 't', 'connection_status' => 'connected' ] ] );
+\TranslateWP\Components\Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ], 'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => true, 'default' => false ], 'de' => [ 'locale' => 'de', 'slug' => 'de', 'active' => true, 'default' => false ] ] );
+DemandReads::$queue = new IndexQueue();
+foreach ( [ 'fr', 'de' ] as $language ) {
+	DemandReads::queue()->enqueue_push( [ 'object_type' => 'post', 'object_id' => 7, 'url' => 'https://example.com/p7/', 'page_title' => 'P', 'language' => $language, 'priority' => 100, 'payload' => wp_json_encode( [ [ 'groupId' => 'g1', 'markerPayload' => 'x ' . $language, 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ] ) ] );
+}
+$GLOBALS['wp_test_remote_posts'] = [];
+$tick                            = 100.0;
+$GLOBALS['wp_test_after_request'] = static function () use ( &$tick ): void {
+	$tick += 6.0;
+};
+$slow = new \TranslateWP\Functionality\Indexer( '', '', DemandReads::queue(), static function () use ( &$tick ): float {
+	return $tick;
+}, false );
+$slow->drain_tick( 5.0, true );
+$job_posts = array_values( array_filter( $GLOBALS['wp_test_remote_posts'], static fn( array $r ): bool => '/v1/translation/jobs' === $r['path'] ) );
+check( 1 === count( $job_posts ), 'after the first slow push the budget is spent and the second language is not started, got ' . count( $job_posts ) );
+check( ( DemandReads::queue()->counts()['de']['pending_push'] ?? 0 ) + ( DemandReads::queue()->counts()['fr']['pending_push'] ?? 0 ) >= 1, 'the language not started is back in the queue' );
+unset( $GLOBALS['wp_test_after_request'] );
+
+// --- A step that died after claiming the row, before storing the extraction, resumes ---
+class ClaimedThenDiedQueue extends IndexQueue {
+	public static int $clock = 1790000000;
+	public bool $die = true;
+	protected function now(): int {
+		return self::$clock;
+	}
+	public function append_extraction( int $id, array $items, bool $is_final ): bool {
+		if ( $this->die ) {
+			$this->die = false;
+			throw new RuntimeException( 'died after the claim' );
+		}
+		return parent::append_extraction( $id, $items, $is_final );
+	}
+}
+$w = new World( 30 );
+\TranslateWP\Components\Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ], 'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => true, 'default' => false ] ] );
+$q = new ClaimedThenDiedQueue();
+DemandReads::$queue = $q;
+DemandReads::note( 7 );
+EngineStep::run( [], null, static fn( bool $count = false ): array => [ 0, 0 ] );
+$page = [ 'pages' => [ [ 'url' => 'https://example.com/p7/', 'html' => '<p>Ordinary public page text.</p>' ] ] ];
+try {
+	EngineStep::run( $page, null, static fn( bool $count = false ): array => [ 0, 0 ] );
+} catch ( RuntimeException $e ) {
+	check( 'died after the claim' === $e->getMessage(), 'the step died after claiming the row' );
+}
+check( 'claimed' === $q->read_state( 'post', 7 ), 'the row is left claimed' );
+for ( $n = 0; $n < 4; $n++ ) {
+	$w->now += 400;
+	ClaimedThenDiedQueue::$clock += 400;
+	$answer = EngineStep::run( [], null, static fn( bool $count = false ): array => [ 0, 0 ] );
+	if ( ! empty( $answer['want'] ) ) {
+		EngineStep::run( $page, null, static fn( bool $count = false ): array => [ 0, 0 ] );
+		break;
+	}
+}
+check( DemandReads::READ === DemandReads::ledger()['entries'][7]['state'] && ( $q->counts()['fr']['pending_push'] ?? 0 ) > 0, 'once the claim is stale the page is stored again and has its push row' );
+
+// --- Disconnecting for a new site deletes the key too ---
+update_option( \TranslateWP\Components\EngineSignature::KEY_OPTION, str_repeat( 'b', 64 ), false );
+\TranslateWP\Components\SiteConnection::reconnect_as_new_site();
+check( '' === (string) get_option( \TranslateWP\Components\EngineSignature::KEY_OPTION, '' ), 'reconnecting as a new site deletes the engine key' );
+
+// --- A pause stops every retained driver, not only the drain ---
+wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 't', 'connection_status' => 'connected' ] ] );
+$asked = [];
+foreach ( [ 'translatewp_readiness_reconcile_interval', 'translatewp_store_backfill_batch_size' ] as $filter ) {
+	add_filter(
+		$filter,
+		static function ( $value ) use ( &$asked, $filter ) {
+			$asked[ $filter ] = true;
+			return $value;
+		}
+	);
+}
+$log_before = count( \TranslateWP\Components\ActionLog::entries() );
+EngineSwitch::set_paused( true );
+( new \TranslateWP\Functionality\ReadinessReconcile( '', '', null, static fn(): array => [], null, false ) )->run();
+( new \TranslateWP\Functionality\TranslationStoreSync() )->run_backfill();
+( new \TranslateWP\Functionality\CronFallback( '', '', static function (): void {} ) )->run_batch();
+check( [] === $asked && count( \TranslateWP\Components\ActionLog::entries() ) === $log_before, 'a pause stops the readiness pass, the store back-fill and the late-cron batch' );
+EngineSwitch::set_paused( false );
+( new \TranslateWP\Functionality\TranslationStoreSync() )->run_backfill();
+check( isset( $asked['translatewp_store_backfill_batch_size'] ), 'and without the pause the back-fill runs' );
+
+// --- A page on another origin is not asked for, and a protected page is not either ---
+$w = new World( 30 );
+$GLOBALS['wp_test_permalinks'][7]       = 'https://elsewhere.example/p7/';
+$GLOBALS['wp_test_post_type_map'][7]    = 'post';
+check( ! DemandReads::eligible( 7 ), 'a page whose address is on another origin is never asked for' );
+$GLOBALS['wp_test_inserted_posts'] = [ [ 'ID' => 8, 'post_type' => 'post', 'post_password' => 'secret' ] ];
+$GLOBALS['wp_test_permalinks'][8]     = 'https://example.com/p8/';
+$GLOBALS['wp_test_post_type_map'][8]  = 'post';
+update_option( 'translatewp_translate_protected_pages', true );
+check( ! DemandReads::eligible( 8 ), 'a password-protected page is not asked for, even where protected pages are translated' );
+
+// --- No purpose echo, end to end: the real hand-off and push, and no batch is ever sent ---
+wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 't', 'connection_status' => 'connected' ] ] );
+$w = new World( 30 );
+\TranslateWP\Components\Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ], 'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => true, 'default' => false ] ] );
+wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 't', 'connection_status' => 'connected' ] ] );
+\TranslateWP\Components\Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ], 'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => true, 'default' => false ] ] );
+$GLOBALS['wp_test_permalinks'][7]    = 'https://example.com/p7/';
+$GLOBALS['wp_test_post_type_map'][7] = 'post';
+$GLOBALS['wp_test_post_types']       = [ 'post', 'page', 'attachment' ];
+DemandReads::$queue                  = new IndexQueue();
+EngineLock::$clock                   = static fn(): int => 1790000000;
+$GLOBALS['wp_test_job_purpose_not_echoed'] = true;
+$GLOBALS['wp_test_remote_posts']           = [];
+DemandReads::note( 7 );
+EngineStep::run( [] );
+EngineStep::run( $page );
+$states = [];
+for ( $n = 0; $n < 12; $n++ ) {
+	$answer   = EngineStep::run( [] );
+	$states[] = $answer['state'];
+}
+$batches = array_filter( $GLOBALS['wp_test_remote_posts'], static fn( array $r ): bool => false !== strpos( $r['path'], '/batches' ) );
+check( [] === $batches, 'with no purpose echo no batch is ever sent' );
+check( 'done' === end( $states ), 'and the engine still reaches a bounded end: the push row is charged until it is dead' );
+$report[] = sprintf( 'no purpose echo (real hand-off and push): %d steps, %d batches sent, last answer %s', count( $states ), count( $batches ), end( $states ) );
+unset( $GLOBALS['wp_test_job_purpose_not_echoed'] );
 
 echo implode( "\n", $report ), "\n";
 if ( $failures > 0 ) {

@@ -1011,6 +1011,28 @@ class IndexQueue {
 		return $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
 	}
 
+	/** The finished read row of a page, with its items; null while it is missing or not yet read. */
+	public function finished_read_row( string $object_type, int $object_id ): ?array {
+		$id = $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
+
+		return null !== $id && $this->is_finished_read_row( $id ) ? $this->read_row( $id ) : null;
+	}
+
+	/** Where a page's read row is: none, pending (waiting to be claimed), claimed, read (extraction stored) or dead. */
+	public function read_state( string $object_type, int $object_id ): string {
+		$id = $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
+		if ( null === $id ) {
+			return 'none';
+		}
+		if ( $this->is_finished_read_row( $id ) ) {
+			return 'read';
+		}
+
+		$status = $this->row_status( $id );
+
+		return self::STATUS_DEAD === $status ? 'dead' : ( self::STATUS_CLAIMED === $status ? 'claimed' : 'pending' );
+	}
+
 	public function has_read_row( string $object_type, int $object_id ): bool {
 		return null !== $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
 	}
@@ -1821,7 +1843,8 @@ class IndexQueue {
 		return $counts;
 	}
 
-	private function reclaim_stale(): void {
+	/** Puts claims that nobody finished (a closed tab, a crashed worker) back to pending once they are old enough. */
+	public function reclaim_stale(): void {
 		$cutoff = $this->now() - self::STALE_CLAIM_SECONDS;
 
 		$claimed_ids = get_posts(

@@ -17,7 +17,8 @@ class EngineStep {
 
 	public const MAX_WANT        = 3;
 	public const LOCK            = 'engine_step';
-	public const LOCK_SECONDS    = 30;
+	public const LOCK_SECONDS    = 120;
+	public const BUDGET_SECONDS  = 8;
 	public const STALL_OPTION    = 'translatewp_engine_stall_count';
 	public const STALL_THRESHOLD = 3;
 	public const QUEUE_TTL_SECONDS = 259200;
@@ -32,32 +33,35 @@ class EngineStep {
 	 * @param callable|null $pusher    Takes nothing; returns [ rows changed, rows still pending ] for the push work already in the queue.
 	 */
 	public static function run( array $body = [], ?callable $handoff = null, ?callable $pusher = null ): array {
+		$zero = [
+			'read'    => 0,
+			'push'    => 0,
+			'refill'  => 0,
+			'visitor' => 0,
+		];
 		if ( EngineSwitch::off() ) {
-			return self::answer(
-                'paused',
-                [
-					'read' => 0,
-					'push' => 0,
-					'refill' => 0,
-					'visitor' => 0,
-				]
-            );
+			return self::answer( 'paused', $zero );
 		}
-		if ( ! EngineLock::acquire( self::LOCK, self::LOCK_SECONDS ) ) {
+		// With the rollout off the endpoint does no work: no ledger, no queue, no push.
+		if ( ! DemandReads::enabled() ) {
+			return self::answer( 'done', $zero );
+		}
+		$token = EngineLock::acquire( self::LOCK, self::LOCK_SECONDS );
+		if ( null === $token ) {
 			return self::answer( 'busy', self::pending( DemandReads::ledger(), 0 ) );
 		}
 
 		try {
-			return self::locked( $body, $handoff ?? [ self::class, 'default_handoff' ], $pusher ?? [ self::class, 'default_pusher' ] );
+			return self::locked( $body, $handoff ?? [ self::class, 'default_handoff' ], $pusher ?? [ self::class, 'default_pusher' ], $token );
 		} finally {
-			EngineLock::release( self::LOCK );
+			EngineLock::release( self::LOCK, $token );
 		}
 	}
 
-	private static function locked( array $body, callable $handoff, callable $pusher ): array {
-		$now    = EngineLock::now();
-		$ledger = DemandReads::ledger();
-		$before = wp_json_encode( $ledger );
+	private static function locked( array $body, callable $handoff, callable $pusher, string $token ): array {
+		$now     = EngineLock::now();
+		$ledger  = DemandReads::ledger();
+		$touched = [];
 		$phase  = 'idle';
 		$rows   = 0;
 		$want   = [];
@@ -75,6 +79,7 @@ class EngineStep {
 					continue;
 				}
 				$rows++;
+				$touched[ $id ]           = true;
 				$ledger['entries'][ $id ] = self::accept( $id, $ledger['entries'][ $id ], $page, $handoff, $handed );
 			}
 		}
@@ -85,6 +90,7 @@ class EngineStep {
 				if ( self::expired( $entry, $now ) ) {
 					$phase = 'expired';
 					$rows++;
+					$touched[ $id ] = true;
 					$ledger['entries'][ $id ]['state']      = DemandReads::DEAD;
 					$ledger['entries'][ $id ]['wanted_at']  = 0;
 					$ledger['entries'][ $id ]['not_before'] = 0;
@@ -97,6 +103,7 @@ class EngineStep {
 				if ( DemandReads::WANTED === $entry['state'] && $entry['wanted_at'] + DemandReads::WANT_TIMEOUT_SECONDS <= $now ) {
 					$phase = 'unanswered';
 					$rows++;
+					$touched[ $id ]           = true;
 					$ledger['entries'][ $id ] = DemandReads::charge( $entry, 'no_answer' );
 				}
 			}
@@ -112,6 +119,7 @@ class EngineStep {
 			foreach ( array_slice( array_keys( $queued ), 0, self::MAX_WANT, true ) as $id ) {
 				$phase = 'want';
 				$rows++;
+				$touched[ $id ]                        = true;
 				$ledger['entries'][ $id ]['state']     = DemandReads::WANTED;
 				$ledger['entries'][ $id ]['wanted_at'] = $now;
 				$want[]                                 = [ 'url' => $ledger['entries'][ $id ]['url'] ];
@@ -121,7 +129,7 @@ class EngineStep {
 		// 4. The push work already in the queue.
 		$push_pending = 0;
 		if ( 0 === $rows ) {
-			[ $changed, $push_pending ] = call_user_func( $pusher );
+			[ $changed, $push_pending ] = call_user_func( $pusher, false, (float) self::BUDGET_SECONDS );
 			if ( $changed > 0 ) {
 				$phase = 'push';
 				$rows  = (int) $changed;
@@ -130,9 +138,11 @@ class EngineStep {
 			$push_pending = (int) ( call_user_func( $pusher, true )[1] ?? 0 );
 		}
 
-		if ( wp_json_encode( $ledger ) !== $before ) {
-			DemandReads::save( $ledger );
+		// The changes this step made are merged into the ledger as it is now, so a page that arrived meanwhile is kept.
+		if ( $touched && ( ! EngineLock::owns( self::LOCK, $token ) || ! self::commit( $ledger, array_keys( $touched ) ) ) ) {
+			return self::answer( 'busy', self::pending( DemandReads::ledger(), $push_pending ) );
 		}
+		$ledger = DemandReads::ledger();
 
 		$pending  = self::pending( $ledger, $push_pending );
 		$due      = self::due( $ledger, $now );
@@ -148,6 +158,19 @@ class EngineStep {
 		}
 
 		return self::watch( $response, $due_before > 0 || $push_pending > 0, $rows, $phase, $ledger, $now );
+	}
+
+	/** Writes this step's changed entries into the freshly read ledger; false when the ledger could not be locked. */
+	private static function commit( array $ledger, array $ids ): bool {
+		return DemandReads::update(
+			static function ( array &$fresh ) use ( $ledger, $ids ): void {
+				foreach ( $ids as $id ) {
+					if ( isset( $fresh['entries'][ $id ], $ledger['entries'][ $id ] ) ) {
+						$fresh['entries'][ $id ] = $ledger['entries'][ $id ];
+					}
+				}
+			}
+		);
 	}
 
 	/** An answer for one wanted entry: handed to the queue, or charged. */
@@ -184,7 +207,7 @@ class EngineStep {
 
 			return $entry;
 		}
-		if ( ! DemandReads::eligible( $id ) ) {
+		if ( ! DemandReads::eligible( $id, false ) ) {
 			$entry['state']     = DemandReads::DEAD;
 			$entry['wanted_at'] = 0;
 			$entry['reason']    = 'no_longer_eligible';
@@ -205,8 +228,15 @@ class EngineStep {
 		return $entry;
 	}
 
+	/** Read and translated onward: the extraction is stored and every target language has its push row. */
 	private static function already_read( int $id ): bool {
-		return DemandReads::queue()->has_read_row( (string) get_post_type( $id ), $id );
+		$type = (string) get_post_type( $id );
+
+		return 'read' === DemandReads::queue()->read_state( $type, $id ) && ! self::indexer()->fan_out_missing( $type, $id );
+	}
+
+	private static function indexer(): Indexer {
+		return new Indexer( '', '', DemandReads::queue(), null, false );
 	}
 
 	private static function wanted_id( array $ledger, string $url ): ?int {
@@ -315,31 +345,50 @@ class EngineStep {
 		return $response;
 	}
 
-	/** The real hand-off: the page becomes a read row with its items, and translation starts from it. */
+	/**
+	 * The real hand-off, resumable from wherever the queue was left: a missing
+	 * row is created, a pending one claimed and given the items, one whose
+	 * extraction is stored only needs its fan-out. True when the page is read
+	 * and has a push row for every target language.
+	 */
 	public static function default_handoff( int $post_id, array $entry, array $items ): bool {
 		$type  = (string) get_post_type( $post_id );
 		$queue = DemandReads::queue();
-		$row   = [
-			'object_type' => $type,
-			'object_id'   => $post_id,
-			'url'         => $entry['url'],
-			'page_title'  => PlainText::title( $post_id ),
-			'language'    => IndexQueue::READ_LANGUAGE,
-			'priority'    => Indexer::PRIORITY_DEFAULT,
-		];
-		$queue->enqueue_read( [ $row ] );
-		$id = $queue->read_row_id( $type, $post_id );
-		if ( null === $id || [] === $queue->claim_rows( [ $id ] ) || ! $queue->append_extraction( $id, $items, true ) ) {
-			return false;
+		$state = $queue->read_state( $type, $post_id );
+		if ( 'claimed' === $state ) {
+			// A claim left by a step that died before it stored the extraction goes back to pending once it is stale.
+			$queue->reclaim_stale();
+			$state = $queue->read_state( $type, $post_id );
+		}
+		if ( 'none' === $state || 'dead' === $state ) {
+			$queue->enqueue_read(
+				[
+					[
+						'object_type' => $type,
+						'object_id'   => $post_id,
+						'url'         => $entry['url'],
+						'page_title'  => PlainText::title( $post_id ),
+						'language'    => IndexQueue::READ_LANGUAGE,
+						'priority'    => Indexer::PRIORITY_DEFAULT,
+					],
+				]
+			);
+			$state = $queue->read_state( $type, $post_id );
 		}
 
-		( new Indexer( '', '', null, null, false ) )->start_translation();
+		if ( 'pending' === $state ) {
+			$id = $queue->read_row_id( $type, $post_id );
+			if ( null === $id || [] === $queue->claim_rows( [ $id ] ) || ! $queue->append_extraction( $id, $items, true ) ) {
+				return false;
+			}
+			$state = $queue->read_state( $type, $post_id );
+		}
 
-		return true;
+		return 'read' === $state && self::indexer()->fan_out_page( $type, $post_id );
 	}
 
-	/** The push work already in the queue is driven by the existing drain; the engine only reports it. */
-	public static function default_pusher( bool $count_only = false ): array {
+	/** The push work already in the queue: driven by the existing drain under the engine's budget and its background purpose; reported only when counting. */
+	public static function default_pusher( bool $count_only = false, ?float $budget = null ): array {
 		$counts  = DemandReads::queue()->counts();
 		$pending = 0;
 		foreach ( $counts as $language => $row ) {
@@ -351,7 +400,7 @@ class EngineStep {
 			return [ 0, $pending ];
 		}
 
-		$result = ( new Indexer( '', '', null, null, false ) )->drain_tick();
+		$result = self::indexer()->drain_tick( $budget ?? (float) self::BUDGET_SECONDS, true );
 
 		return [ (int) ( $result['processed'] ?? 0 ) + (int) ( $result['failed'] ?? 0 ), $pending ];
 	}

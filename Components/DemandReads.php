@@ -50,45 +50,74 @@ class DemandReads {
 		return (bool) apply_filters( 'translatewp_demand_reads', false );
 	}
 
-	/** A crawler was answered in the original for this page: remember it, once, when it is a page that may be read. */
+	public const LEDGER_LOCK = 'demand_ledger';
+
+	/**
+	 * A crawler was answered in the original for this page: remember it, once,
+	 * when it is a page that may be read. The whole read, check and save runs
+	 * under the ledger lock, so arrivals never overwrite each other and the
+	 * daily cap holds; a request that cannot get the lock in a moment does not
+	 * queue the page (the crawler will come back).
+	 */
 	public static function note( int $post_id ): bool {
 		if ( ! self::enabled() || ! self::eligible( $post_id ) ) {
 			return false;
 		}
 
-		$ledger = self::ledger();
-		if ( isset( $ledger['entries'][ $post_id ] ) ) {
-			return false;
-		}
+		$taken = false;
+		self::update(
+			static function ( array &$ledger ) use ( $post_id, &$taken ): void {
+				if ( isset( $ledger['entries'][ $post_id ] ) ) {
+					return;
+				}
 
-		// Finished entries are dropped only here, when something new arrives, so an engine with nothing to do never writes.
-		$ledger = self::forget_finished( $ledger );
-		if ( count( $ledger['entries'] ) >= self::MAX_ENTRIES ) {
-			return false;
-		}
+				// Finished entries are dropped only here, when something new arrives, so an engine with nothing to do never writes.
+				$ledger = self::forget_finished( $ledger );
+				if ( count( $ledger['entries'] ) >= self::MAX_ENTRIES ) {
+					return;
+				}
 
-		$today = gmdate( 'Y-m-d', EngineLock::now() );
-		if ( $ledger['day'] !== $today ) {
-			$ledger['day']   = $today;
-			$ledger['taken'] = 0;
-		}
-		if ( $ledger['taken'] >= self::DAILY_CAP ) {
-			return false;
-		}
+				$today = gmdate( 'Y-m-d', EngineLock::now() );
+				if ( $ledger['day'] !== $today ) {
+					$ledger['day']   = $today;
+					$ledger['taken'] = 0;
+				}
+				if ( $ledger['taken'] >= self::DAILY_CAP ) {
+					return;
+				}
 
-		$ledger['taken']++;
-		$ledger['entries'][ $post_id ] = [
-			'url'        => (string) get_permalink( $post_id ),
-			'state'      => self::QUEUED,
-			'attempts'   => 0,
-			'not_before' => 0,
-			'wanted_at'  => 0,
-			'added'      => EngineLock::now(),
-			'reason'     => '',
-		];
-		self::save( $ledger );
+				++$ledger['taken'];
+				$ledger['entries'][ $post_id ] = [
+					'url'        => (string) get_permalink( $post_id ),
+					'state'      => self::QUEUED,
+					'attempts'   => 0,
+					'not_before' => 0,
+					'wanted_at'  => 0,
+					'added'      => EngineLock::now(),
+					'reason'     => '',
+				];
+				$taken = true;
+			}
+		);
 
-		return true;
+		return $taken;
+	}
+
+	/** Reads the ledger fresh under the lock, lets the callback change it, and saves it when it changed. False when the lock stayed busy. */
+	public static function update( callable $change ): bool {
+		return EngineLock::run(
+			self::LEDGER_LOCK,
+			static function () use ( $change ): void {
+				$ledger = self::ledger();
+				$before = wp_json_encode( $ledger );
+				$change( $ledger );
+				if ( wp_json_encode( $ledger ) !== $before ) {
+					self::save( $ledger );
+				}
+			},
+			10,
+			250
+		);
 	}
 
 	/** Entries that ended their time in the ledger: read ones after a day (the read row remembers them), dead ones after a week. */
@@ -105,8 +134,13 @@ class DemandReads {
 	}
 
 	/** A published, public, readable page nothing has read yet. */
-	public static function eligible( int $post_id ): bool {
+	public static function eligible( int $post_id, bool $unread_only = true ): bool {
 		if ( $post_id <= 0 || 'publish' !== get_post_status( $post_id ) || PageExclusion::is_excluded( $post_id ) ) {
+			return false;
+		}
+
+		// The service reads as an anonymous visitor, who would only meet the password form of a protected page.
+		if ( '' !== (string) get_post_field( 'post_password', $post_id ) ) {
 			return false;
 		}
 
@@ -116,11 +150,23 @@ class DemandReads {
 		}
 
 		$url = get_permalink( $post_id );
-		if ( ! is_string( $url ) || '' === $url || ! TranslationUrl::is_indexable_url( $url ) ) {
+		if ( ! is_string( $url ) || '' === $url || ! TranslationUrl::is_indexable_url( $url ) || ! self::same_origin( $url ) ) {
 			return false;
 		}
 
-		return ! self::queue()->has_read_row( $type, $post_id );
+		return ! $unread_only || ! self::queue()->has_read_row( $type, $post_id );
+	}
+
+	/** The service reads only the registered home's own origin and ignores a whole request that names another. */
+	private static function same_origin( string $url ): bool {
+		$page = wp_parse_url( $url );
+		$home = wp_parse_url( home_url( '/' ) );
+		if ( ! is_array( $page ) || ! is_array( $home ) ) {
+			return false;
+		}
+		$origin = static fn( array $parts ): string => strtolower( (string) ( $parts['scheme'] ?? '' ) ) . '://' . strtolower( (string) ( $parts['host'] ?? '' ) ) . ':' . ( $parts['port'] ?? ( 'https' === strtolower( (string) ( $parts['scheme'] ?? '' ) ) ? 443 : 80 ) );
+
+		return $origin( $page ) === $origin( $home );
 	}
 
 	/**

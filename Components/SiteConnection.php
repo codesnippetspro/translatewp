@@ -1251,6 +1251,7 @@ class SiteConnection {
 				'account_label' => '',
 			]
 		);
+		delete_option( EngineSignature::KEY_OPTION );
 		self::mark_disconnected();
 		ProEligibility::clear_cache();
 		ProEligibility::clear_last_known();

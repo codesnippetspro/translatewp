@@ -151,6 +151,24 @@ class WP_Testwpdb {
 	private array $prepared_args = [];
 	private string $last_query = '';
 
+	/** Deletes an option row only while its value is the one given, as the real table does. */
+	public function delete( string $table, array $where ): int {
+		if ( $table !== $this->options || ! isset( $where['option_name'], $where['option_value'] ) ) {
+			return 0;
+		}
+		$name = wp_test_option_key( (string) $where['option_name'] );
+		if ( 0 !== strpos( $name, 'translatewp_' ) ) {
+			return 0;
+		}
+		$key = substr( $name, strlen( 'translatewp_' ) );
+		if ( ! array_key_exists( $key, $GLOBALS['wp_test_options_store'] ) || (string) $GLOBALS['wp_test_options_store'][ $key ] !== (string) $where['option_value'] ) {
+			return 0;
+		}
+		unset( $GLOBALS['wp_test_options_store'][ $key ] );
+
+		return 1;
+	}
+
 	public function get_charset_collate(): string {
 		return 'DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 	}
@@ -249,6 +267,11 @@ class WP_Testwpdb {
 		}
 		if ( 0 === strpos( $this->last_query, 'UPDATE wp_options SET option_value' ) ) {
 			[ $value, $name, $read ] = $this->prepared_args;
+			$before = $GLOBALS['wp_test_before_lock_update'] ?? null;
+			if ( null !== $before ) {
+				unset( $GLOBALS['wp_test_before_lock_update'] );
+				$before();
+			}
 			if ( (string) get_option( $name, '' ) !== (string) $read ) {
 				return 0;
 			}
@@ -1385,6 +1408,9 @@ function wp_remote_post( string $url, array $args = [] ) {
 }
 
 function wp_remote_request( string $url, array $args = [] ) {
+	if ( is_callable( $GLOBALS['wp_test_after_request'] ?? null ) ) {
+		( $GLOBALS['wp_test_after_request'] )( $url );
+	}
 	$path   = (string) parse_url( $url, PHP_URL_PATH );
 	$method = strtoupper( (string) ( $args['method'] ?? 'GET' ) );
 	$body   = json_decode( (string) ( $args['body'] ?? '' ), true );
@@ -1614,7 +1640,7 @@ function wp_remote_request( string $url, array $args = [] ) {
 					'jobId'      => '00000000-0000-4000-8000-000000000099',
 					'sourceLang' => $body['sourceLang'] ?? 'en',
 					'targetLang' => $body['targetLang'] ?? 'fr',
-				]
+				] + ( isset( $body['purpose'] ) && empty( $GLOBALS['wp_test_job_purpose_not_echoed'] ) ? [ 'purpose' => $body['purpose'] ] : [] )
 			),
 		];
 	}

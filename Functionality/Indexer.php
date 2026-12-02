@@ -6,6 +6,7 @@ use TranslateWP\Components\PlainText;
 use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\PageCachePurge;
 use TranslateWP\Components\DebouncedTask;
+use TranslateWP\Components\EngineSwitch;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\TranslationStore;
 use TranslateWP\Components\LoopbackKick;
@@ -57,6 +58,7 @@ class Indexer {
 	public const NOT_FOUND_PATH = 'translatewp-page-not-found';
 	// The home page is read and translated first, behind only a pinned page.
 	public const PRIORITY_HOME    = 50;
+	public const BACKGROUND_PURPOSE = 'background_refresh';
 	private const PINS_OPTION = 'translatewp_index_priority_pins';
 	private const REPORTED_OPTION = 'translatewp_index_reported_languages';
 	public const FIRST_PASS_OPTION = 'translatewp_first_pass_done_at';
@@ -75,13 +77,17 @@ class Indexer {
 	 */
 	private $clock;
 
-	public function __construct( $plugin_name = '', $plugin_version = '', ?IndexQueue $queue = null, ?callable $clock = null ) {
+	public function __construct( $plugin_name = '', $plugin_version = '', ?IndexQueue $queue = null, ?callable $clock = null, bool $register_hooks = true ) {
 		unset( $plugin_name, $plugin_version );
 
 		$this->queue = $queue ?? new IndexQueue();
 		$this->clock = $clock ?? static function (): float {
 			return microtime( true );
 		};
+
+		if ( ! $register_hooks ) {
+			return;
+		}
 
 		add_action( 'init', [ IndexQueue::class, 'register_post_type' ], 5 );
 		add_action( self::DRAIN_HOOK, [ $this, 'drain_tick' ] );
@@ -269,8 +275,34 @@ class Indexer {
 		return $queued;
 	}
 
+	/** Copies one finished read page into a push row for each target language that has none. True when every language has one. */
+	public function fan_out_page( string $object_type, int $object_id ): bool {
+		$read_row = $this->queue->finished_read_row( $object_type, $object_id );
+		if ( null === $read_row ) {
+			return false;
+		}
+
+		$languages = self::target_languages( null );
+		if ( $languages && $this->fan_out_read_rows( [ $read_row ], $languages, false ) > 0 ) {
+			self::schedule_drain();
+		}
+
+		return ! $this->fan_out_missing( $object_type, $object_id );
+	}
+
+	/** Whether a finished read page still lacks a push row for some target language. */
+	public function fan_out_missing( string $object_type, int $object_id ): bool {
+		foreach ( self::target_languages( null ) as $language ) {
+			if ( ! $this->queue->has_live_row( $object_type, $object_id, $language ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	/** The target languages to translate into: the given or active ones, minus the source. */
-	private function target_languages( ?array $languages ): array {
+	public static function target_languages( ?array $languages ): array {
 		$languages = $languages ?? TranslationProxySettings::active_lookup_languages();
 		$languages = array_values( array_unique( array_filter( array_map( 'trim', array_map( 'strval', $languages ) ) ) ) );
 		$default   = TranslationProxySettings::default_locale();
@@ -309,7 +341,7 @@ class Indexer {
 	/**
 	 * Post types eligible for warm-up. Configurable, never hardcoded.
 	 */
-	public function indexable_post_types(): array {
+	public static function indexable_post_types(): array {
 		$types = get_post_types( [ 'public' => true ], 'names' );
 		unset( $types['attachment'] );
 
@@ -922,7 +954,7 @@ class Indexer {
 	 * One cron tick: claim up to BATCH_SIZE push rows and relay each stored
 	 * payload through the remote job pipeline within the tick budget.
 	 */
-	public function drain_tick(): array {
+	public function drain_tick( ?float $budget = null, bool $background = false ): array {
 		$started = ( $this->clock )();
 		$result  = [
 			'processed' => 0,
@@ -930,9 +962,12 @@ class Indexer {
 			'released'  => 0,
 		];
 
-		if ( ! SiteConnection::is_connected() ) {
+		if ( ! SiteConnection::is_connected() || EngineSwitch::off() ) {
 			return $result;
 		}
+
+		// An action hook passes no argument; the engine passes its own, smaller, budget.
+		$budget = is_float( $budget ) || is_int( $budget ) ? min( (float) $budget, self::drain_tick_budget() ) : self::drain_tick_budget();
 
 		update_option( self::LAST_DRAIN_OPTION, time() );
 
@@ -944,7 +979,7 @@ class Indexer {
 		// normal warm-up row a fresh translation.
 		$groups = [];
 		foreach ( $rows as $index => $row ) {
-			if ( ( ( $this->clock )() - $started ) >= self::drain_tick_budget() ) {
+			if ( ( ( $this->clock )() - $started ) >= $budget ) {
 				foreach ( array_slice( $rows, $index ) as $unprocessed ) {
 					$this->queue->release( (int) $unprocessed['id'] );
 					$result['released']++;
@@ -963,7 +998,16 @@ class Indexer {
 		}
 
 		foreach ( $groups as $group ) {
-			$this->push_language_rows( (string) $group['language'], $group['rows'], $result, (bool) $group['retranslate'] );
+			// A push is a network call that can run for its timeout: none starts once the budget is spent.
+			if ( ( ( $this->clock )() - $started ) >= $budget ) {
+				foreach ( $group['rows'] as $unprocessed ) {
+					$this->queue->release( (int) $unprocessed['id'] );
+					$result['released']++;
+				}
+				continue;
+			}
+			$purpose = $background && empty( $group['visitor'] ) ? self::BACKGROUND_PURPOSE : null;
+			$this->push_language_rows( (string) $group['language'], $group['rows'], $result, (bool) $group['retranslate'], $purpose );
 		}
 
 		$counts = $this->queue->counts();
@@ -987,7 +1031,7 @@ class Indexer {
 	 *                              batch instead of treating a fingerprint match
 	 *                              as a cache hit.
 	 */
-	private function push_language_rows( string $language, array $language_rows, array &$result, bool $retranslate = false ): void {
+	private function push_language_rows( string $language, array $language_rows, array &$result, bool $retranslate = false, ?string $purpose = null ): void {
 		// Every segment leaves under the fingerprint this site computes for
 		// it (its source language, the target and its own model profile),
 		// whatever hash the extracting browser attached; the miss proxy, the
@@ -1080,7 +1124,7 @@ class Indexer {
 			return;
 		}
 
-		$job = $this->create_job( $language );
+		$job = $this->create_job( $language, $purpose );
 		if ( '' === $job['id'] ) {
 			foreach ( $language_rows as $language_row ) {
 				$this->release_row_claims( $language, $language_row['items'] );
@@ -1284,12 +1328,14 @@ class Indexer {
 	private function add_row_to_groups( array &$groups, array $row, array $items ): void {
 		$language    = (string) $row['language'];
 		$retranslate = ! empty( $row['retranslate'] );
-		$key         = $language . '|' . ( $retranslate ? '1' : '0' );
+		$visitor     = self::MISS_OBJECT_TYPE === (string) ( $row['object_type'] ?? '' );
+		$key         = $language . '|' . ( $retranslate ? '1' : '0' ) . '|' . ( $visitor ? 'v' : 'b' );
 
 		if ( ! isset( $groups[ $key ] ) ) {
 			$groups[ $key ] = [
 				'language'    => $language,
 				'retranslate' => $retranslate,
+				'visitor'     => $visitor,
 				'rows'        => [],
 			];
 		}
@@ -1534,18 +1580,19 @@ class Indexer {
 	 *
 	 * @return array{id:string,reason:string}
 	 */
-	private function create_job( string $language ): array {
-		$job_body = apply_filters(
-			'translatewp_translation_job_request_body',
-			[
-				// The visitor pipeline fingerprints with the site default
-				// locale as sourceLang — the warm-up must match it.
-				'sourceLang' => TranslationProxySettings::default_locale(),
-				'targetLang' => $language,
-				'context'    => TranslationContext::build(),
-				'aiSettings' => apply_filters( 'translatewp_translation_ai_settings', TranslationProxySettings::ai_settings( $language ) ),
-			]
-		);
+	private function create_job( string $language, ?string $purpose = null ): array {
+		$request = [
+			// The visitor pipeline fingerprints with the site default
+			// locale as sourceLang — the warm-up must match it.
+			'sourceLang' => TranslationProxySettings::default_locale(),
+			'targetLang' => $language,
+			'context'    => TranslationContext::build(),
+			'aiSettings' => apply_filters( 'translatewp_translation_ai_settings', TranslationProxySettings::ai_settings( $language ) ),
+		];
+		if ( null !== $purpose ) {
+			$request['purpose'] = $purpose;
+		}
+		$job_body = apply_filters( 'translatewp_translation_job_request_body', $request );
 
 		$response = TranslationProRetry::post(
 			'/v1/translation/jobs',
@@ -1557,6 +1604,14 @@ class Indexer {
 			return [
 				'id'     => '',
 				'reason' => self::job_failure_reason( $response ),
+			];
+		}
+
+		// Background work runs only where the service says it is background work: no echo, no batch.
+		if ( null !== $purpose && ( $response['purpose'] ?? '' ) !== $purpose ) {
+			return [
+				'id'     => '',
+				'reason' => 'purpose_not_echoed',
 			];
 		}
 

@@ -56,7 +56,7 @@ class ReadinessReconcile {
 	}
 
 	public function run(): void {
-		if ( ! SiteConnection::is_connected() ) {
+		if ( ! SiteConnection::is_connected() || \TranslateWP\Components\EngineSwitch::off() ) {
 			return;
 		}
 		( new IndexQueue() )->archive_old_visitor_rows( self::ARCHIVE_SECONDS );

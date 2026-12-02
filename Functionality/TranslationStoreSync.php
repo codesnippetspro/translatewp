@@ -137,7 +137,7 @@ class TranslationStoreSync {
 	}
 
 	public function run_backfill(): void {
-		if ( ! SiteConnection::is_connected() ) {
+		if ( ! SiteConnection::is_connected() || \TranslateWP\Components\EngineSwitch::off() ) {
 			return;
 		}
 
