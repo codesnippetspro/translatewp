@@ -1446,7 +1446,7 @@ class Indexer {
 	 * @param string|null $source_lang Source locale; the site default when null.
 	 * @param array|null  $ai_settings Model profile; the language's when null.
 	 */
-	private function stamp_hashes( string $language, array $items, ?string $source_lang = null, ?array $ai_settings = null ): array {
+	public function stamp_hashes( string $language, array $items, ?string $source_lang = null, ?array $ai_settings = null ): array {
 		$source_lang = $source_lang ?? TranslationProxySettings::default_locale();
 		$ai_settings = $ai_settings ?? TranslationProxySettings::ai_settings( $language );
 		$site_id     = Sites::registered_id();

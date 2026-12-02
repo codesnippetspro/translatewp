@@ -66,7 +66,8 @@ class EngineStep {
 		$rows   = 0;
 		$want   = [];
 
-		$due_before = self::due( $ledger, $now );
+		$due_before     = self::due( $ledger, $now );
+		$walking_before = LexiconRefresh::walking();
 
 		// 1. The service's answers for what it was asked to read.
 		$pages = is_array( $body['pages'] ?? null ) ? array_slice( $body['pages'], 0, self::MAX_WANT ) : [];
@@ -138,26 +139,33 @@ class EngineStep {
 			$push_pending = (int) ( call_user_func( $pusher, true )[1] ?? 0 );
 		}
 
+		// 5. One slice of the walk for the texts a Lexicon change touches: no network, only when nothing above had work.
+		if ( 0 === $rows && LexiconRefresh::walking() ) {
+			$rows += (int) LexiconRefreshPlanner::step()[0];
+			$phase = $rows > 0 ? 'refill' : $phase;
+		}
+
 		// The changes this step made are merged into the ledger as it is now, so a page that arrived meanwhile is kept.
 		if ( $touched && ( ! EngineLock::owns( self::LOCK, $token ) || ! self::commit( $ledger, array_keys( $touched ) ) ) ) {
 			return self::answer( 'busy', self::pending( DemandReads::ledger(), $push_pending ) );
 		}
 		$ledger = DemandReads::ledger( true );
 
-		$pending  = self::pending( $ledger, $push_pending );
+		$walking  = LexiconRefresh::walking();
+		$pending  = self::pending( $ledger, $push_pending, $walking ? 1 : 0 );
 		$due      = self::due( $ledger, $now );
 		$open     = DemandReads::counts( $ledger );
-		$response = self::answer( ( $due > 0 || $push_pending > 0 || $open[ DemandReads::WANTED ] > 0 ) ? 'more' : 'done', $pending );
+		$response = self::answer( ( $due > 0 || $push_pending > 0 || $walking || $open[ DemandReads::WANTED ] > 0 ) ? 'more' : 'done', $pending );
 		if ( $want ) {
 			$response['want'] = $want;
 		}
 
 		$next = self::next_due( $ledger, $now );
-		if ( null !== $next && 0 === $due && 0 === $push_pending ) {
+		if ( null !== $next && 0 === $due && 0 === $push_pending && ! $walking ) {
 			$response['nextDue'] = $next;
 		}
 
-		return self::watch( $response, $due_before > 0 || $push_pending > 0, $rows, $phase, $ledger, $now );
+		return self::watch( $response, $due_before > 0 || $push_pending > 0 || $walking_before, $rows, $phase, $ledger, $now );
 	}
 
 	/** Writes this step's changed entries into the freshly read ledger; false when the ledger could not be locked. */
@@ -290,13 +298,13 @@ class EngineStep {
 		return $next;
 	}
 
-	private static function pending( array $ledger, int $push ): array {
+	private static function pending( array $ledger, int $push, int $refill = 0 ): array {
 		$counts = DemandReads::counts( $ledger );
 
 		return [
 			'read'    => $counts[ DemandReads::QUEUED ] + $counts[ DemandReads::WANTED ],
 			'push'    => $push,
-			'refill'  => 0,
+			'refill'  => $refill,
 			'visitor' => 0,
 		];
 	}
