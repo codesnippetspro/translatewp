@@ -370,6 +370,8 @@ class Indexer {
 
 		$spine_ids = array_merge( $spine_ids, $menu_ids ? $menu_ids : $this->front_page_link_ids() );
 
+		$spine_ids = array_merge( $spine_ids, self::commerce_page_ids() );
+
 		$objects = $front_page > 0 ? [] : [ 0 => 'home' ];
 		// The "page not found" page is part of every site a visitor can reach.
 		$objects[ self::NOT_FOUND_OBJECT_ID ] = self::NOT_FOUND_OBJECT_TYPE;
@@ -387,6 +389,33 @@ class Indexer {
 		}
 
 		return $objects;
+	}
+
+	/**
+	 * The shop's cart, checkout and account pages when WooCommerce is active.
+	 * They are read ahead so the first shopper in a language sees them
+	 * translated, always as an anonymous visitor: an empty cart, a login form.
+	 *
+	 * @return int[]
+	 */
+	public static function commerce_page_ids(): array {
+		if ( ! function_exists( 'wc_get_page_id' ) ) {
+			return [];
+		}
+
+		$ids = [];
+		foreach ( [ 'cart', 'checkout', 'myaccount' ] as $page ) {
+			$id = (int) wc_get_page_id( $page );
+			if ( $id > 0 ) {
+				$ids[] = $id;
+			}
+		}
+
+		return $ids;
+	}
+
+	public static function is_commerce_page( int $post_id ): bool {
+		return $post_id > 0 && in_array( $post_id, self::commerce_page_ids(), true );
 	}
 
 	public static function object_url( int $post_id, string $post_type ) {
