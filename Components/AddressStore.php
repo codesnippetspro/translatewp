@@ -23,6 +23,22 @@ interface AddressStore {
 	/** The languages that have at least one active address. */
 	public function active_locales(): array;
 
+	/**
+	 * Saves a row as the active address of its object and language, only while that object has no active address in the language:
+	 * a new row is inserted, a row with an id (one of the object's old addresses) is made active. The row's id; null when an
+	 * address was already there (nothing is written); 0 when the write failed.
+	 */
+	public function activate_if_absent( array $row ): ?int;
+
+	/** Changes a row's suggestion from the value read to a new one, only while it still holds that value; true when it did. */
+	public function swap_suggestion( int $id, string $from, string $to ): bool;
+
+	/** Turns every active address into a redirect; the number of rows changed, null when the write failed. */
+	public function retire_active(): ?int;
+
+	/** The pairs [ object id, locale ] that hold more than $limit redirects. */
+	public function crowded( int $limit ): array;
+
 	/** Inserts a row without an id, updates one with an id; returns the id, 0 when the write failed. */
 	public function save( array $row ): int;
 

@@ -5,7 +5,7 @@ namespace TranslateWP\Components;
 /** The translated page addresses in their own table, one indexed lookup per request. */
 class AddressTable implements AddressStore {
 
-	private const COLUMNS = 'id, locale, object_type, object_id, slug, path_hash, path, status, origin, updated';
+	private const COLUMNS = 'id, locale, object_type, object_id, slug, path_hash, path, status, origin, suggestion, updated';
 
 	public static function name(): string {
 		global $wpdb;
@@ -34,6 +34,7 @@ class AddressTable implements AddressStore {
 			path varchar(400) NOT NULL,
 			status varchar(10) NOT NULL DEFAULT 'active',
 			origin varchar(10) NOT NULL DEFAULT 'manual',
+			suggestion varchar(190) NOT NULL DEFAULT '',
 			created datetime NOT NULL,
 			updated datetime NOT NULL,
 			PRIMARY KEY  (id),
@@ -114,6 +115,76 @@ class AddressTable implements AddressStore {
 		return is_array( $locales ) ? array_map( 'strval', $locales ) : [];
 	}
 
+	public function activate_if_absent( array $row ): ?int {
+		global $wpdb;
+
+		$now    = gmdate( 'Y-m-d H:i:s' );
+		$object = (int) $row['object_id'];
+		$locale = (string) $row['locale'];
+
+		// The check and the write are one statement, so a competing writer cannot slip an address in between.
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+		if ( ! empty( $row['id'] ) ) {
+			$written = $wpdb->query(
+				$wpdb->prepare(
+					'UPDATE ' . self::name() . " SET slug = %s, path = %s, status = 'active', origin = %s, suggestion = '', updated = %s WHERE id = %d AND status <> 'active' AND NOT EXISTS ( SELECT 1 FROM ( SELECT id FROM " . self::name() . " WHERE object_type = 'post' AND object_id = %d AND locale = %s AND status = 'active' LIMIT 1 ) AS taken )",
+					(string) $row['slug'],
+					(string) $row['path'],
+					(string) $row['origin'],
+					$now,
+					(int) $row['id'],
+					$object,
+					$locale
+				)
+			);
+
+			return false === $written ? 0 : ( 1 === (int) $written ? (int) $row['id'] : null );
+		}
+
+		$written = $wpdb->query(
+			$wpdb->prepare(
+				'INSERT INTO ' . self::name() . " ( locale, object_type, object_id, slug, path_hash, path, status, origin, suggestion, created, updated ) SELECT %s, 'post', %d, %s, %s, %s, 'active', %s, '', %s, %s FROM DUAL WHERE NOT EXISTS ( SELECT 1 FROM " . self::name() . " WHERE object_type = 'post' AND object_id = %d AND locale = %s AND status = 'active' )",
+				$locale,
+				$object,
+				(string) $row['slug'],
+				(string) $row['path_hash'],
+				(string) $row['path'],
+				(string) $row['origin'],
+				$now,
+				$now,
+				$object,
+				$locale
+			)
+		);
+		// phpcs:enable
+
+		return false === $written ? 0 : ( 1 === (int) $written ? (int) $wpdb->insert_id : null );
+	}
+
+	public function swap_suggestion( int $id, string $from, string $to ): bool {
+		global $wpdb;
+
+		$changed = $wpdb->query( $wpdb->prepare( 'UPDATE ' . self::name() . ' SET suggestion = %s, updated = %s WHERE id = %d AND suggestion = %s', $to, gmdate( 'Y-m-d H:i:s' ), $id, $from ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+
+		return 1 === (int) $changed;
+	}
+
+	public function retire_active(): ?int {
+		global $wpdb;
+
+		$changed = $wpdb->query( $wpdb->prepare( 'UPDATE ' . self::name() . " SET status = 'redirect', suggestion = '', updated = %s WHERE status = 'active'", gmdate( 'Y-m-d H:i:s' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+
+		return false === $changed ? null : (int) $changed;
+	}
+
+	public function crowded( int $limit ): array {
+		global $wpdb;
+
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT object_id, locale FROM ' . self::name() . " WHERE object_type = 'post' AND status = 'redirect' GROUP BY object_id, locale HAVING COUNT(*) > %d", $limit ), ARRAY_N ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+
+		return array_map( static fn ( array $row ): array => [ (int) $row[0], (string) $row[1] ], is_array( $rows ) ? $rows : [] );
+	}
+
 	public function save( array $row ): int {
 		global $wpdb;
 
@@ -127,6 +198,7 @@ class AddressTable implements AddressStore {
 			'path'        => (string) $row['path'],
 			'status'      => (string) $row['status'],
 			'origin'      => (string) $row['origin'],
+			'suggestion'  => (string) ( $row['suggestion'] ?? '' ),
 			'updated'     => $now,
 		];
 

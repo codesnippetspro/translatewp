@@ -14,8 +14,10 @@ class TranslatedAddresses {
 	public const OPTION        = 'translatewp_translated_addresses';
 	public const SCHEMA_OPTION = 'translatewp_addresses_db';
 	public const LOCALES_OPTION = 'translatewp_address_locales';
+	public const RETURNED_OPTION = 'translatewp_addresses_returned';
+	public const SINCE_OPTION   = 'translatewp_addresses_since';
 
-	private const SCHEMA        = '1';
+	private const SCHEMA        = '2';
 	private const MAX_REDIRECTS = 5;
 	private const MAX_SEGMENT   = 190;
 	private const MAX_PATH      = 400;
@@ -56,10 +58,52 @@ class TranslatedAddresses {
 		return '1' === (string) get_option( self::OPTION, '' );
 	}
 
+	/** Whether addresses were returned to the originals: the switch is off and the stored addresses redirect. */
+	public static function returned(): bool {
+		return ! self::enabled() && '1' === (string) get_option( self::RETURNED_OPTION, '' );
+	}
+
+	/**
+	 * Turns translated addresses off for good: every translated address
+	 * becomes a permanent redirect to the page's folder and source address,
+	 * the most recent five kept per page and language. Pages are read at their
+	 * original addresses from then on; the redirects keep the links already
+	 * known working.
+	 *
+	 * @return array{ok: bool, redirected?: int, error?: string}
+	 */
+	public static function return_to_source(): array {
+		$redirected = 0;
+		if ( self::installed() ) {
+			$retired = self::store()->retire_active();
+			if ( null === $retired ) {
+				return self::error( 'write_failed' );
+			}
+
+			$redirected = $retired;
+			foreach ( self::store()->crowded( self::MAX_REDIRECTS ) as [ $object_id, $locale ] ) {
+				self::trim_redirects( (int) $object_id, (string) $locale );
+			}
+			update_option( self::RETURNED_OPTION, '1', true );
+			delete_option( self::LOCALES_OPTION );
+		}
+
+		self::set_enabled( false );
+
+		return [
+			'ok'         => true,
+			'redirected' => $redirected,
+		];
+	}
+
 	public static function set_enabled( bool $on ): void {
 		update_option( self::OPTION, $on ? '1' : '', true );
 		if ( $on ) {
+			delete_option( self::RETURNED_OPTION );
 			self::install();
+			if ( 0 === (int) get_option( self::SINCE_OPTION, 0 ) ) {
+				update_option( self::SINCE_OPTION, time(), true );
+			}
 		}
 		self::forget();
 		PageCachePurge::purge_all( 'translated addresses ' . ( $on ? 'on' : 'off' ) );
@@ -67,7 +111,7 @@ class TranslatedAddresses {
 
 	/** Creates the table once; runs again only when the schema changes. The marker is kept only when the table exists. */
 	public static function install(): bool {
-		if ( self::installed() ) {
+		if ( self::SCHEMA === (string) get_option( self::SCHEMA_OPTION, '' ) ) {
 			return true;
 		}
 		if ( ! self::store()->create() ) {
@@ -81,7 +125,7 @@ class TranslatedAddresses {
 
 	/** Whether the table has been created for this site. */
 	public static function installed(): bool {
-		return self::SCHEMA === (string) get_option( self::SCHEMA_OPTION, '' );
+		return '' !== (string) get_option( self::SCHEMA_OPTION, '' );
 	}
 
 	public static function uninstall(): void {
@@ -139,6 +183,139 @@ class TranslatedAddresses {
 		return implode( '/', array_map( 'rawurlencode', explode( '/', $path ) ) );
 	}
 
+	/** When the feature was first switched on: pages created after it get their addresses made for them. */
+	public static function since(): int {
+		return (int) get_option( self::SINCE_OPTION, 0 );
+	}
+
+	/** Whether the page was created after the feature was switched on. */
+	public static function is_new( int $object_id ): bool {
+		$post  = get_post( $object_id );
+		$since = self::since();
+		$date  = is_object( $post ) ? (string) ( $post->post_date_gmt ?? '' ) : '';
+
+		return $since > 0 && '' !== $date && '0000-00-00 00:00:00' !== $date && strtotime( $date . ' UTC' ) >= $since;
+	}
+
+	/** The better address offered for a page in a language, '' when none or when the owner kept the current one. */
+	public static function suggestion( int $object_id, string $locale ): string {
+		$row  = self::active_row( $object_id, $locale );
+		$text = null === $row ? '' : (string) ( $row['suggestion'] ?? '' );
+
+		return '!' === substr( $text, 0, 1 ) ? '' : $text;
+	}
+
+	/**
+	 * Offers a better address: stored beside the current one, which keeps
+	 * serving. An address written by hand is never judged, a candidate the
+	 * owner kept the current address against is not offered again, and one
+	 * that could not be set (taken, reserved, too long) is not offered.
+	 */
+	public static function suggest( int $object_id, string $locale, string $slug ): bool {
+		$row  = self::active_row( $object_id, $locale );
+		$slug = self::slugify( $slug );
+		if ( null === $row || 'manual' === $row['origin'] || '' === $slug ) {
+			return false;
+		}
+
+		$stored = (string) ( $row['suggestion'] ?? '' );
+		if ( $slug === (string) $row['slug'] ) {
+			if ( '' !== $stored ) {
+				self::store()->save( [ 'suggestion' => '' ] + $row );
+				self::forget();
+			}
+
+			return false;
+		}
+		if ( $stored === $slug || '!' . $slug === $stored || empty( self::check( $object_id, $locale, $slug, 'ai' )['ok'] ) ) {
+			return false;
+		}
+
+		$saved = self::store()->save( [ 'suggestion' => $slug ] + $row );
+		self::forget();
+
+		return 0 !== $saved;
+	}
+
+	/**
+	 * One click: the suggestion the owner was shown becomes the address and the
+	 * old one a permanent redirect. With the shown value given, a suggestion
+	 * that is no longer that one is refused (`suggestion_changed`), and the
+	 * suggestion is taken out of the row in one conditional write, so two
+	 * clicks can never both apply it or apply a different one.
+	 */
+	public static function accept_suggestion( int $object_id, string $locale, ?string $shown = null ): array {
+		$row  = self::active_row( $object_id, $locale );
+		$text = self::suggestion( $object_id, $locale );
+		if ( null === $row || '' === $text ) {
+			return self::error( null !== $shown && '' !== $shown ? 'suggestion_changed' : 'no_suggestion' );
+		}
+		if ( null !== $shown && $shown !== $text ) {
+			return self::error( 'suggestion_changed' );
+		}
+		if ( 'manual' === $row['origin'] ) {
+			return self::error( 'manual_kept' );
+		}
+		if ( null !== $shown && ! self::store()->swap_suggestion( (int) $row['id'], (string) $row['suggestion'], '' ) ) {
+			self::forget();
+
+			return self::error( 'suggestion_changed' );
+		}
+
+		$result = self::set( $object_id, $locale, $text, (string) $row['origin'] );
+		if ( empty( $result['ok'] ) && null !== $shown ) {
+			self::store()->swap_suggestion( (int) $row['id'], '', $text );
+			self::forget();
+		}
+
+		return $result;
+	}
+
+	/** Keeps the current address; the same suggestion is not offered again. Only the suggestion that was shown, when it is given. */
+	public static function dismiss_suggestion( int $object_id, string $locale, ?string $shown = null ): bool {
+		$row  = self::active_row( $object_id, $locale );
+		$text = self::suggestion( $object_id, $locale );
+		if ( null === $row || '' === $text || ( null !== $shown && $shown !== $text ) ) {
+			return false;
+		}
+
+		$saved = null === $shown
+			? 0 !== self::store()->save( [ 'suggestion' => '!' . $text ] + $row )
+			: self::store()->swap_suggestion( (int) $row['id'], (string) $row['suggestion'], '!' . $text );
+		self::forget();
+
+		return $saved;
+	}
+
+	/**
+	 * The addresses of a page in every translation language, for an edit screen.
+	 *
+	 * @return array<int, array{locale: string, folder: string, slug: string, path: string, origin: string, suggestion: string, url: string}>
+	 */
+	public static function overview( int $object_id ): array {
+		$source = self::raw_permalink( $object_id );
+		$rows   = [];
+		foreach ( LanguageUrl::locales() as $locale ) {
+			$folder = LanguageUrl::slug_of( $locale );
+			if ( '' === $folder ) {
+				continue;
+			}
+
+			$row    = self::active_row( $object_id, $locale );
+			$rows[] = [
+				'locale'     => $locale,
+				'folder'     => $folder,
+				'slug'       => null === $row ? '' : (string) $row['slug'],
+				'path'       => null === $row ? '' : (string) $row['path'],
+				'origin'     => null === $row ? '' : (string) $row['origin'],
+				'suggestion' => self::suggestion( $object_id, $locale ),
+				'url'        => LanguageUrl::localize( $source, $locale, $object_id ),
+			];
+		}
+
+		return $rows;
+	}
+
 	/** The post an address can be set for, or the error that says why not. */
 	private static function eligible( int $object_id, string $locale, string $origin ) {
 		$post = get_post( $object_id );
@@ -181,6 +358,28 @@ class TranslatedAddresses {
 		return $result;
 	}
 
+	/**
+	 * Gives a page its first address in a language: written only while the page
+	 * has none, and the check is part of the write. When another writer got
+	 * there first, nothing is replaced and the answer is `exists`, so the caller
+	 * can offer its candidate as a suggestion instead.
+	 */
+	public static function fill( int $object_id, string $locale, string $slug, string $origin = 'ai' ): array {
+		$post = self::eligible( $object_id, $locale, $origin );
+		if ( is_array( $post ) ) {
+			return $post;
+		}
+
+		$result = self::write( $post, $locale, $slug, $origin, false, true );
+		if ( ! empty( $result['ok'] ) ) {
+			self::remember_locale( $locale );
+			self::refresh_descendants( $post, $locale );
+		}
+		self::forget();
+
+		return $result;
+	}
+
 	/** What set() would answer for the address, with nothing written: the path it would take or the reason it would be refused. */
 	public static function check( int $object_id, string $locale, string $slug, string $origin = 'manual' ): array {
 		$post = self::eligible( $object_id, $locale, $origin );
@@ -188,7 +387,7 @@ class TranslatedAddresses {
 		return is_array( $post ) ? $post : self::write( $post, $locale, $slug, $origin, true );
 	}
 
-	private static function write( object $post, string $locale, string $slug, string $origin, bool $dry = false ): array {
+	private static function write( object $post, string $locale, string $slug, string $origin, bool $dry = false, bool $fill_only = false ): array {
 		$slug = self::slugify( $slug );
 		if ( '' === $slug ) {
 			return self::error( 'empty_slug' );
@@ -217,6 +416,9 @@ class TranslatedAddresses {
 				$active = $row;
 			}
 		}
+		if ( $fill_only && null !== $active ) {
+			return self::error( 'exists' );
+		}
 		if ( null !== $active && 'manual' === $active['origin'] && 'manual' !== $origin ) {
 			return self::error( 'manual_kept' );
 		}
@@ -239,24 +441,29 @@ class TranslatedAddresses {
 			];
 		}
 
-		$saved = $store->save(
-			[
-				'slug'   => $slug,
-				'path'   => $path,
-				'status' => 'active',
-				'origin' => $origin,
-			] + ( $existing ?? [] ) + [
-				'locale'    => $locale,
-				'object_id' => $id,
-				'path_hash' => $hash,
-			]
-		);
+		$row   = [
+			'slug'       => $slug,
+			'path'       => $path,
+			'status'     => 'active',
+			'origin'     => $origin,
+			'suggestion' => '',
+		] + ( $existing ?? [] ) + [
+			'locale'    => $locale,
+			'object_id' => $id,
+			'path_hash' => $hash,
+		];
+		$saved = $fill_only ? $store->activate_if_absent( $row ) : $store->save( $row );
+		if ( null === $saved ) {
+			return self::error( 'exists' );
+		}
 		if ( 0 === $saved ) {
-			return self::error( 'write_failed' );
+			// A competing writer that got in first can make this write fail; what it wrote stays.
+			return self::error( $fill_only && null !== self::active_row( $id, $locale ) ? 'exists' : 'write_failed' );
 		}
 
 		if ( null !== $active ) {
-			$active['status'] = 'redirect';
+			$active['status']     = 'redirect';
+			$active['suggestion'] = '';
 			if ( 0 === $store->save( $active ) ) {
 				null === $existing ? $store->delete( $saved ) : $store->save( $existing );
 
@@ -484,7 +691,7 @@ class TranslatedAddresses {
 	 */
 	public static function match( string $locale, string $rest ): ?array {
 		$normal = self::normalise( $rest );
-		if ( '' === $normal || ! self::enabled() ) {
+		if ( '' === $normal || ! ( self::enabled() || self::returned() ) ) {
 			return null;
 		}
 
@@ -502,13 +709,13 @@ class TranslatedAddresses {
 		$hash = md5( $locale . '|' . $normal );
 		if ( ! array_key_exists( $locale . $hash, self::$matched ) ) {
 			$row = self::store()->find( $locale, $hash );
-			if ( null !== $row && PageExclusion::is_excluded( (int) $row['object_id'] ) ) {
+			if ( null !== $row && ( PageExclusion::is_excluded( (int) $row['object_id'] ) || ( 'active' === $row['status'] && ! self::enabled() ) ) ) {
 				$row = null;
 			}
 			if ( null !== $row ) {
 				$row = self::settled( $row, $locale, $normal );
 			}
-			$current = null !== $row && 'active' !== $row['status'] ? self::active_row( (int) $row['object_id'], $locale ) : $row;
+			$current = null !== $row && 'active' !== $row['status'] ? self::redirect_target( $row, $locale ) : $row;
 			self::$matched[ $locale . $hash ] = null === $row || null === $current ? null : [
 				'object_id' => (int) $row['object_id'],
 				'status'    => (string) $row['status'],
@@ -517,6 +724,18 @@ class TranslatedAddresses {
 		}
 
 		return self::$matched[ $locale . $hash ];
+	}
+
+	/** Where an old address leads: the page's current address, or its folder and source address when it has none (null when that is the address itself). */
+	private static function redirect_target( array $row, string $locale ): ?array {
+		$current = self::returned() ? null : self::active_row( (int) $row['object_id'], $locale );
+		if ( null !== $current ) {
+			return $current;
+		}
+
+		$source = trim( self::source_rest( (int) $row['object_id'] ), '/' );
+
+		return '' === $source || self::normalise( $source ) === self::normalise( (string) $row['path'] ) ? null : [ 'path' => $source ];
 	}
 
 	/**
@@ -657,7 +876,7 @@ class TranslatedAddresses {
 
 	/** The languages in which a page has had a translated address; read from the table once, then kept in an option. */
 	public static function locales_with_addresses(): array {
-		if ( self::SCHEMA !== (string) get_option( self::SCHEMA_OPTION, '' ) ) {
+		if ( ! self::installed() ) {
 			return [];
 		}
 		if ( null === self::$locales ) {

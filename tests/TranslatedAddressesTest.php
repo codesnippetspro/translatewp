@@ -100,6 +100,77 @@ class MemoryAddressStore implements AddressStore {
 		return array_values( array_unique( array_column( array_filter( $this->rows, static fn ( $row ) => 'active' === $row['status'] ), 'locale' ) ) );
 	}
 
+	public $before_activate = null;
+
+	public function activate_if_absent( array $row ): ?int {
+		++$this->touched;
+		if ( null !== $this->before_activate ) {
+			$hook                  = $this->before_activate;
+			$this->before_activate = null;
+			$hook();
+		}
+		foreach ( $this->rows as $existing ) {
+			if ( (int) $existing['object_id'] === (int) $row['object_id'] && $existing['locale'] === $row['locale'] && 'active' === $existing['status'] ) {
+				return null;
+			}
+		}
+		return $this->save( [ 'status' => 'active' ] + $row );
+	}
+
+	public $before_swap = null;
+
+	public function swap_suggestion( int $id, string $from, string $to ): bool {
+		++$this->touched;
+		if ( null !== $this->before_swap ) {
+			$hook              = $this->before_swap;
+			$this->before_swap = null;
+			$hook();
+		}
+		if ( ! isset( $this->rows[ $id ] ) || (string) ( $this->rows[ $id ]['suggestion'] ?? '' ) !== $from ) {
+			return false;
+		}
+		$this->rows[ $id ]['suggestion'] = $to;
+		return true;
+	}
+
+	public bool $fail_retire = false;
+
+	public function retire_active(): ?int {
+		++$this->touched;
+		if ( $this->fail_retire ) {
+			return null;
+		}
+		$changed = 0;
+		foreach ( $this->rows as $id => $row ) {
+			if ( 'active' === $row['status'] ) {
+				$this->rows[ $id ]['status']     = 'redirect';
+				$this->rows[ $id ]['suggestion'] = '';
+				$this->rows[ $id ]['updated']    = sprintf( '%08d', ++$this->clock );
+				++$changed;
+			}
+		}
+		return $changed;
+	}
+
+	public function crowded( int $limit ): array {
+		++$this->touched;
+		$counts = [];
+		foreach ( $this->rows as $row ) {
+			if ( 'redirect' === $row['status'] ) {
+				$key = $row['object_id'] . '|' . $row['locale'];
+				$counts[ $key ] = ( $counts[ $key ] ?? 0 ) + 1;
+			}
+		}
+		$pairs = [];
+		foreach ( $counts as $key => $count ) {
+			if ( $count > $limit ) {
+				[ $object_id, $locale ] = explode( '|', $key );
+				$pairs[]                = [ (int) $object_id, $locale ];
+			}
+		}
+		return $pairs;
+	}
+
 	private int $clock = 0;
 
 	public function save( array $row ): int {
@@ -680,6 +751,114 @@ delete_option( TranslatedAddresses::SCHEMA_OPTION );
 assert_same( [], TranslatedAddresses::locales_with_addresses(), 'No language has addresses before the table is created' );
 assert_same( 0, $store->touched, 'and the table is not read' );
 
+// --- A better address is offered, never put in place by itself ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo', 'ai' );
+assert_same( true, TranslatedAddresses::suggest( 10, 'it', 'Chi Siamo Noi' ), 'A better address is stored as a suggestion' );
+assert_same( 'chi-siamo-noi', TranslatedAddresses::suggestion( 10, 'it' ), 'and can be read back' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/' ], LanguageUrl::split_path( '/it/chi-siamo/' ), 'while the current address keeps serving' );
+assert_same( [ 'locale' => 'it', 'path' => '/chi-siamo-noi/' ], LanguageUrl::split_path( '/it/chi-siamo-noi/' ), 'and the suggestion serves nothing yet' );
+assert_same( false, TranslatedAddresses::suggest( 10, 'it', 'chi-siamo-noi' ), 'The same suggestion is not stored twice' );
+assert_same( false, TranslatedAddresses::suggest( 10, 'it', 'category' ), 'an address that could not be set is not offered' );
+$accepted = TranslatedAddresses::accept_suggestion( 10, 'it' );
+assert_same( 'chi-siamo-noi', $accepted['path'] ?? '', 'One click makes the suggestion the address' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/' ], LanguageUrl::split_path( '/it/chi-siamo-noi/' ), 'which serves the page' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/' ], LanguageUrl::split_path( '/it/chi-siamo/' ), 'and the old address still reaches it' );
+$routing = routing( '/it/chi-siamo/' );
+$routing->route( true );
+assert_same( 'https://example.com/it/chi-siamo-noi/', $routing->address_redirect(), 'with a redirect to the new one' );
+assert_same( '', TranslatedAddresses::suggestion( 10, 'it' ), 'and no suggestion left' );
+TranslatedAddresses::suggest( 10, 'it', 'chi-siamo-noi-due' );
+assert_same( true, TranslatedAddresses::dismiss_suggestion( 10, 'it' ), 'Keeping the current address dismisses the suggestion' );
+assert_same( '', TranslatedAddresses::suggestion( 10, 'it' ), 'nothing is shown any more' );
+assert_same( false, TranslatedAddresses::suggest( 10, 'it', 'chi-siamo-noi-due' ), 'and the same one is not offered again' );
+assert_same( true, TranslatedAddresses::suggest( 10, 'it', 'altra-via' ), 'while a different one is' );
+TranslatedAddresses::set( 12, 'it', 'contatti', 'manual' );
+assert_same( false, TranslatedAddresses::suggest( 12, 'it', 'recapiti' ), 'An address written by hand is never judged' );
+assert_same( 'no_suggestion', TranslatedAddresses::accept_suggestion( 12, 'it' )['error'] ?? '', 'and has nothing to accept' );
+assert_same( 'altra-via', TranslatedAddresses::suggestion( 10, 'it' ), 'A suggestion is waiting' );
+assert_same( false, TranslatedAddresses::suggest( 10, 'it', 'chi-siamo-noi' ), 'A candidate equal to the current address is no suggestion' );
+assert_same( '', TranslatedAddresses::suggestion( 10, 'it' ), 'and takes back the one that was waiting, since the current address is the best again' );
+
+// --- Only the suggestion the owner was shown is put in place ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'first-auto', 'ai' );
+TranslatedAddresses::suggest( 10, 'it', 'candidate-a' );
+$shown = TranslatedAddresses::overview( 10 )[0]['suggestion'];
+TranslatedAddresses::suggest( 10, 'it', 'candidate-b' );
+$refused = TranslatedAddresses::accept_suggestion( 10, 'it', $shown );
+assert_same( [ false, 'suggestion_changed' ], [ $refused['ok'], $refused['error'] ?? '' ], 'A suggestion that changed since it was shown is not taken' );
+assert_same( [ 'first-auto', 'candidate-b' ], [ TranslatedAddresses::path_of( 10, 'it' ), TranslatedAddresses::suggestion( 10, 'it' ) ], 'the address stays and the new suggestion waits to be shown' );
+assert_same( false, TranslatedAddresses::dismiss_suggestion( 10, 'it', $shown ), 'and keeping the current address for what was shown does not dismiss the new one either' );
+assert_same( 'candidate-b', TranslatedAddresses::suggestion( 10, 'it' ), 'which is still offered' );
+$taken = TranslatedAddresses::accept_suggestion( 10, 'it', 'candidate-b' );
+assert_same( [ true, 'candidate-b', '' ], [ $taken['ok'], TranslatedAddresses::path_of( 10, 'it' ), TranslatedAddresses::suggestion( 10, 'it' ) ], 'The suggestion that is shown is taken' );
+assert_same( 'suggestion_changed', TranslatedAddresses::accept_suggestion( 10, 'it', 'candidate-b' )['error'] ?? '', 'and a second click on the same screen applies nothing' );
+TranslatedAddresses::suggest( 10, 'it', 'candidate-c' );
+assert_same( true, TranslatedAddresses::dismiss_suggestion( 10, 'it', 'candidate-c' ), 'The suggestion that is shown can be kept off' );
+assert_same( false, TranslatedAddresses::suggest( 10, 'it', 'candidate-c' ), 'and is not offered again' );
+// Two clicks that both read the suggestion before either writes: only one applies it.
+TranslatedAddresses::suggest( 10, 'it', 'candidate-d' );
+$store->rows[ array_key_first( array_filter( $store->rows, static fn ( $row ) => 'active' === $row['status'] && 10 === $row['object_id'] ) ) ]['suggestion'] = 'candidate-d';
+$rival = null;
+$store->before_swap = static function () use ( &$rival ): void {
+	$rival = TranslatedAddresses::accept_suggestion( 10, 'it', 'candidate-d' );
+};
+$mine = TranslatedAddresses::accept_suggestion( 10, 'it', 'candidate-d' );
+assert_same( [ true, false ], [ $rival['ok'] ?? null, $mine['ok'] ], 'when two clicks race for the same suggestion exactly one applies it' );
+assert_same( 'candidate-d', TranslatedAddresses::path_of( 10, 'it' ), 'and the address is the one that was shown' );
+
+// --- A first address is written only while the page has none ---
+$store  = seed();
+$filled = TranslatedAddresses::fill( 10, 'it', 'Chi Siamo' );
+assert_same( [ true, 'chi-siamo' ], [ $filled['ok'], TranslatedAddresses::path_of( 10, 'it' ) ], 'A page with no address gets its first one' );
+$again = TranslatedAddresses::fill( 10, 'it', 'altro' );
+assert_same( [ false, 'exists', 'chi-siamo' ], [ $again['ok'], $again['error'] ?? '', TranslatedAddresses::path_of( 10, 'it' ) ], 'and a page that has one keeps it' );
+assert_same( 0, count( array_filter( $store->rows, static fn ( $row ) => 10 === $row['object_id'] && 'redirect' === $row['status'] ) ), 'nothing was turned into a redirect' );
+$store = seed();
+$rival = null;
+$store->before_activate = static function () use ( &$rival ): void {
+	$rival = TranslatedAddresses::set( 10, 'it', 'first-auto', 'ai' );
+};
+$mine = TranslatedAddresses::fill( 10, 'it', 'second-auto' );
+assert_same( [ true, false, 'exists' ], [ $rival['ok'] ?? null, $mine['ok'], $mine['error'] ?? '' ], 'When another writer installs an address between the check and the write, the first fill gives way' );
+assert_same( [ 'first-auto', 0 ], [ TranslatedAddresses::path_of( 10, 'it' ), count( array_filter( $store->rows, static fn ( $row ) => 'redirect' === $row['status'] ) ) ], 'its address stays and nothing was replaced or redirected' );
+$store->rows = [];
+TranslatedAddresses::set( 12, 'it', 'contatti', 'ai' );
+TranslatedAddresses::set( 12, 'it', 'recapiti', 'ai' );
+$store->rows[ array_key_first( array_filter( $store->rows, static fn ( $row ) => 'recapiti' === $row['slug'] ) ) ]['status'] = 'redirect';
+$store->rows[ array_key_first( array_filter( $store->rows, static fn ( $row ) => 'contatti' === $row['slug'] ) ) ]['status'] = 'redirect';
+$back = TranslatedAddresses::fill( 12, 'it', 'contatti' );
+assert_same( [ true, 'contatti' ], [ $back['ok'], TranslatedAddresses::path_of( 12, 'it' ) ], 'A page whose old address is the one asked for gets it back as its first' );
+
+// --- An edit screen can read every language of a page ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo', 'ai' );
+TranslatedAddresses::suggest( 10, 'it', 'noi' );
+$overview = TranslatedAddresses::overview( 10 );
+assert_same( [ 'it', 'de', 'ru' ], array_column( $overview, 'locale' ), 'Every translation language is listed, not the default' );
+assert_same( [ 'chi-siamo', 'ai', 'noi', 'https://example.com/it/chi-siamo/' ], [ $overview[0]['slug'], $overview[0]['origin'], $overview[0]['suggestion'], $overview[0]['url'] ], 'with its address, who made it, the suggestion and where it lives' );
+assert_same( [ '', '', 'https://example.com/de/about/' ], [ $overview[1]['slug'], $overview[1]['suggestion'], $overview[1]['url'] ], 'a language without an address shows the folder and source path' );
+
+// --- Pages created after the feature was switched on are told apart ---
+$store = seed( false );
+$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => 40, 'post_type' => 'page', 'post_name' => 'old', 'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() - 86400 ) ];
+$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => 41, 'post_type' => 'page', 'post_name' => 'new', 'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() + 60 ) ];
+assert_same( false, TranslatedAddresses::is_new( 41 ), 'Nothing is new before the switch has been turned on' );
+TranslatedAddresses::set_enabled( true );
+assert_same( [ false, true ], [ TranslatedAddresses::is_new( 40 ), TranslatedAddresses::is_new( 41 ) ], 'A page older than the switch is not new, a later one is' );
+$since = TranslatedAddresses::since();
+TranslatedAddresses::set_enabled( false );
+TranslatedAddresses::set_enabled( true );
+assert_same( $since, TranslatedAddresses::since(), 'and turning it off and on again keeps the first date' );
+
+// --- A table made by the earlier version is upgraded ---
+$store = seed();
+update_option( TranslatedAddresses::SCHEMA_OPTION, '1' );
+assert_same( true, TranslatedAddresses::installed(), 'A table of the earlier schema counts as there' );
+assert_same( true, TranslatedAddresses::install() && $store->created, 'and is brought up to date' );
+assert_same( '2', (string) get_option( TranslatedAddresses::SCHEMA_OPTION ), 'once' );
+
 // --- A table that was not created is not marked as created ---
 $store           = seed();
 $store->table_ok = false;
@@ -700,6 +879,57 @@ TranslatedAddresses::forget_object( 12 );
 assert_same( [], $store->rows, 'The addresses of a deleted page go with it' );
 TranslatedAddresses::uninstall();
 assert_same( true, $store->dropped, 'The table is dropped on uninstall' );
+
+// --- Returning to the original addresses ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo' );
+TranslatedAddresses::set( 10, 'it', 'chi-siamo-nuovo' );
+TranslatedAddresses::set( 12, 'it', 'contacts' );
+for ( $n = 1; $n <= 6; $n++ ) {
+	TranslatedAddresses::set( 13, 'it', "lavora-$n" );
+}
+TranslatedAddresses::set( 10, 'de', 'ueber-uns' );
+assert_same( 5, count( array_filter( $store->rows, static fn ( $row ) => 13 === $row['object_id'] && 'redirect' === $row['status'] ) ), 'A page keeps five old addresses and one in use' );
+$result = TranslatedAddresses::return_to_source();
+assert_same( [ true, 4 ], [ $result['ok'], $result['redirected'] ], 'Returning to the originals says how many addresses now redirect' );
+assert_same( [ false, true ], [ TranslatedAddresses::enabled(), TranslatedAddresses::returned() ], 'The switch is off and the return is remembered' );
+assert_same( 0, count( array_filter( $store->rows, static fn ( $row ) => 'active' === $row['status'] ) ), 'no address is in use any more' );
+assert_same( [ 'redirect', '/about/', '/about/' ], [ LanguageUrl::locate( '/it/chi-siamo/' )['address'], LanguageUrl::locate( '/it/chi-siamo/' )['canonical'], LanguageUrl::locate( '/it/chi-siamo/' )['path'] ], 'An address known before leads to the page at its folder and source address' );
+$routing = routing( '/it/chi-siamo-nuovo/page/2/?x=1' );
+$routing->route( true );
+assert_same( 'https://example.com/it/about/page/2/?x=1', $routing->address_redirect(), 'and answers 301 to it, with the page number and the query' );
+$routing = routing( '/de/ueber-uns/' );
+$routing->route( true );
+assert_same( 'https://example.com/de/about/', $routing->address_redirect(), 'in every language' );
+$routing = routing( '/it/about/' );
+$routing->route( true );
+assert_same( '', $routing->address_redirect(), 'while the folder and source address itself answers as it is' );
+$routing = routing( '/it/lavora-6/' );
+$routing->route( true );
+assert_same( 'https://example.com/it/jobs/', $routing->address_redirect(), 'The last five addresses of a page redirect' );
+assert_same( [ 'source', '/lavora-1/' ], [ LanguageUrl::locate( '/it/lavora-1/' )['address'], LanguageUrl::locate( '/it/lavora-1/' )['path'] ], 'and the one retired longest ago is gone' );
+$routing = routing( '/it/contacts/' );
+$routing->route( true );
+assert_same( [ '', '/contacts/' ], [ $routing->address_redirect(), LanguageUrl::locate( '/it/contacts/' )['path'] ], 'An address that is the folder and source address already does not redirect to itself' );
+assert_same( [ false, 'https://example.com/it/about/', [] ], [ TranslatedAddresses::has_any( 'it' ), LanguageUrl::localize( 'https://example.com/about/', 'it', 10 ), TranslatedAddresses::page_context() ], 'Links, hreflang and the browser go back to folder plus source address' );
+TranslatedAddresses::set( 13, 'it', 'nuovo' );
+assert_same( 'source', LanguageUrl::locate( '/it/nuovo/' )['address'], 'An address set after the return is not served while the switch is off' );
+TranslatedAddresses::set_enabled( true );
+assert_same( [ true, false ], [ TranslatedAddresses::enabled(), TranslatedAddresses::returned() ], 'Turning the switch on again ends the return' );
+assert_same( [ 'redirect', '/about/' ], [ LanguageUrl::locate( '/it/chi-siamo/' )['address'], LanguageUrl::locate( '/it/chi-siamo/' )['canonical'] ], 'and the old addresses keep leading to their page until it is given a new one' );
+TranslatedAddresses::set( 10, 'it', 'chi-siamo-bis' );
+assert_same( '/chi-siamo-bis/', LanguageUrl::locate( '/it/chi-siamo/' )['canonical'], 'once it has one, they lead to it' );
+
+// A site that never had the table, and a write that fails, leave nothing half done.
+$store = seed();
+delete_option( TranslatedAddresses::SCHEMA_OPTION );
+$store->touched = 0;
+assert_same( [ true, 0, false, 0 ], [ TranslatedAddresses::return_to_source()['ok'], TranslatedAddresses::return_to_source()['redirected'], TranslatedAddresses::returned(), $store->touched ], 'Without the table the switch goes off and nothing is read or marked' );
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo' );
+$store->fail_retire = true;
+$failed             = TranslatedAddresses::return_to_source();
+assert_same( [ false, 'write_failed', true, false ], [ $failed['ok'], $failed['error'] ?? '', TranslatedAddresses::enabled(), TranslatedAddresses::returned() ], 'A failed write changes nothing: the switch stays on, no return is recorded' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "TranslatedAddressesTest failed with $failures assertion(s)\n" );
