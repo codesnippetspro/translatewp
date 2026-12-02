@@ -100,7 +100,14 @@ class TranslationReadiness {
 		return false;
 	}
 
-	public static function refresh( array $rows, int $cursor = 0, ?callable $lookup = null, ?ReadinessBudget $work_budget = null ): array {
+	/**
+	 * What one sweep of these rows asks the cache about: the distinct groups
+	 * per language, the rows each group came from, and the rows that recorded
+	 * no groups yet. A group several pages share is asked about once.
+	 *
+	 * @return array{0: array<string, array<string, array>>, 1: array<string, array<string, int[]>>, 2: int[]}
+	 */
+	private static function sweep_groups( array $rows ): array {
 		$by_language = [];
 		$hash_rows = [];
 		$legacy_rows = [];
@@ -139,6 +146,11 @@ class TranslationReadiness {
 				$hash_rows[ $language ][ $hash ][] = (int) $row['id'];
 			}
 		}
+		return [ $by_language, $hash_rows, $legacy_rows ];
+	}
+
+	public static function refresh( array $rows, int $cursor = 0, ?callable $lookup = null, ?ReadinessBudget $work_budget = null ): array {
+		[ $by_language, $hash_rows, $legacy_rows ] = self::sweep_groups( $rows );
 		$batches = [];
 		foreach ( $by_language as $language => $groups ) {
 			foreach ( array_chunk( $groups, self::BATCH_SIZE, true ) as $chunk ) {
@@ -254,20 +266,13 @@ class TranslationReadiness {
 		];
 	}
 
-	/** How many look-up batches a full sweep of these rows takes. */
+	/** How many look-up batches a full sweep of these rows takes: what the passes will send, per language. */
 	public static function batch_count( array $rows ): int {
-		$groups = 0;
-		foreach ( $rows as $row ) {
-			if ( IndexQueue::STATUS_DONE !== ( $row['status'] ?? '' ) ) {
-				continue;
-			}
-			$language = (string) $row['language'];
-			if ( 'stale' === self::manifest_state( (int) $row['id'], $language ) ) {
-				continue;
-			}
-			$groups += count( self::groups( (int) $row['id'], $language ) );
+		$batches = 0;
+		foreach ( self::sweep_groups( $rows )[0] as $groups ) {
+			$batches += (int) ceil( count( $groups ) / self::BATCH_SIZE );
 		}
-		return (int) ceil( $groups / self::BATCH_SIZE );
+		return $batches;
 	}
 
 	private static function groups( int $id, string $language ): array {

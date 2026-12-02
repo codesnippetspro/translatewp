@@ -156,7 +156,7 @@ describe('LanguagesIndexing header action area', () =>
         await renderTab(true);
 
         const notice = Array.from(container.querySelectorAll('[role="status"]'))
-            .find(element => element.textContent?.includes('Scheduled tasks are running late'));
+            .find(element => element.textContent?.includes('not running its scheduled tasks on time'));
         expect(notice).toBeDefined();
 
         const syncNow = buttonWithText('Sync now');

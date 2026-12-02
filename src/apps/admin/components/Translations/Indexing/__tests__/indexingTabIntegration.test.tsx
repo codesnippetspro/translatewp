@@ -155,7 +155,7 @@ describe('Indexing tab (real LanguagesIndexing + real React Query)', () =>
 
         const text = container.textContent ?? '';
         expect(text).toContain('Read my site');
-        expect(text).toContain('Scheduled tasks are running late');
+        expect(text).toContain('not running its scheduled tasks on time');
         expect(text).toContain('Waiting for extraction');
         expect(text).toContain('page_fetch_403');
         expect(text).toContain('Retranslate to try again');

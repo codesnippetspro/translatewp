@@ -59,7 +59,7 @@ $late->setAccessible( true );
 $late->setValue( $cron, true );
 
 $shown = capture( [ $cron, 'render_cron_late_notice' ] );
-assert_true( str_contains( $shown, 'scheduled tasks are running late' ), 'the late-cron notice shows on a TranslateWP screen, got ' . $shown );
+assert_true( str_contains( $shown, 'not running its scheduled tasks on time' ), 'the late-cron notice shows on a TranslateWP screen, got ' . $shown );
 assert_true( str_contains( $shown, 'is-dismissible' ) && str_contains( $shown, 'data-translatewp-dismiss="' . CronFallback::DISMISS_ACTION . '"' ), 'the late-cron notice carries a remembered X' );
 
 $_GET = [ 'page' => 'plugins' ];
@@ -76,7 +76,7 @@ $GLOBALS['wp_test_caps'] = [ 'manage_options' ];
 $cron->handle_dismiss();
 assert_true( '' === capture( [ $cron, 'render_cron_late_notice' ] ), 'an X dismissal of the late-cron notice is remembered' );
 $GLOBALS['wp_test_current_user'] = 2;
-assert_true( str_contains( capture( [ $cron, 'render_cron_late_notice' ] ), 'running late' ), 'another user still sees the late-cron notice' );
+assert_true( str_contains( capture( [ $cron, 'render_cron_late_notice' ] ), 'not running its scheduled tasks on time' ), 'another user still sees the late-cron notice' );
 $GLOBALS['wp_test_current_user'] = 1;
 
 // An X dismissal of the other-plugin notice is remembered, and only a manager can make it.
