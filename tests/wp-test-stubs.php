@@ -756,7 +756,11 @@ function get_option( $name, $default = false ) {
 		: $default;
 }
 
-function update_option( $name, $value ) {
+function update_option( $name, $value, $autoload = null ) {
+	if ( ! empty( $GLOBALS['wp_test_option_update_fail'] ) ) {
+		return false;
+	}
+	$GLOBALS['wp_test_option_autoload'][ (string) $name ] = $autoload;
 	$name = wp_test_option_key( (string) $name );
 	if ( 'translatewp_proxy_state_schema_version' === $name ) {
 		$GLOBALS['wp_test_proxy_schema_version'] = $value;
@@ -782,7 +786,9 @@ function delete_option( $name ) {
 		unset( $GLOBALS['wp_test_options_store'][ $key ] );
 		return $existed;
 	}
-	return true;
+	$existed = array_key_exists( (string) $name, $GLOBALS['wp_test_raw_options'] ?? [] );
+	unset( $GLOBALS['wp_test_raw_options'][ (string) $name ] );
+	return $existed;
 }
 
 if ( ! function_exists( 'add_option' ) ) {
@@ -986,6 +992,12 @@ function get_posts( array $args = [] ) {
 							foreach ( $meta_query as $clause ) {
 								$key   = (string) ( $clause['key'] ?? '' );
 								$value = $clause['value'] ?? null;
+								if ( 'EXISTS' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
+									if ( ! array_key_exists( $key, (array) $post['meta_input'] ) ) {
+										return false;
+									}
+									continue;
+								}
 								if ( '<' === (string) ( $clause['compare'] ?? '=' ) ) {
 									if ( ! array_key_exists( $key, (array) $post['meta_input'] ) || (float) $post['meta_input'][ $key ] >= (float) $value ) {
 										return false;
@@ -1761,7 +1773,7 @@ function wp_remote_get( string $url, array $args = [] ) {
 				[
 					'state'     => $GLOBALS['wp_test_job_states'][ $job_match[1] ] ?? 'open',
 					'createdAt' => '2026-08-15T00:00:00Z',
-				]
+				] + ( isset( $GLOBALS['wp_test_job_failures'][ $job_match[1] ] ) ? [ 'failure' => $GLOBALS['wp_test_job_failures'][ $job_match[1] ] ] : [] )
 			),
 		];
 	}

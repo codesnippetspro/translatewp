@@ -31,7 +31,7 @@ use TranslateWP\Components\TranslationUrl;
  */
 class Indexer {
 	public const JOB_POLL_CURSOR_OPTION = 'translatewp_job_poll_cursor';
-	private const TERMINAL_JOB_OUTCOMES = [ 'done', 'cancelled', 'failed', 'expired', 'unknown' ];
+	private const TERMINAL_JOB_OUTCOMES = [ 'done', 'cancelled', 'failed', 'expired', 'unknown', 'deferred' ];
 
 
 	public const DRAIN_HOOK = 'translatewp_index_queue_drain';
@@ -66,6 +66,10 @@ class Indexer {
 	private const LAST_DRAIN_OPTION = 'translatewp_index_last_drain';
 	private const JOB_POST_TIMEOUT_SECONDS = 30;
 	private const CANCEL_TIMEOUT_SECONDS   = 2;
+	// The service's deferral code and how long a hold may last: at least a minute, at most a day and an hour.
+	public const SERVICE_DEFERRAL_CODE     = 'background_deferred';
+	private const HOLD_MIN_SECONDS         = 60;
+	private const HOLD_MAX_SECONDS         = 90000;
 	private const FALLBACK_LINK_CAP = 50;
 	private const TITLE_CONTEXT_KEY = 'seo:title';
 	private const TITLE_MARKER       = '⟪item_0001⟫';
@@ -824,6 +828,23 @@ class Indexer {
 	}
 
 	/**
+	 * The pages of a job the service handed back are pushed again from their
+	 * reading, as background work, and wait for the hold with the rest. No
+	 * repair counter is spent: this is the service asking, not a page failing.
+	 * A page with no reading cannot be pushed again from here and stays as it is.
+	 */
+	private function requeue_deferred_job( string $job_id, int $retry_after ): void {
+		foreach ( $this->queue->remembered_jobs()[ $job_id ] ?? [] as $row_id ) {
+			$row  = $this->queue->row_identity( (int) $row_id );
+			$read = $this->queue->finished_read_row( $row['object_type'], $row['object_id'] );
+			if ( null !== $read && '' !== $row['language'] ) {
+				$this->fan_out_read_rows( [ $read ], [ $row['language'] ], true, self::BACKGROUND_PURPOSE );
+			}
+		}
+		$this->hold_background_work( $retry_after );
+	}
+
+	/**
 	 * Whether the translation job a row was pushed in has finished. A row with
 	 * no remembered job, or a job the service no longer knows, counts as
 	 * finished; a failed status read does not.
@@ -861,6 +882,12 @@ class Indexer {
 			$state = (string) ( $status['state'] ?? '' );
 			$state = in_array( $state, [ 'finished', 'completed' ], true ) ? 'done' : ( 'canceled' === $state ? 'cancelled' : $state );
 			$state = 'open' === $state || in_array( $state, self::TERMINAL_JOB_OUTCOMES, true ) ? $state : 'unavailable';
+			$failure = is_array( $status['failure'] ?? null ) ? $status['failure'] : [];
+			if ( 'done' === $state && self::SERVICE_DEFERRAL_CODE === (string) ( $failure['code'] ?? '' ) ) {
+				// Groups the service held back past the life of the job are not translated and not failed: their pages go back in line.
+				$state = 'deferred';
+				$this->requeue_deferred_job( $job_id, max( self::HOLD_MIN_SECONDS, min( self::HOLD_MAX_SECONDS, (int) ( $failure['retryAfterSeconds'] ?? 3600 ) ) ) );
+			}
 		}
 		if ( in_array( $state, self::TERMINAL_JOB_OUTCOMES, true ) ) {
 			$this->queue->finish_job( $job_id, $state );
@@ -977,6 +1004,7 @@ class Indexer {
 			'processed' => 0,
 			'failed'    => 0,
 			'released'  => 0,
+			'deferred'  => 0,
 		];
 
 		if ( ! SiteConnection::is_connected() || EngineSwitch::off() ) {
@@ -1062,7 +1090,8 @@ class Indexer {
 		// hash resolves.
 		$site_id = Sites::registered_id();
 		$readiness_items = [];
-		foreach ( $language_rows as &$language_row ) {
+		$claim_keys      = [];
+		foreach ( $language_rows as $row_key => &$language_row ) {
 			if ( self::MISS_OBJECT_TYPE === (string) ( $language_row['object_type'] ?? '' ) ) {
 				$readiness_items[ (int) $language_row['id'] ] = $language_row['items'];
 				continue;
@@ -1083,20 +1112,38 @@ class Indexer {
 			if ( ! empty( $language_row['retranslate'] ) ) {
 				continue;
 			}
-			$owned = [];
-			foreach ( $language_row['items'] as $item ) {
+			$claim_keys[] = $row_key;
+		}
+		unset( $language_row );
+
+		// One claim for the whole batch: the segments of every row, in order. A segment already held, or met earlier in the batch,
+		// stays out of this one.
+		$hashes = [];
+		foreach ( $claim_keys as $row_key ) {
+			foreach ( $language_rows[ $row_key ]['items'] as $item ) {
 				$hash = is_array( $item ) ? (string) ( $item['cache']['hash'] ?? '' ) : '';
 				if ( '' !== $hash ) {
-					$claim = TranslationProxyDedupe::claim_segment( $site_id, $language, $hash );
-					if ( is_wp_error( $claim ) && 'duplicate_segment' === $claim->get_error_code() ) {
+					$hashes[] = $hash;
+				}
+			}
+		}
+		$free = TranslationProxyDedupe::claim_segments( $site_id, $language, $hashes );
+		// Claims that could not be stored do not hold anything back: every segment goes.
+		$free = array_flip( null === $free ? $hashes : $free );
+		foreach ( $claim_keys as $row_key ) {
+			$owned = [];
+			foreach ( $language_rows[ $row_key ]['items'] as $item ) {
+				$hash = is_array( $item ) ? (string) ( $item['cache']['hash'] ?? '' ) : '';
+				if ( '' !== $hash ) {
+					if ( ! isset( $free[ $hash ] ) ) {
 						continue;
 					}
+					unset( $free[ $hash ] );
 				}
 				$owned[] = $item;
 			}
-			$language_row['items'] = $owned;
+			$language_rows[ $row_key ]['items'] = $owned;
 		}
-		unset( $language_row );
 
 		$batch_items = [];
 		$page_titles = [];
@@ -1148,6 +1195,11 @@ class Indexer {
 		}
 
 		$job = $this->create_job( $language, $purpose, $this->request_timeout( $deadline ), null === $deadline ? null : $this->retry_seconds( $deadline ) );
+		if ( 'deferred' === $job['reason'] ) {
+			// The service will not take background work now: the rows keep their place, charged nothing, and wait with the rest.
+			$this->hand_back_rows( $language, $language_rows, $result, (int) $job['retry_after'] );
+			return;
+		}
 		if ( TranslationProRetry::DEADLINE_SPENT === $job['reason'] ) {
 			// The first answer called for a retry and the budget had no time for it: nothing was sent that charges, so the rows wait.
 			$this->defer_rows( $language, $language_rows, $result );
@@ -1198,6 +1250,13 @@ class Indexer {
 			$language,
 			null === $deadline ? null : $this->retry_seconds( $deadline )
 		);
+
+		$batch_hold = is_wp_error( $pushed ) ? self::service_deferral( $pushed ) : null;
+		if ( null !== $batch_hold ) {
+			SiteRequests::post( '/v1/translation/jobs/' . rawurlencode( $job_id ) . '/cancel', [], self::CANCEL_TIMEOUT_SECONDS );
+			$this->hand_back_rows( $language, $language_rows, $result, $batch_hold );
+			return;
+		}
 
 		if ( is_wp_error( $pushed ) && TranslationProRetry::DEADLINE_SPENT === $pushed->get_error_code() ) {
 			SiteRequests::post( '/v1/translation/jobs/' . rawurlencode( $job_id ) . '/cancel', [], self::CANCEL_TIMEOUT_SECONDS );
@@ -1259,6 +1318,16 @@ class Indexer {
 		}
 	}
 
+	/** Gives claimed rows back, uncharged, and holds background work for the time the service asked. */
+	private function hand_back_rows( string $language, array $language_rows, array &$result, int $retry_after ): void {
+		foreach ( $language_rows as $language_row ) {
+			$this->release_row_claims( $language, $language_row['items'] );
+			$this->queue->release( (int) $language_row['id'] );
+			$result['deferred']++;
+		}
+		$this->hold_background_work( $retry_after );
+	}
+
 	/**
 	 * Announce a language's just-pushed rows so the translation store can
 	 * record their source segments for later back-fill from the API cache.
@@ -1281,13 +1350,14 @@ class Indexer {
 	 * visitor miss can re-enqueue the segments after the row fails.
 	 */
 	private function release_row_claims( string $language, array $items ): void {
-		$site_id = Sites::registered_id();
+		$hashes = [];
 		foreach ( $items as $item ) {
 			$hash = (string) ( $item['cache']['hash'] ?? '' );
 			if ( '' !== $hash ) {
-				TranslationProxyDedupe::release_segment( $site_id, $language, $hash );
+				$hashes[] = $hash;
 			}
 		}
+		TranslationProxyDedupe::release_segments( Sites::registered_id(), $language, $hashes );
 	}
 
 	/**
@@ -1301,6 +1371,7 @@ class Indexer {
 			'processed' => 0,
 			'failed'    => 0,
 			'released'  => 0,
+			'deferred'  => 0,
 		];
 
 		if ( ! SiteConnection::is_connected() ) {
@@ -1687,6 +1758,15 @@ class Indexer {
 				];
 			}
 
+			$hold = self::service_deferral( $response );
+			if ( null !== $hold ) {
+				return [
+					'id'          => '',
+					'reason'      => 'deferred',
+					'retry_after' => $hold,
+				];
+			}
+
 			return [
 				'id'     => '',
 				'reason' => self::job_failure_reason( $response ),
@@ -1705,6 +1785,29 @@ class Indexer {
 			'id'     => sanitize_text_field( (string) ( $response['jobId'] ?? '' ) ),
 			'reason' => '',
 		];
+	}
+
+	/**
+	 * The seconds the service asks background work to wait, when its answer is
+	 * the explicit deferral for a spent budget or capacity; null for anything else.
+	 */
+	public static function service_deferral( \WP_Error $error ): ?int {
+		$data    = (array) $error->get_error_data();
+		$payload = is_array( $data['payload'] ?? null ) ? $data['payload'] : [];
+		if ( 429 !== (int) ( $data['status'] ?? 0 ) || self::SERVICE_DEFERRAL_CODE !== (string) ( $payload['code'] ?? '' ) ) {
+			return null;
+		}
+
+		return max( self::HOLD_MIN_SECONDS, min( self::HOLD_MAX_SECONDS, (int) ( $payload['retryAfterSeconds'] ?? 3600 ) ) );
+	}
+
+	/**
+	 * Holds the site's background work for the time the service asked and puts
+	 * the next drain at its end. Nothing in the rows is charged.
+	 */
+	private function hold_background_work( int $retry_after ): void {
+		$this->queue->hold_background( time() + $retry_after );
+		self::schedule_drain( $retry_after );
 	}
 
 	/**

@@ -3,18 +3,25 @@
 namespace TranslateWP\Components;
 
 /**
- * Transient-backed TTL store for the translation proxy: segment dedupe
- * claims, rate-limit counters, and the short-lived job→language map.
- * Core APIs only — WordPress owns expiry (expired transients are purged on
- * access and by core's daily scheduled cleanup). Claim/increment operations
- * are read-modify-write: the rare concurrent double-claim is harmless
- * because the remote API dedupes pushed segments, and a lost counter
- * increment only makes a rate limit marginally more permissive.
+ * TTL store for the translation proxy: segment dedupe claims, rate-limit
+ * counters, and the short-lived job→language map.
+ * Rate-limit counters and the job map are transients: core owns their expiry.
+ * Segment claims are one option per site and language holding every live
+ * claim with its expiry, never one row per segment: a push claims hundreds
+ * of segments and a row each (two with the timeout) filled the options table
+ * until core's daily cleanup. Claim/increment operations are read-modify-write:
+ * the rare concurrent double-claim is harmless because the remote API dedupes
+ * pushed segments, and a lost counter increment only makes a rate limit
+ * marginally more permissive.
  */
 class TranslationProxyStorage {
 
 	private const KEY_PREFIX = 'twp_px_';
 	private const CACHE_GROUP = 'translatewp_proxy';
+	// The claims of one site and language: [ segment hash => time its claim ends ], never autoloaded, pruned at every write.
+	private const CLAIMS_PREFIX = 'twp_px_claims_';
+	// More live claims than this means the oldest give way: the window is a couple of minutes, so this is far above any real push rate.
+	private const CLAIMS_MAX = 20000;
 
 	public static function purge_expired(): void {
 		// Core purges expired transients (on access + daily cleanup).
@@ -29,27 +36,11 @@ class TranslationProxyStorage {
 			);
 		}
 
-		$key = self::segment_claim_key( $site_id, $target_lang, $segment_hash );
-		$ttl = TranslationProxyDedupe::window_seconds();
-
-		// Atomic test-and-set on a persistent object cache (Redis/Memcached):
-		// wp_cache_add fails if the key already exists, closing the
-		// get-then-set race two concurrent misses would otherwise slip
-		// through. The transient is the durable mirror + the fallback when no
-		// persistent cache backend is present.
-		if ( wp_using_ext_object_cache() ) {
-			if ( ! wp_cache_add( $key, 1, self::CACHE_GROUP, $ttl ) ) {
-				return new \WP_Error(
-					'duplicate_segment',
-					'Segment already queued for this site and target language',
-					[ 'status' => 409 ]
-				);
-			}
-			set_transient( $key, 1, $ttl );
-			return true;
+		$owned = self::claim_segments( $site_id, $target_lang, [ $segment_hash ] );
+		if ( null === $owned ) {
+			return self::storage_error( 'Segment claim storage failed' );
 		}
-
-		if ( false !== get_transient( $key ) ) {
+		if ( ! $owned ) {
 			return new \WP_Error(
 				'duplicate_segment',
 				'Segment already queued for this site and target language',
@@ -57,29 +48,105 @@ class TranslationProxyStorage {
 			);
 		}
 
-		if ( ! set_transient( $key, 1, $ttl ) ) {
-			return self::storage_error( 'Segment claim storage failed' );
-		}
-
 		return true;
 	}
 
-	public static function release_segment( string $site_id, string $target_lang, string $segment_hash ): void {
-		if ( '' === $site_id || '' === $target_lang || '' === $segment_hash ) {
-			return;
+	/**
+	 * Claims many segments with one read and one write. Returns the hashes
+	 * that were free (the first of a hash repeated in the list wins), in the
+	 * order given, or null when the claims could not be stored.
+	 */
+	public static function claim_segments( string $site_id, string $target_lang, array $segment_hashes ): ?array {
+		$ttl = TranslationProxyDedupe::window_seconds();
+		$now = time();
+
+		// Atomic test-and-set on a persistent object cache (Redis/Memcached):
+		// wp_cache_add fails if the key already exists, closing the
+		// get-then-set race two concurrent misses would otherwise slip through.
+		if ( wp_using_ext_object_cache() ) {
+			$owned = [];
+			foreach ( $segment_hashes as $hash ) {
+				if ( wp_cache_add( self::segment_claim_key( $site_id, $target_lang, (string) $hash ), 1, self::CACHE_GROUP, $ttl ) ) {
+					$owned[] = (string) $hash;
+				}
+			}
+
+			return $owned;
 		}
 
-		$key = self::segment_claim_key( $site_id, $target_lang, $segment_hash );
-		if ( wp_using_ext_object_cache() ) {
-			wp_cache_delete( $key, self::CACHE_GROUP );
+		$key    = self::claims_key( $site_id, $target_lang );
+		$claims = self::live_claims( $key, $now );
+		$owned  = [];
+		foreach ( $segment_hashes as $hash ) {
+			$hash = (string) $hash;
+			if ( isset( $claims[ $hash ] ) ) {
+				continue;
+			}
+			$claims[ $hash ] = $now + $ttl;
+			$owned[]         = $hash;
 		}
-		delete_transient( $key );
+
+		return $owned && ! self::store_claims( $key, $claims ) ? null : $owned;
+	}
+
+	/** Whether a segment is claimed right now. */
+	public static function segment_claimed( string $site_id, string $target_lang, string $segment_hash ): bool {
+		if ( wp_using_ext_object_cache() ) {
+			return false !== wp_cache_get( self::segment_claim_key( $site_id, $target_lang, $segment_hash ), self::CACHE_GROUP );
+		}
+
+		return isset( self::live_claims( self::claims_key( $site_id, $target_lang ), time() )[ $segment_hash ] );
+	}
+
+	public static function release_segment( string $site_id, string $target_lang, string $segment_hash ): void {
+		self::release_segments( $site_id, $target_lang, [ $segment_hash ] );
 	}
 
 	public static function release_segments( string $site_id, string $target_lang, array $segment_hashes ): void {
-		foreach ( $segment_hashes as $segment_hash ) {
-			self::release_segment( $site_id, $target_lang, (string) $segment_hash );
+		$segment_hashes = array_values( array_filter( array_map( 'strval', $segment_hashes ), static fn( string $hash ): bool => '' !== $hash ) );
+		if ( '' === $site_id || '' === $target_lang || ! $segment_hashes ) {
+			return;
 		}
+
+		if ( wp_using_ext_object_cache() ) {
+			foreach ( $segment_hashes as $hash ) {
+				wp_cache_delete( self::segment_claim_key( $site_id, $target_lang, $hash ), self::CACHE_GROUP );
+			}
+
+			return;
+		}
+
+		$key    = self::claims_key( $site_id, $target_lang );
+		$claims = self::live_claims( $key, time() );
+		$kept   = array_diff_key( $claims, array_flip( $segment_hashes ) );
+		if ( count( $kept ) !== count( $claims ) ) {
+			self::store_claims( $key, $kept );
+		}
+	}
+
+	public static function claims_key( string $site_id, string $target_lang ): string {
+		return self::CLAIMS_PREFIX . substr( md5( $site_id . '|' . $target_lang ), 0, 20 );
+	}
+
+	/** The claims that have not ended. */
+	private static function live_claims( string $key, int $now ): array {
+		$claims = get_option( $key, [] );
+
+		return is_array( $claims ) ? array_filter( $claims, static fn( $ends ): bool => (int) $ends > $now ) : [];
+	}
+
+	private static function store_claims( string $key, array $claims ): bool {
+		if ( ! $claims ) {
+			delete_option( $key );
+
+			return true;
+		}
+		if ( count( $claims ) > self::CLAIMS_MAX ) {
+			asort( $claims );
+			$claims = array_slice( $claims, -self::CLAIMS_MAX, null, true );
+		}
+
+		return update_option( $key, $claims, false ) || get_option( $key, [] ) === $claims;
 	}
 
 	public static function increment_rate_limit( string $bucket, string $site_id, string $client_ip, int $max, int $window_seconds, int $amount = 1, bool $allow_partial = false ) {

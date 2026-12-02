@@ -410,6 +410,6 @@ class EngineStep {
 
 		$result = self::indexer()->drain_tick( $budget ?? (float) self::BUDGET_SECONDS );
 
-		return [ (int) ( $result['processed'] ?? 0 ) + (int) ( $result['failed'] ?? 0 ), $pending ];
+		return [ (int) ( $result['processed'] ?? 0 ) + (int) ( $result['failed'] ?? 0 ) + (int) ( $result['deferred'] ?? 0 ), $pending ];
 	}
 }
