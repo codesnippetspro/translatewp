@@ -102,7 +102,9 @@ qc_check( 3 === count( $claimed ) && $ids === array_column( $claimed, 'id' ), 't
 qc_check( [ [ 'post', $ids ] ] === $GLOBALS['wp_test_meta_cache_primed'], 'their meta is read in one go before the first row is claimed' );
 $GLOBALS['wp_test_meta_cache_primed'] = [];
 $batch                                = $queue->claim_batch( 'push', 5 );
-qc_check( count( $batch ) > 0 && 1 === count( $GLOBALS['wp_test_meta_cache_primed'] ), 'a claimed batch reads its rows meta once' );
+$batch_ids = array_column( $batch, 'id' );
+qc_check( count( $batch ) > 0 && in_array( [ 'post', $batch_ids ], $GLOBALS['wp_test_meta_cache_primed'], true ), 'a claimed batch reads its rows meta once' );
+qc_check( 2 >= count( $GLOBALS['wp_test_meta_cache_primed'] ), 'and the claimed rows checked for staleness are read once, not one by one' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "IndexQueueCountsTest failed with $failures assertion(s)\n" );

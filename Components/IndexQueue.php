@@ -1869,17 +1869,26 @@ class IndexQueue {
 			return null;
 		}
 
-		$keys  = [ self::META_LANGUAGE, self::META_STATUS, self::META_STAGE, self::META_TRANSLATED_AT, self::META_RETRANSLATING, self::META_COLD_RETRIES, self::META_RETRANSLATE ];
-		$joins = '';
-		foreach ( $keys as $index => $key ) {
-			$joins .= $wpdb->prepare( " LEFT JOIN {$wpdb->postmeta} m{$index} ON m{$index}.post_id = p.ID AND m{$index}.meta_key = %s", $key ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		}
-		$number = static fn ( int $index ): string => "CAST(COALESCE(NULLIF(m{$index}.meta_value, ''), '0') AS UNSIGNED) > 0";
-		$sql    = "SELECT COALESCE(m0.meta_value, '') AS language, COALESCE(m1.meta_value, '') AS status, COALESCE(m2.meta_value, '') AS stage,"
-			. " ({$number( 3 )}) AS translated, ({$number( 4 )}) AS retranslating, ({$number( 5 )}) AS cold, ({$number( 6 )}) AS forced, COUNT(*) AS total"
-			. " FROM {$wpdb->posts} p{$joins}"
-			. $wpdb->prepare( ' WHERE p.post_type = %s AND p.post_status = %s', self::POST_TYPE, 'private' ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-			. ' GROUP BY language, status, stage, translated, retranslating, cold, forced';
+		// One pass over the rows' meta: each row is reduced to its seven values first, so a row counts once however many meta rows it has, then the rows are grouped.
+		$text   = static fn ( string $key, string $alias ): string => $wpdb->prepare( "COALESCE(MAX(CASE WHEN m.meta_key = %s THEN m.meta_value END), '') AS {$alias}", $key ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$number = static fn ( string $key, string $alias ): string => $wpdb->prepare( "(COALESCE(MAX(CASE WHEN m.meta_key = %s THEN CAST(COALESCE(NULLIF(m.meta_value, ''), '0') AS UNSIGNED) END), 0) > 0) AS {$alias}", $key ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$keys   = [ self::META_LANGUAGE, self::META_STATUS, self::META_STAGE, self::META_TRANSLATED_AT, self::META_RETRANSLATING, self::META_COLD_RETRIES, self::META_RETRANSLATE ];
+		$in     = implode( ', ', array_map( static fn ( string $key ): string => $wpdb->prepare( '%s', $key ), $keys ) );
+		$inner  = 'SELECT p.ID, ' . implode(
+			', ',
+			[
+				$text( self::META_LANGUAGE, 'language' ),
+				$text( self::META_STATUS, 'status' ),
+				$text( self::META_STAGE, 'stage' ),
+				$number( self::META_TRANSLATED_AT, 'translated' ),
+				$number( self::META_RETRANSLATING, 'retranslating' ),
+				$number( self::META_COLD_RETRIES, 'cold' ),
+				$number( self::META_RETRANSLATE, 'forced' ),
+			]
+		)
+			. " FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key IN ({$in})" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			. $wpdb->prepare( ' WHERE p.post_type = %s AND p.post_status = %s GROUP BY p.ID', self::POST_TYPE, 'private' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$sql    = "SELECT language, status, stage, translated, retranslating, cold, forced, COUNT(*) AS total FROM ({$inner}) rows_ GROUP BY language, status, stage, translated, retranslating, cold, forced"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- a read-only aggregate over the private queue, built from prepared parts.
 		$rows = $wpdb->get_results( $sql, ARRAY_A );
@@ -1921,6 +1930,9 @@ class IndexQueue {
 			]
 		);
 
+		if ( $claimed_ids && function_exists( 'update_meta_cache' ) ) {
+			update_meta_cache( 'post', array_map( 'intval', $claimed_ids ) );
+		}
 		foreach ( $claimed_ids as $post_id ) {
 			$post_id    = (int) $post_id;
 			$claimed_at = (int) get_post_meta( $post_id, self::META_CLAIMED_AT, true );
