@@ -393,16 +393,41 @@ class TranslatedAddresses {
 		return 1 === preg_match( '/[?&](pagename|name|p|page_id|attachment|attachment_id)=/', $query );
 	}
 
-	/** The first words of the rules that answer with something other than a page or post: category, author, shop. */
+	/**
+	 * The first words WordPress and plugins keep for archives, feeds and
+	 * search: those of the rules that answer with something other than a page
+	 * or post, the core ones (category, tag, author, search, post formats),
+	 * the bases the site set for them, and the slugs of public post types and
+	 * taxonomies.
+	 */
 	private static function route_words(): array {
-		$words = [];
+		global $wp_rewrite;
+		$words = [ 'category', 'tag', 'author', 'search', 'type' ];
 		foreach ( self::rewrite_rules() as $pattern => $query ) {
 			if ( ! self::answers_with_a_post( (string) $query ) && 1 === preg_match( '~^([A-Za-z0-9_-]+)(?:/|\$|\(|\?)~', (string) $pattern, $first ) ) {
-				$words[ $first[1] ] = true;
+				$words[] = $first[1];
+			}
+		}
+		foreach ( [ 'category_base', 'tag_base', 'author_base', 'search_base', 'comments_base', 'pagination_base', 'feed_base' ] as $base ) {
+			if ( is_object( $wp_rewrite ) && is_string( $wp_rewrite->$base ?? null ) && '' !== trim( $wp_rewrite->$base, '/' ) ) {
+				$words[] = strtolower( explode( '/', trim( $wp_rewrite->$base, '/' ) )[0] );
+			}
+		}
+		foreach ( [ 'get_post_types', 'get_taxonomies' ] as $registry ) {
+			foreach ( function_exists( $registry ) ? (array) $registry( [ 'public' => true ], 'objects' ) : [] as $type ) {
+				if ( is_object( $type ) ) {
+					$slug    = is_array( $type->rewrite ?? null ) ? (string) ( $type->rewrite['slug'] ?? '' ) : '';
+					$archive = is_string( $type->has_archive ?? null ) ? $type->has_archive : '';
+					foreach ( [ $slug, $archive ] as $word ) {
+						if ( '' !== trim( $word, '/' ) ) {
+							$words[] = strtolower( explode( '/', trim( $word, '/' ) )[0] );
+						}
+					}
+				}
 			}
 		}
 
-		return array_keys( $words );
+		return array_values( array_unique( $words ) );
 	}
 
 	/** Whether the first rule that matches the path answers with something other than a page or post. */

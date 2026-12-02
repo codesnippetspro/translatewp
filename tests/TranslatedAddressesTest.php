@@ -373,6 +373,19 @@ foreach ( [ 'category', 'tag', 'author', 'search', 'type', '2024', 'shop', 'prod
 assert_same( true, TranslatedAddresses::set( 12, 'it', 'contatti' )['ok'], 'An ordinary word is accepted' );
 assert_same( [], array_filter( $store->rows, static fn ( $row ) => 'contatti' !== $row['slug'] ), 'and nothing was stored for the refused ones' );
 
+// --- The core route words are kept even when the rewrite rules are not at hand ---
+$store    = seed();
+$rules    = $GLOBALS['wp_rewrite'];
+$GLOBALS['wp_rewrite'] = new class() {
+	public string $category_base = '/themen/';
+	public array $endpoints      = [];
+};
+foreach ( [ 'category', 'tag', 'author', 'search', 'type', 'themen' ] as $word ) {
+	assert_same( 'reserved', TranslatedAddresses::set( 12, 'it', $word )['error'] ?? '', "'$word' is refused without rewrite rules" );
+}
+assert_same( true, TranslatedAddresses::set( 12, 'it', 'contatti' )['ok'], 'and an ordinary word is accepted' );
+$GLOBALS['wp_rewrite'] = $rules;
+
 // --- A page published later at an address a row holds never shares it ---
 $store = seed();
 TranslatedAddresses::set( 10, 'it', 'chi-siamo' );
