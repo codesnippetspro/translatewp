@@ -240,7 +240,7 @@ class TranslatedAddresses {
 			[
 				'child_of'    => (int) $post->ID,
 				'post_type'   => (string) $post->post_type,
-				'post_status' => 'any',
+				'post_status' => [ 'publish', 'private', 'draft', 'pending', 'future' ],
 			]
 		);
 		if ( ! is_array( $children ) ) {

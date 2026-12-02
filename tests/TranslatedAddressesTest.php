@@ -268,6 +268,10 @@ $active_child = array_values( array_filter( $store->for_object( 11, 'it' ), stat
 assert_same( 'chi-siamo/squadra', $active_child['path'], 'A parent address moves the addresses of its children' );
 assert_same( [ 'locale' => 'it', 'path' => '/about/team/' ], LanguageUrl::split_path( '/it/chi-siamo/squadra/' ), 'The child resolves under the parent address' );
 assert_same( [ 'locale' => 'it', 'path' => '/about/team/' ], LanguageUrl::split_path( '/it/about/squadra/' ), 'and under its old address' );
+TranslatedAddresses::set( 10, 'it', 'noi' );
+$active_child = array_values( array_filter( $store->for_object( 11, 'it' ), static fn ( $row ) => 'active' === $row['status'] ) )[0];
+assert_same( 'noi/squadra', $active_child['path'], 'The child follows its parent again when the parent is renamed once more' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/team/' ], LanguageUrl::split_path( '/it/chi-siamo/squadra/' ), 'and the previous parent address still reaches it' );
 
 // --- A parent whose source segment is percent-encoded, as WordPress stores a non-Latin slug ---
 $store = seed();

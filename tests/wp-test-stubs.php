@@ -2254,6 +2254,11 @@ function is_post_type_hierarchical( $type ): bool {
 }
 
 function get_pages( $args = [] ) {
+	foreach ( (array) ( $args['post_status'] ?? 'publish' ) as $status ) {
+		if ( ! in_array( $status, [ 'publish', 'private', 'draft', 'pending', 'future', 'trash', 'inherit', 'auto-draft' ], true ) ) {
+			return false;
+		}
+	}
 	$found = [];
 	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
 		$candidate = get_post( (int) $post['ID'] );
