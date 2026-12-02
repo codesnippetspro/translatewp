@@ -100,7 +100,9 @@ class KeepWarm {
 		$modified_at = self::modified_at( $post_id );
 		$queue       = new IndexQueue();
 
-		if ( null !== $queue->reread_for_rewarm( $post_type, $post_id, $url, $page_title, $modified_at ) ) {
+		$purpose = Indexer::automatic_purpose();
+
+		if ( null !== $queue->reread_for_rewarm( $post_type, $post_id, $url, $page_title, $modified_at, $purpose ) ) {
 			return;
 		}
 
@@ -115,6 +117,7 @@ class KeepWarm {
 				'page_title'  => $page_title,
 				'language'    => $language,
 				'priority'    => Indexer::PRIORITY_DEFAULT,
+				'purpose'     => $purpose,
 			];
 		}
 

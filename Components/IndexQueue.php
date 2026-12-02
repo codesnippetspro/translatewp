@@ -63,6 +63,8 @@ class IndexQueue {
 	private const META_RETRANSLATING = '_twp_retranslating';
 	// A read row re-queued because its page changed; its next reading is translated.
 	private const META_TRANSLATE_ON_READ = '_twp_translate_on_read';
+	// Its value when somebody asked for the re-reading; an automatic one holds its purpose instead.
+	private const TRANSLATE_ON_READ_ASKED = '1';
 	// The lexicon and localizer versions a finished row was translated under.
 	private const META_LEXICON_VERSION   = '_twp_lexicon_version';
 	private const META_LOCALIZER_VERSION = '_twp_localizer_version';
@@ -285,11 +287,22 @@ class IndexQueue {
 		return $inserted;
 	}
 
+	/** What the next pass of a row is for: the purpose an automatic producer names, none for work somebody asked for. */
+	private function mark_purpose( int $id, string $purpose ): void {
+		if ( '' === $purpose ) {
+			delete_post_meta( $id, self::META_PURPOSE );
+		} else {
+			update_post_meta( $id, self::META_PURPOSE, $purpose );
+		}
+	}
+
 	/**
 	 * Rewarm path (save_post): revive done/dead rows for a changed object.
 	 * Rows that never existed stay absent — the miss path serves that
 	 * content on first visit. Live pending/claimed rows stay untouched, and so
 	 * do rows last indexed at or after $modified_at (the object's last save).
+	 * A row's `purpose` says what the revived pass is for; none means work
+	 * somebody asked for.
 	 */
 	public function enqueue_rewarm( array $rows, int $modified_at = 0 ): int {
 		$inserted = 0;
@@ -319,7 +332,7 @@ class IndexQueue {
 			update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
 			update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 			update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
-			delete_post_meta( $existing_id, self::META_PURPOSE );
+			$this->mark_purpose( $existing_id, (string) ( $row['purpose'] ?? '' ) );
 			update_post_meta( $existing_id, self::META_URL, (string) $row['url'] );
 			delete_post_meta( $existing_id, self::META_CLAIMED_AT );
 			delete_post_meta( $existing_id, self::META_STARTED_AT );
@@ -375,7 +388,7 @@ class IndexQueue {
 							self::META_FAIL_REASON => '',
 							self::META_RETRANSLATE => 1,
 							self::META_RETRANSLATING => 1,
-						],
+						] + ( '' !== (string) ( $row['purpose'] ?? '' ) ? [ self::META_PURPOSE => (string) $row['purpose'] ] : [] ),
 					],
 					false
 				);
@@ -387,7 +400,7 @@ class IndexQueue {
 			}
 
 			update_post_meta( $existing_id, self::META_RETRANSLATE, 1 );
-			delete_post_meta( $existing_id, self::META_PURPOSE );
+			$this->mark_purpose( $existing_id, (string) ( $row['purpose'] ?? '' ) );
 			update_post_meta( $existing_id, self::META_RETRANSLATING, 1 );
 			if ( empty( $row['self_heal'] ) ) {
 				delete_post_meta( $existing_id, self::META_COLD_RETRIES );
@@ -1181,7 +1194,7 @@ class IndexQueue {
 	 * (its last save), and true when a new reading is queued or already under
 	 * way.
 	 */
-	public function reread_for_rewarm( string $object_type, int $object_id, string $url, string $page_title, int $modified_at ): ?bool {
+	public function reread_for_rewarm( string $object_type, int $object_id, string $url, string $page_title, int $modified_at, string $purpose = '' ): ?bool {
 		$read_id = $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
 		if ( null === $read_id ) {
 			return null;
@@ -1206,24 +1219,28 @@ class IndexQueue {
 			);
 		}
 
-		update_post_meta( $read_id, self::META_TRANSLATE_ON_READ, 1 );
+		// The mark says what the translation that follows the reading is for.
+		update_post_meta( $read_id, self::META_TRANSLATE_ON_READ, '' === $purpose ? self::TRANSLATE_ON_READ_ASKED : $purpose );
 
 		return true;
 	}
 
 	/**
 	 * The read row just finished reading when its page was queued by a
-	 * rewarm, with the rewarm mark cleared; null for any other row.
+	 * rewarm, with the rewarm mark cleared and the purpose it was made for
+	 * (empty when somebody asked); null for any other row.
 	 */
 	public function take_translate_on_read( int $id ): ?array {
-		if ( '' === (string) get_post_meta( $id, self::META_TRANSLATE_ON_READ, true )
-			|| self::STATUS_DONE !== $this->row_status( $id ) ) {
+		$mark = (string) get_post_meta( $id, self::META_TRANSLATE_ON_READ, true );
+		if ( '' === $mark || self::STATUS_DONE !== $this->row_status( $id ) ) {
 			return null;
 		}
 
 		delete_post_meta( $id, self::META_TRANSLATE_ON_READ );
 
-		return $this->is_finished_read_row( $id ) ? $this->read_row( $id ) : null;
+		return $this->is_finished_read_row( $id )
+			? $this->read_row( $id ) + [ 'purpose' => self::TRANSLATE_ON_READ_ASKED === $mark ? '' : $mark ]
+			: null;
 	}
 
 	/**
@@ -1668,13 +1685,14 @@ class IndexQueue {
 			delete_post_meta( $post_id, self::META_DEAD_RETRIES );
 			delete_post_meta( $post_id, self::META_COLD_RETRIES );
 			delete_post_meta( $post_id, self::META_COLD_EXHAUSTED );
+			delete_post_meta( $post_id, self::META_PURPOSE );
 			$revived++;
 		}
 
 		return $revived;
 	}
 
-	public function requeue_cold( array $rows, int $max_attempts ): array {
+	public function requeue_cold( array $rows, int $max_attempts, string $purpose = '' ): array {
 		$requeued = 0;
 		$failed   = 0;
 		foreach ( $rows as $row ) {
@@ -1684,7 +1702,7 @@ class IndexQueue {
 			}
 			$requeued += $this->enqueue_retranslate(
                 [
-					$row + [
+					[ 'purpose' => $purpose ] + $row + [
 						'priority' => 100,
 						'self_heal' => true,
 					],
@@ -1753,7 +1771,7 @@ class IndexQueue {
 		}
 	}
 
-	public function retry_dead_automatically( int $max_attempts, int $backoff_seconds, int $now ): int {
+	public function retry_dead_automatically( int $max_attempts, int $backoff_seconds, int $now, string $purpose = '' ): int {
 		$revived = 0;
 		foreach ( $this->all_row_ids() as $post_id ) {
 			if ( self::STATUS_DEAD !== $this->row_status( $post_id ) || ! $this->is_target_row( $post_id )
@@ -1766,6 +1784,7 @@ class IndexQueue {
 				continue;
 			}
 			update_post_meta( $post_id, self::META_DEAD_RETRIES, $attempts + 1 );
+			$this->mark_purpose( $post_id, $purpose );
 			$payload = self::decode_payload( (string) get_post_field( 'post_content', $post_id ) );
 			update_post_meta( $post_id, self::META_STAGE, 0 < strlen( trim( $payload ) ) ? self::STAGE_PUSH : self::STAGE_EXTRACT );
 			update_post_meta( $post_id, self::META_STATUS, self::STATUS_PENDING );
@@ -1794,6 +1813,7 @@ class IndexQueue {
 		update_post_meta( $id, self::META_FAIL_REASON, '' );
 		update_post_meta( $id, self::META_CLAIMED_AT, $this->now() );
 		delete_post_meta( $id, self::META_STARTED_AT );
+		delete_post_meta( $id, self::META_PURPOSE );
 		$this->mark_started( $id );
 		wp_update_post(
 			[

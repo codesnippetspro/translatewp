@@ -2,6 +2,7 @@
 
 namespace TranslateWP\Functionality;
 
+use TranslateWP\Components\DemandReads;
 use TranslateWP\Components\PlainText;
 use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\PageCachePurge;
@@ -275,6 +276,16 @@ class Indexer {
 		}
 
 		return $queued;
+	}
+
+	/**
+	 * What the work the site makes for itself is for: refilling and repairing
+	 * pages nobody asked for is background work whenever the demand engine is
+	 * on, and carries the purpose to every drain that sends it. Work somebody
+	 * asked for carries none.
+	 */
+	public static function automatic_purpose(): string {
+		return DemandReads::enabled() ? self::BACKGROUND_PURPOSE : '';
 	}
 
 	/**
@@ -634,7 +645,8 @@ class Indexer {
 
 	/**
 	 * A page read again because it changed is translated again as soon as the
-	 * new reading lands; unchanged text hits the service cache.
+	 * new reading lands; unchanged text hits the service cache. The rows keep
+	 * the purpose the re-reading was asked for.
 	 */
 	private function translate_reread_page( int $id ): void {
 		$read_row = $this->queue->take_translate_on_read( $id );
@@ -643,7 +655,7 @@ class Indexer {
 		}
 
 		$languages = $this->target_languages( null );
-		if ( $languages && $this->fan_out_read_rows( [ $read_row ], $languages, true ) > 0 ) {
+		if ( $languages && $this->fan_out_read_rows( [ $read_row ], $languages, true, (string) $read_row['purpose'] ) > 0 ) {
 			self::schedule_drain();
 			LoopbackKick::fire();
 		}
@@ -795,11 +807,11 @@ class Indexer {
 				++$result['failed'];
 				continue;
 			}
-			$result['requeued'] += $this->fan_out_read_rows( [ $read_row ], [ (string) $row['language'] ], true );
+			$result['requeued'] += $this->fan_out_read_rows( [ $read_row ], [ (string) $row['language'] ], true, self::automatic_purpose() );
 		}
 
 		if ( $reextract ) {
-			$fallback            = $this->queue->requeue_cold( $reextract, $max_attempts );
+			$fallback            = $this->queue->requeue_cold( $reextract, $max_attempts, self::automatic_purpose() );
 			$result['requeued'] += $fallback['requeued'];
 			$result['failed']   += $fallback['failed'];
 		}
@@ -895,7 +907,7 @@ class Indexer {
 	}
 
 	public function retry_dead_automatically( int $max_attempts, int $backoff_seconds, int $now ): int {
-		$revived = $this->queue->retry_dead_automatically( $max_attempts, $backoff_seconds, $now );
+		$revived = $this->queue->retry_dead_automatically( $max_attempts, $backoff_seconds, $now, self::automatic_purpose() );
 		if ( $revived > 0 ) {
 			self::schedule_drain();
 			LoopbackKick::fire();
@@ -1135,7 +1147,12 @@ class Indexer {
 			return;
 		}
 
-		$job = $this->create_job( $language, $purpose, $this->request_timeout( $deadline ) );
+		$job = $this->create_job( $language, $purpose, $this->request_timeout( $deadline ), null === $deadline ? null : $this->retry_seconds( $deadline ) );
+		if ( TranslationProRetry::DEADLINE_SPENT === $job['reason'] ) {
+			// The first answer called for a retry and the budget had no time for it: nothing was sent that charges, so the rows wait.
+			$this->defer_rows( $language, $language_rows, $result );
+			return;
+		}
 		if ( '' === $job['id'] ) {
 			foreach ( $language_rows as $language_row ) {
 				$this->release_row_claims( $language, $language_row['items'] );
@@ -1178,8 +1195,15 @@ class Indexer {
 			'/v1/translation/jobs/' . rawurlencode( $job_id ) . '/batches',
 			$batch_body,
 			$this->request_timeout( $deadline ),
-			$language
+			$language,
+			null === $deadline ? null : $this->retry_seconds( $deadline )
 		);
+
+		if ( is_wp_error( $pushed ) && TranslationProRetry::DEADLINE_SPENT === $pushed->get_error_code() ) {
+			SiteRequests::post( '/v1/translation/jobs/' . rawurlencode( $job_id ) . '/cancel', [], self::CANCEL_TIMEOUT_SECONDS );
+			$this->defer_rows( $language, $language_rows, $result );
+			return;
+		}
 
 		if ( is_wp_error( $pushed ) ) {
 			$reason = TranslationProviderFailure::reason( $pushed, $pushed->get_error_code() );
@@ -1207,17 +1231,23 @@ class Indexer {
 		$this->announce_pushed_rows( $language, $store_rows );
 	}
 
+	/** A call starts only with a whole second of the budget left, so none outlasts it. */
 	private function out_of_time( ?float $deadline ): bool {
-		return null !== $deadline && ( $this->clock )() >= $deadline;
+		return null !== $deadline && ( $this->clock )() > $deadline - 1;
 	}
 
-	/** The request timeout: the usual one, or what is left of the drain's budget when that is less (at least a second). */
+	/** The request timeout: the usual one, or the whole seconds left of the drain's budget when that is less. */
 	private function request_timeout( ?float $deadline ): int {
 		if ( null === $deadline ) {
 			return self::JOB_POST_TIMEOUT_SECONDS;
 		}
 
-		return (int) max( 1, min( self::JOB_POST_TIMEOUT_SECONDS, ceil( $deadline - ( $this->clock )() ) ) );
+		return (int) max( 1, min( self::JOB_POST_TIMEOUT_SECONDS, floor( $deadline - ( $this->clock )() ) ) );
+	}
+
+	/** What each retry inside a job or batch post may take: the seconds left, none once the budget is spent. */
+	private function retry_seconds( ?float $deadline ): callable {
+		return fn (): int => $this->out_of_time( $deadline ) ? 0 : $this->request_timeout( $deadline );
 	}
 
 	/** Gives claimed rows back to the queue without charging an attempt; their dedupe claims are released too. */
@@ -1627,7 +1657,7 @@ class Indexer {
 	 *
 	 * @return array{id:string,reason:string}
 	 */
-	private function create_job( string $language, ?string $purpose = null, int $timeout = self::JOB_POST_TIMEOUT_SECONDS ): array {
+	private function create_job( string $language, ?string $purpose = null, int $timeout = self::JOB_POST_TIMEOUT_SECONDS, ?callable $seconds_left = null ): array {
 		$request = [
 			// The visitor pipeline fingerprints with the site default
 			// locale as sourceLang — the warm-up must match it.
@@ -1644,10 +1674,19 @@ class Indexer {
 		$response = TranslationProRetry::post(
 			'/v1/translation/jobs',
 			$job_body,
-			$timeout
+			$timeout,
+			'',
+			$seconds_left
 		);
 
 		if ( is_wp_error( $response ) ) {
+			if ( TranslationProRetry::DEADLINE_SPENT === $response->get_error_code() ) {
+				return [
+					'id'     => '',
+					'reason' => TranslationProRetry::DEADLINE_SPENT,
+				];
+			}
+
 			return [
 				'id'     => '',
 				'reason' => self::job_failure_reason( $response ),

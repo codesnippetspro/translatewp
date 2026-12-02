@@ -1,0 +1,203 @@
+<?php
+
+declare(strict_types=1);
+
+// Pages the site refills or repairs on its own keep their background purpose through every drain while the
+// demand engine is on: a rewarm after a save, a repair of a cold or dead page. Work somebody asked for stays
+// ordinary, and with the engine off nothing carries a purpose, as before.
+
+use TranslateWP\Components\DemandReads;
+use TranslateWP\Components\EngineLock;
+use TranslateWP\Components\EngineStep;
+use TranslateWP\Components\IndexQueue;
+use TranslateWP\Components\Options;
+use TranslateWP\Functionality\Indexer;
+use TranslateWP\Functionality\KeepWarm;
+
+require dirname( __DIR__ ) . '/vendor/autoload.php';
+require_once __DIR__ . '/wp-test-stubs.php';
+
+$failures = 0;
+
+function rp_check( bool $condition, string $message ): void {
+	global $failures;
+	if ( ! $condition ) {
+		fwrite( STDERR, $message . "\n" );
+		++$failures;
+	}
+}
+
+function rp_site( bool $engine ): IndexQueue {
+	wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 'test-only', 'connection_status' => 'connected' ] ] );
+	Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ], 'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => true, 'default' => false ] ] );
+	$GLOBALS['wp_test_permalinks'][7] = 'https://example.com/p7/';
+	if ( $engine ) {
+		add_filter( 'translatewp_demand_reads', static fn(): bool => true );
+	}
+	EngineLock::$clock  = static fn(): int => 1790000000;
+	$queue              = new IndexQueue();
+	DemandReads::$queue = $queue;
+
+	return $queue;
+}
+
+function rp_row( int $id = 7, string $language = 'fr', string $purpose = '' ): array {
+	return [ 'object_type' => 'post', 'object_id' => $id, 'url' => 'https://example.com/p' . $id . '/', 'page_title' => 'Page ' . $id, 'language' => $language, 'priority' => 100, 'purpose' => $purpose, 'payload' => wp_json_encode( [ [ 'groupId' => 'g' . $id, 'markerPayload' => '⟪item_0001⟫Distinct public text ' . $id, 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ] ) ];
+}
+
+/** A finished translation, as a page that was pushed and translated before. */
+function rp_done( IndexQueue $queue, int $id = 7, string $language = 'fr' ): int {
+	$row = $queue->enqueue_push( rp_row( $id, $language ) );
+	$queue->claim_rows( [ $row ] );
+	$queue->complete( $row );
+
+	return (int) $row;
+}
+
+/** A page that failed its last attempt: dead. */
+function rp_dead( IndexQueue $queue, int $row ): void {
+	for ( $attempt = 0; $attempt < IndexQueue::MAX_ATTEMPTS; $attempt++ ) {
+		$queue->claim_rows( [ $row ] );
+		$queue->fail( $row, 'job_create_failed' );
+	}
+	rp_check( IndexQueue::STATUS_DEAD === (string) get_post_meta( $row, '_twp_status', true ), 'a page that failed its last attempt is dead' );
+}
+
+function rp_purpose( int $row ): string {
+	return (string) get_post_meta( $row, '_twp_purpose', true );
+}
+
+function rp_jobs(): array {
+	return array_values( array_filter( $GLOBALS['wp_test_remote_posts'] ?? [], static fn( array $r ): bool => '/v1/translation/jobs' === $r['path'] ) );
+}
+
+function rp_batches(): int {
+	return count( array_filter( $GLOBALS['wp_test_remote_posts'] ?? [], static fn( array $r ): bool => false !== strpos( $r['path'], '/batches' ) ) );
+}
+
+function rp_items( string $text = 'Changed public text.' ): array {
+	return [ [ 'groupId' => 'new', 'markerPayload' => '⟪item_0001⟫' . $text, 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ];
+}
+
+/** The page row the rewarm revived, claimed and given its new extraction, ready to be pushed. */
+function rp_rewarmed( IndexQueue $queue, int $row ): void {
+	$claimed = $queue->claim_rows( [ $row ] );
+	rp_check( 1 === count( $claimed ), 'the revived row can be claimed' );
+	rp_check( $queue->append_extraction( $row, rp_items(), true ), 'its extraction advances it to the push stage' );
+}
+
+// --- A rewarm after a save: the purpose reaches the job through the cron drain and through the engine's own step ---
+foreach ( [ 'cron', 'step' ] as $driver ) {
+	foreach ( [ 'echoed', 'not echoed' ] as $echo ) {
+		$queue = rp_site( true );
+		$row   = rp_done( $queue );
+		( new KeepWarm( 'translatewp', '1.0' ) )->rewarm_saved_object( 7, 'post' );
+		rp_check( 'background_refresh' === rp_purpose( $row ), "$driver/$echo: the revived row says what it is for, got '" . rp_purpose( $row ) . "'" );
+		rp_rewarmed( $queue, $row );
+		rp_check( 'background_refresh' === rp_purpose( $row ), "$driver/$echo: the purpose survives the extraction" );
+
+		$GLOBALS['wp_test_remote_posts']           = [];
+		$GLOBALS['wp_test_job_purpose_not_echoed'] = 'not echoed' === $echo;
+		'cron' === $driver ? ( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 ) : EngineStep::run();
+		$jobs = rp_jobs();
+		unset( $GLOBALS['wp_test_job_purpose_not_echoed'] );
+		rp_check( 1 === count( $jobs ) && 'background_refresh' === ( $jobs[0]['body']['purpose'] ?? '' ), "$driver/$echo: the rewarm's job opens as background work" );
+		rp_check( ( 'echoed' === $echo ? 1 : 0 ) === rp_batches(), "$driver/$echo: its batch follows the echo, got " . rp_batches() );
+	}
+}
+
+// --- With the engine off the rewarm is the ordinary work it always was ---
+$queue = rp_site( false );
+$row   = rp_done( $queue );
+( new KeepWarm( 'translatewp', '1.0' ) )->rewarm_saved_object( 7, 'post' );
+rp_rewarmed( $queue, $row );
+$GLOBALS['wp_test_remote_posts'] = [];
+( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
+$jobs = rp_jobs();
+rp_check( '' === rp_purpose( $row ) && 1 === count( $jobs ) && ! isset( $jobs[0]['body']['purpose'] ) && 1 === rp_batches(), 'engine off: the rewarm carries no purpose and is sent as before' );
+
+// --- A page that was read: the rewarm reads it again and the translation that follows keeps the purpose ---
+function rp_read_page( IndexQueue $queue, int $id = 7 ): int {
+	$queue->enqueue_read( [ [ 'object_type' => 'post', 'object_id' => $id, 'url' => 'https://example.com/p' . $id . '/', 'page_title' => 'Page ' . $id, 'priority' => 1 ] ] );
+	$claimed = $queue->claim_batch( IndexQueue::STAGE_EXTRACT, 10 );
+	$read    = (int) $claimed[0]['id'];
+	$queue->append_extraction( $read, rp_items( 'First reading.' ), true );
+
+	return $read;
+}
+foreach ( [ 'engine on' => true, 'engine off' => false ] as $label => $engine ) {
+	foreach ( [ 'a rewarm after a save' => 'rewarm', 'a manual re-read' => 'manual' ] as $what => $how ) {
+		$queue = rp_site( $engine );
+		$read  = rp_read_page( $queue );
+		$row   = rp_done( $queue );
+		if ( 'rewarm' === $how ) {
+			( new KeepWarm( 'translatewp', '1.0' ) )->rewarm_saved_object( 7, 'post' );
+		} else {
+			$queue->reread_for_rewarm( 'post', 7, 'https://example.com/p7/', 'Page 7', 0 );
+		}
+		$claimed = $queue->claim_batch( IndexQueue::STAGE_EXTRACT, 10 );
+		rp_check( 1 === count( $claimed ) && $read === (int) $claimed[0]['id'], "$label, $what: the page is read again" );
+		( new Indexer( '', '', $queue, null, false ) )->submit_extraction( $read, rp_items( 'Second reading.' ), true );
+		$expected = $engine && 'rewarm' === $how ? 'background_refresh' : '';
+		rp_check( $expected === rp_purpose( $row ), "$label, $what: the translation that follows is " . ( '' === $expected ? 'ordinary' : 'background work' ) . ", got '" . rp_purpose( $row ) . "'" );
+	}
+}
+
+// --- Repair the site starts itself: a cold page, a page that died ---
+foreach ( [ 'engine on' => true, 'engine off' => false ] as $label => $engine ) {
+	$expected = $engine ? 'background_refresh' : '';
+
+	// A cold page with a reading is pushed again from it.
+	$queue = rp_site( $engine );
+	rp_read_page( $queue );
+	$row = rp_done( $queue );
+	$cold = [ [ 'id' => $row, 'object_type' => 'post', 'object_id' => 7, 'url' => 'https://example.com/p7/', 'page_title' => 'Page 7', 'language' => 'fr', 'priority' => 100 ] ];
+	( new Indexer( '', '', $queue, null, false ) )->self_heal_cold( $cold, 3 );
+	rp_check( $expected === rp_purpose( $row ), "$label: a cold page pushed again from its reading is " . ( $engine ? 'background work' : 'ordinary' ) . ", got '" . rp_purpose( $row ) . "'" );
+
+	// A cold page with no reading is extracted again.
+	$queue = rp_site( $engine );
+	$row   = rp_done( $queue );
+	$cold  = [ [ 'id' => $row, 'object_type' => 'post', 'object_id' => 7, 'url' => 'https://example.com/p7/', 'page_title' => 'Page 7', 'language' => 'fr', 'priority' => 100 ] ];
+	( new Indexer( '', '', $queue, null, false ) )->self_heal_cold( $cold, 3 );
+	rp_check( $expected === rp_purpose( $row ), "$label: a cold page extracted again is " . ( $engine ? 'background work' : 'ordinary' ) . ", got '" . rp_purpose( $row ) . "'" );
+
+	// A page that died is revived on its own once its back-off has passed.
+	$queue = rp_site( $engine );
+	$row   = (int) $queue->enqueue_push( rp_row( 7, 'fr', $engine ? '' : 'background_refresh' ) );
+	rp_dead( $queue, $row );
+	( new Indexer( '', '', $queue, null, false ) )->retry_dead_automatically( 3, 0, time() + 3600 );
+	rp_check( $expected === rp_purpose( $row ), "$label: a page revived on its own is " . ( $engine ? 'background work' : 'ordinary' ) . ", got '" . rp_purpose( $row ) . "'" );
+}
+
+// --- Work somebody asked for is ordinary, whatever the row carried before ---
+$queue = rp_site( true );
+
+$row = (int) $queue->enqueue_push( rp_row( 7, 'fr', 'background_refresh' ) );
+rp_dead( $queue, $row );
+rp_check( 'background_refresh' === rp_purpose( $row ), 'precondition: the dead page still carries its purpose' );
+( new Indexer( '', '', $queue, null, false ) )->retry_failed();
+rp_check( '' === rp_purpose( $row ), "an operator's retry of failed pages is ordinary, got '" . rp_purpose( $row ) . "'" );
+
+$row = (int) $queue->enqueue_push( rp_row( 8, 'fr', 'background_refresh' ) );
+rp_dead( $queue, $row );
+rp_check( null !== $queue->revive_failed_row( $row ), 'precondition: the dead page is revived' );
+rp_check( '' === rp_purpose( $row ), "an operator's retry of one page is ordinary, got '" . rp_purpose( $row ) . "'" );
+
+$row = (int) $queue->enqueue_push( rp_row( 9, 'fr', 'background_refresh' ) );
+( new Indexer( '', '', $queue, null, false ) )->retranslate( [ [ 'object_type' => 'post', 'object_id' => 9, 'url' => 'https://example.com/p9/', 'page_title' => 'Page 9', 'language' => 'fr', 'priority' => 100 ] ] );
+rp_check( '' === rp_purpose( $row ), "an operator's retranslation is ordinary, got '" . rp_purpose( $row ) . "'" );
+
+$queue->enqueue_retranslate( [ [ 'object_type' => 'post', 'object_id' => 10, 'url' => 'https://example.com/p10/', 'page_title' => 'Page 10', 'language' => 'fr', 'priority' => 100 ] ] );
+$new = array_values( array_filter( $queue->list_rows(), static fn( array $r ): bool => 10 === (int) $r['object_id'] ) );
+rp_check( 1 === count( $new ) && '' === rp_purpose( (int) $new[0]['id'] ), 'a retranslation of a page with no row yet is ordinary' );
+
+$queue->enqueue_retranslate( [ [ 'object_type' => 'post', 'object_id' => 11, 'url' => 'https://example.com/p11/', 'page_title' => 'Page 11', 'language' => 'fr', 'priority' => 100, 'purpose' => 'background_refresh' ] ] );
+$new = array_values( array_filter( $queue->list_rows(), static fn( array $r ): bool => 11 === (int) $r['object_id'] ) );
+rp_check( 1 === count( $new ) && 'background_refresh' === rp_purpose( (int) $new[0]['id'] ), 'and a new row made by an automatic producer keeps its purpose' );
+
+if ( $failures > 0 ) {
+	fwrite( STDERR, "EngineRefillPurposeTest: {$failures} assertion(s) failed\n" );
+	exit( 1 );
+}
+echo "EngineRefillPurposeTest: all assertions passed\n";
