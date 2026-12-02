@@ -3,6 +3,7 @@
 namespace TranslateWP\Functionality;
 
 use TranslateWP\Components\AdminNotices;
+use TranslateWP\Components\AfterResponse;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\SiteConnection;
 use TranslateWP\Components\TranslationStore;
@@ -66,7 +67,7 @@ class CronFallback {
 
 	public function __construct( $plugin_name = '', $plugin_version = '', ?callable $after_response = null ) {
 		unset( $plugin_name, $plugin_version );
-		$this->after_response = $after_response ?? self::response_deferral();
+		$this->after_response = $after_response ?? AfterResponse::runner();
 
 		add_action( 'template_redirect', [ $this, 'maybe_run_on_front_end' ] );
 		add_action( 'admin_init', [ $this, 'maybe_run_in_admin' ] );
@@ -102,23 +103,6 @@ class CronFallback {
 		$this->throttle();
 		$this->announced_late = true;
 		$this->run_batch();
-	}
-
-	private static function response_deferral(): ?callable {
-		foreach ( [ 'fastcgi_finish_request', 'litespeed_finish_request' ] as $finish ) {
-			if ( function_exists( $finish ) ) {
-				return static function ( callable $work ) use ( $finish ): void {
-					register_shutdown_function(
-						static function () use ( $finish, $work ): void {
-							$finish();
-							$work();
-						}
-					);
-				};
-			}
-		}
-
-		return null;
 	}
 
 	/**
