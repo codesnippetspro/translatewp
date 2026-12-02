@@ -1927,65 +1927,69 @@ class IndexQueue {
 	}
 
 	/**
-	 * Moves a row from pending to claimed only if it is still pending in the
+	 * Moves a row from pending to claimed only if its status is pending in the
 	 * database at that moment, so two drains can never both own it whatever each
 	 * has cached about it. True when this call took it.
 	 */
 	private function take_pending_row( int $post_id ): bool {
-		global $wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the claim must be a conditional write that no cached read can stand in for.
-		$taken = $wpdb->update(
-			$wpdb->postmeta,
-			[ 'meta_value' => self::STATUS_CLAIMED ], // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-			[
-				'post_id'    => $post_id,
-				'meta_key'   => self::META_STATUS, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-				'meta_value' => self::STATUS_PENDING, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-			]
-		);
-		wp_cache_delete( $post_id, 'post_meta' );
-
-		return is_int( $taken ) && $taken > 0;
+		return $this->set_status_if( $post_id, self::STATUS_PENDING, self::STATUS_CLAIMED );
 	}
 
 	/**
-	 * Puts a claimed row back to pending when its claim is older than the cutoff,
-	 * reading the claim time from the database and changing the row only while that
-	 * same claim is still there: a claim renewed by another drain in between stays.
+	 * Changes a row's status from $from to $to in one conditional write that
+	 * holds only while the row's first stored status (the one get_post_meta
+	 * returns) is exactly $from, compared byte for byte.
+	 */
+	private function set_status_if( int $post_id, string $from, string $to ): bool {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the status change must be a conditional write that no cached read can stand in for.
+		$changed = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->postmeta} s SET s.meta_value = %s WHERE s.post_id = %d AND s.meta_key = %s AND s.meta_value = BINARY %s AND s.meta_id = ( SELECT first_id FROM ( SELECT MIN(meta_id) AS first_id FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ) first_status )",
+				$to,
+				$post_id,
+				self::META_STATUS,
+				$from,
+				$post_id,
+				self::META_STATUS
+			)
+		);
+		wp_cache_delete( $post_id, 'post_meta' );
+
+		return is_int( $changed ) && $changed > 0;
+	}
+
+	/**
+	 * Puts a claimed row back to pending when its claim is older than the cutoff.
+	 * The claim time is read from the database and deleted first, exactly as read:
+	 * only one reclaimer can delete it, and once it is gone the row counts as
+	 * freshly claimed to everyone else. Only that reclaimer then sets the status
+	 * back, so the claim a later drain takes is never reset by a reclaimer that
+	 * read the old time. A claim with no time yet is a claim just made.
 	 */
 	private function reclaim_if_stale( int $post_id, int $cutoff ): void {
 		global $wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- an uncached read of the claim time, the authority for the write below.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- an uncached read of the claim time, the authority for the writes below.
 		$stamp = $wpdb->get_var( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ORDER BY meta_id ASC LIMIT 1", $post_id, self::META_CLAIMED_AT ) );
 		if ( null === $stamp || (int) $stamp <= 0 || (int) $stamp > $cutoff ) {
 			return;
 		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- changes the status only while the claim time is still the one read.
-		$reset = $wpdb->query(
-			$wpdb->prepare(
-				"UPDATE {$wpdb->postmeta} s SET s.meta_value = %s WHERE s.post_id = %d AND s.meta_key = %s AND s.meta_value = %s AND EXISTS ( SELECT 1 FROM ( SELECT post_id FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s AND meta_value = %s ) held )",
-				self::STATUS_PENDING,
-				$post_id,
-				self::META_STATUS,
-				self::STATUS_CLAIMED,
-				$post_id,
-				self::META_CLAIMED_AT,
-				(string) $stamp
-			)
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- removes that claim time only, not a newer one; whoever removes it owns the reset.
+		$removed = $wpdb->delete(
+			$wpdb->postmeta,
+			[
+				'post_id'    => $post_id,
+				'meta_key'   => self::META_CLAIMED_AT, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value' => (string) $stamp, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			]
 		);
-		if ( is_int( $reset ) && $reset > 0 ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- removes that claim time only, not a newer one.
-			$wpdb->delete(
-				$wpdb->postmeta,
-				[
-					'post_id'    => $post_id,
-					'meta_key'   => self::META_CLAIMED_AT, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-					'meta_value' => (string) $stamp, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-				]
-			);
-		}
 		wp_cache_delete( $post_id, 'post_meta' );
+		if ( ! is_int( $removed ) || $removed < 1 ) {
+			return;
+		}
+
+		$this->set_status_if( $post_id, self::STATUS_CLAIMED, self::STATUS_PENDING );
 	}
 
 	private function reclaim_stale(): void {

@@ -74,7 +74,7 @@ qcl_check( [] === $queue->claim_rows( [ $a ] ), 'a row already claimed is not cl
 $a = qcl_row();
 $b = qcl_row();
 $GLOBALS['wp_test_before_meta_write'] = static function ( string $kind, int $post_id ) use ( $a, $b ): void {
-	if ( 'update' === $kind && $post_id === $a ) {
+	if ( 'take' === $kind && $post_id === $a ) {
 		qcl_set( $b, '_twp_status', 'claimed' );
 		qcl_set( $b, '_twp_claimed_at', 777 );
 	}
@@ -91,7 +91,7 @@ foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $post ) 
 $x = qcl_row();
 $y = qcl_row();
 $GLOBALS['wp_test_before_meta_write'] = static function ( string $kind, int $post_id ) use ( $x, $y ): void {
-	if ( 'update' === $kind && $post_id === $x ) {
+	if ( 'take' === $kind && $post_id === $x ) {
 		qcl_set( $y, '_twp_status', 'claimed' );
 		qcl_set( $y, '_twp_claimed_at', 888 );
 	}
@@ -109,15 +109,50 @@ $old2 = qcl_row( 'claimed', [ '_twp_claimed_at' => 1 ] );
 qcl_check( 'pending' === qcl_meta( $old2, '_twp_status' ) && null === qcl_meta( $old2, '_twp_claimed_at' ), 'a stale claim goes back to pending without its claim time' );
 qcl_check( 'claimed' === qcl_meta( $fresh, '_twp_status' ), 'a fresh claim stays' );
 
-// --- Another drain renews the claim between the read and the reset ---
+// --- Another drain renews the claim between the read and the delete of the old time ---
 $stale = qcl_row( 'claimed', [ '_twp_claimed_at' => 1 ] );
 $GLOBALS['wp_test_before_meta_write'] = static function ( string $kind, int $post_id ) use ( $stale ): void {
-	if ( 'reclaim' === $kind && $post_id === $stale ) {
+	if ( 'delete' === $kind && $post_id === $stale ) {
 		qcl_set( $stale, '_twp_claimed_at', time() );
 	}
 };
 ( new IndexQueue() )->claim_batch( 'extract', 1 );
 qcl_check( 'claimed' === qcl_meta( $stale, '_twp_status' ) && (int) qcl_meta( $stale, '_twp_claimed_at' ) >= time() - 5, 'a claim renewed in the meantime is not taken back and keeps its new time' );
+
+// --- A claim with no claim time yet is a claim just made, never a stale one ---
+$just = qcl_row( 'claimed' );
+( new IndexQueue() )->claim_batch( 'extract', 1 );
+qcl_check( 'claimed' === qcl_meta( $just, '_twp_status' ), 'a claimed row whose claim time is not written yet is left alone' );
+
+// --- One owner through a hand-off: a reclaimer, a second reclaimer in the middle, then two takers ---
+$reflect = static function ( IndexQueue $queue, string $method, ...$args ) {
+	$call = new ReflectionMethod( IndexQueue::class, $method );
+	$call->setAccessible( true );
+
+	return $call->invoke( $queue, ...$args );
+};
+$row = qcl_row( 'claimed', [ '_twp_claimed_at' => 100 ] );
+$a   = new IndexQueue();
+$b   = new IndexQueue();
+$GLOBALS['wp_test_before_meta_write'] = static function ( string $kind, int $post_id ) use ( $row, $a, $reflect ): void {
+	if ( 'reset' === $kind && $post_id === $row ) {
+		// The first reclaimer has removed the old claim time and not yet reset the status: a second one finds nothing to take back.
+		$reflect( $a, 'reclaim_if_stale', $row, time() );
+	}
+};
+$reflect( $b, 'reclaim_if_stale', $row, time() );
+qcl_check( 'pending' === qcl_meta( $row, '_twp_status' ) && null === qcl_meta( $row, '_twp_claimed_at' ), 'the first reclaimer resets the row once' );
+$c = $reflect( $a, 'take_pending_row', $row );
+update_post_meta( $row, '_twp_claimed_at', 2000 );
+$d = $reflect( $b, 'take_pending_row', $row );
+qcl_check( true === $c && false === $d, 'after the hand-off exactly one worker owns the row: ' . wp_json_encode( [ $c, $d ] ) );
+qcl_check( 'claimed' === qcl_meta( $row, '_twp_status' ) && 2000 === (int) qcl_meta( $row, '_twp_claimed_at' ), 'and its claim time is its own' );
+
+// --- A status that is not exactly pending is not taken ---
+foreach ( [ 'Pending', 'pending ', 'done', 'claimed', '' ] as $status ) {
+	$odd = qcl_row( $status );
+	qcl_check( false === $reflect( $queue, 'take_pending_row', $odd ), 'a status of "' . $status . '" is not taken' );
+}
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "IndexQueueClaimTest failed with $failures assertion(s)\n" );

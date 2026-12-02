@@ -189,6 +189,7 @@ class WP_Testwpdb {
 		if ( $table !== $this->postmeta || ! isset( $where['post_id'], $where['meta_key'], $where['meta_value'] ) ) {
 			return 0;
 		}
+		$this->meta_write_seam( 'delete', (int) $where['post_id'] );
 		$index = $this->find_meta( (int) $where['post_id'], (string) $where['meta_key'], (string) $where['meta_value'] );
 		if ( null === $index ) {
 			return 0;
@@ -303,12 +304,12 @@ class WP_Testwpdb {
 			return count( $names );
 		}
 
-		// The conditional reclaim of a stale claim: status back to pending only while the claim time is still the one read.
+		// A conditional status change (IndexQueue::set_status_if): only while the first stored status is exactly the one expected.
 		if ( 0 === strpos( $this->last_query, 'UPDATE wp_postmeta s SET s.meta_value' ) ) {
-			[ $to, $post_id, $status_key, $from, , $stamp_key, $stamp ] = $this->prepared_args;
-			$this->meta_write_seam( 'reclaim', (int) $post_id );
+			[ $to, $post_id, $status_key, $from ] = $this->prepared_args;
+			$this->meta_write_seam( 'pending' === $from ? 'take' : 'reset', (int) $post_id );
 			$status = $this->find_meta( (int) $post_id, (string) $status_key, (string) $from );
-			if ( null === $status || null === $this->find_meta( (int) $post_id, (string) $stamp_key, (string) $stamp ) ) {
+			if ( null === $status ) {
 				return 0;
 			}
 			$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $status ]['meta_input'][ (string) $status_key ] = $to;

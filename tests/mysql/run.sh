@@ -13,5 +13,6 @@ echo "== all fixtures"; $P IndexQueueCountsParity.php
 for f in same_dup_status dup_status_conflict dup_lang_conflict dup_lang_read_then_de dup_translated_0_100 dup_stage_push_extract neg_translated neg_cold frac_translated_0.5 frac_retranslate_0.9 serialized_array_cold junk_1abc_retrans case_Done lang_trailing_space no_meta_at_all only_status removed_lang_fr setaside_archived read_row legacy_name_dup_page trash_row other_type; do
   echo "== $f + base"; ONLY=$f $P IndexQueueCountsParity.php | grep -v '^fixtures'
 done
+echo "== claims"; $P IndexQueueClaimMysql.php
 echo "== casts"; mysql -uroot -N $TWP_DB -e "SELECT CAST('-5' AS UNSIGNED)>0, CAST('0.5' AS UNSIGNED), CAST('0.9' AS UNSIGNED), CAST('a:1:{i:0;i:1;}' AS UNSIGNED), CAST('1abc' AS UNSIGNED), 'Done'='done', 'de '='de'" 2>&1
 php_casts=$($P -r 'var_dump((int)"-5">0,(int)"0.5",(int)"0.9",(int)"1abc");'); echo "$php_casts"
