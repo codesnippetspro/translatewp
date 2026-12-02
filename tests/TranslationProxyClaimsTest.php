@@ -150,7 +150,7 @@ $rival  = static function () use ( &$rival, &$rivals, $key ): void {
 $GLOBALS['wp_test_before_lock_update'] = $rival;
 $result = TranslationProxyStorage::claim_segments( $site, 'fr', [ 'late' ] );
 unset( $GLOBALS['wp_test_before_lock_update'] );
-pc_check( null === $result && $rivals >= 2 && $rivals <= 20, 'a request met again and again reports that it could not store its claim, after ' . $rivals . ' tries' );
+pc_check( null === $result && $rivals >= 2 && $rivals <= 40, 'a request met again and again reports that it could not store its claim, after ' . $rivals . ' tries' );
 pc_check( ! TranslationProxyStorage::segment_claimed( $site, 'fr', 'late' ) && TranslationProxyStorage::segment_claimed( $site, 'fr', 'seed' ), 'and nothing of it is stored while every claim already there is kept' );
 
 // --- A persistent object cache keeps the claims out of the database altogether ---

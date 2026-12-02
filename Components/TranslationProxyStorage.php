@@ -23,7 +23,7 @@ class TranslationProxyStorage {
 	// More live claims than this means the oldest give way: the window is a couple of minutes, so this is far above any real push rate.
 	private const CLAIMS_MAX = 5000;
 	// A change that keeps meeting another request's change gives up after this many reads of the map.
-	private const CLAIMS_TRIES = 8;
+	private const CLAIMS_TRIES = 30;
 
 	public static function purge_expired(): void {
 		// Core purges expired transients (on access + daily cleanup).
@@ -192,6 +192,8 @@ class TranslationProxyStorage {
 			if ( false === $written ) {
 				return false;
 			}
+			// Requests that lost together would otherwise collide again together.
+			usleep( random_int( 300, 1500 + 400 * $try ) );
 		}
 
 		return false;
