@@ -209,7 +209,10 @@ class CronFallback {
 
 		if ( TranslationStore::has_pending_work() ) {
 			$next = wp_next_scheduled( TranslationStoreSync::BACKFILL_HOOK );
-			if ( false === $next || (int) $next <= time() - self::OVERDUE_SECONDS ) {
+			// WP-Cron takes an event off the schedule while it runs it, so a
+			// back-fill that is running right now looks like none was left.
+			$unscheduled = false === $next && ! self::cron_is_running();
+			if ( $unscheduled || ( false !== $next && (int) $next <= time() - self::OVERDUE_SECONDS ) ) {
 				return true;
 			}
 		}
@@ -219,6 +222,14 @@ class CronFallback {
 		}
 
 		return false;
+	}
+
+	/** WP-Cron holds the doing_cron lock for as long as a run lasts, and at most WP_CRON_LOCK_TIMEOUT. */
+	private static function cron_is_running(): bool {
+		$started = (float) get_transient( 'doing_cron' );
+		$timeout = defined( 'WP_CRON_LOCK_TIMEOUT' ) ? (int) WP_CRON_LOCK_TIMEOUT : 60;
+
+		return $started > 0 && $started + $timeout > microtime( true );
 	}
 
 	private static function queue_has_push_work(): bool {

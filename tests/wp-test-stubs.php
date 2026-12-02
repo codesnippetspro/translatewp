@@ -777,12 +777,16 @@ function flush_rewrite_rules() {
 	$GLOBALS['wp_test_flush_count'] = (int) ( $GLOBALS['wp_test_flush_count'] ?? 0 ) + 1;
 }
 
-function set_transient( string $key, $value, int $expiration ): bool {
+function set_transient( string $key, $value, int $expiration = 0 ): bool {
 	if ( ! empty( $GLOBALS['wp_test_transient_set_fail'] ) ) {
 		return false;
 	}
-	$GLOBALS['wp_test_transients'][ $key ]           = $value;
-	$GLOBALS['wp_test_transient_expirations'][ $key ] = time() + $expiration;
+	$GLOBALS['wp_test_transients'][ $key ] = $value;
+	if ( $expiration > 0 ) {
+		$GLOBALS['wp_test_transient_expirations'][ $key ] = time() + $expiration;
+	} else {
+		unset( $GLOBALS['wp_test_transient_expirations'][ $key ] );
+	}
 	return true;
 }
 

@@ -237,6 +237,42 @@ $cron = new CronFallback( 'translatewp', TRANSLATEWP_VERSION );
 $GLOBALS['wp_test_scheduled'][ Indexer::DRAIN_HOOK ] = time() + 45;
 assert_true( false === $cron->is_behind(), 'A drain scheduled in the near future is not behind' );
 
+// ---------------------------------------------------------------------------
+// WP-Cron takes the back-fill event off the schedule while it runs it, so a
+// back-fill running right now is not "no back-fill scheduled": the site is not
+// reported late while the doing_cron lock is fresh, and is once it is not.
+// ---------------------------------------------------------------------------
+wp_test_reset( connected_options() );
+$sync = new TranslationStoreSync( 'translatewp', TRANSLATEWP_VERSION );
+$cron = new CronFallback( 'translatewp', TRANSLATEWP_VERSION );
+TranslationStore::record_pending( $page_url, 0, 'es', 'en', [ [ 'hash' => str_repeat( 'c', 64 ), 'markerPayload' => '⟪item_0001⟫Opening hours' ] ] );
+unset( $GLOBALS['wp_test_scheduled'][ Indexer::DRAIN_HOOK ], $GLOBALS['wp_test_scheduled'][ TranslationStoreSync::BACKFILL_HOOK ] );
+assert_true( TranslationStore::has_pending_work(), 'The running-back-fill case needs segments waiting' );
+assert_true( true === $cron->is_behind(), 'Segments waiting with no back-fill scheduled and no cron running read as late' );
+
+set_transient( 'doing_cron', microtime( true ) );
+assert_true( false === $cron->is_behind(), 'A back-fill that WP-Cron is running this moment is not late' );
+
+set_transient( 'doing_cron', microtime( true ) - 61 );
+assert_true( true === $cron->is_behind(), 'A cron lock older than the lock timeout no longer excuses the missing back-fill' );
+
+delete_transient( 'doing_cron' );
+assert_true( true === $cron->is_behind(), 'Once the cron run has ended and left nothing scheduled, the site reads as late again' );
+
+set_transient( 'doing_cron', microtime( true ) );
+$GLOBALS['wp_test_scheduled'][ TranslationStoreSync::BACKFILL_HOOK ] = time() - 120;
+assert_true( true === $cron->is_behind(), 'A back-fill event that is overdue still reads as late while cron holds its lock' );
+$GLOBALS['wp_test_caps'] = [ 'manage_options' ];
+$_GET                    = [ 'page' => 'translatewp' ];
+ob_start();
+$cron->render_cron_late_notice();
+assert_true( '' !== (string) ob_get_clean(), 'Control: the notice renders when the lock is fresh but an event is overdue' );
+unset( $GLOBALS['wp_test_scheduled'][ TranslationStoreSync::BACKFILL_HOOK ] );
+ob_start();
+$cron->render_cron_late_notice();
+assert_true( '' === (string) ob_get_clean(), 'The notice does not render while WP-Cron is running the back-fill' );
+$_GET = [];
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "CronFallbackTest: {$failures} assertion(s) failed\n" );
 	exit( 1 );
