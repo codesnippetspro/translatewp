@@ -27,9 +27,11 @@ class LanguageRouting {
 		add_filter( 'redirect_canonical', [ $this, 'keep_language_on_canonical_redirect' ] );
 		add_filter( 'wp_redirect', [ $this, 'keep_language_on_page_redirect' ] );
 		add_action( 'switch_blog', [ TranslatedAddresses::class, 'forget' ] );
+		if ( TranslatedAddresses::installed() ) {
+			add_action( 'before_delete_post', [ TranslatedAddresses::class, 'forget_object' ] );
+		}
 		if ( TranslatedAddresses::enabled() ) {
 			add_action( 'init', [ TranslatedAddresses::class, 'install' ] );
-			add_action( 'before_delete_post', [ TranslatedAddresses::class, 'forget_object' ] );
 			add_filter( 'wp_sitemaps_posts_entry', [ $this, 'know_sitemap_entry' ], 10, 2 );
 			add_filter( 'the_posts', [ $this, 'expect_posts' ], 20 );
 			add_filter( 'wp_nav_menu_objects', [ $this, 'expect_menu_items' ], 5 );

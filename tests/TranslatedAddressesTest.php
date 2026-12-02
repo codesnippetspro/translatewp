@@ -384,6 +384,14 @@ assert_same( 'https://example.com/it/blog/2024/ciao/', LanguageUrl::localize( 'h
 assert_same( [ 'locale' => 'it', 'path' => '/blog/2024/hello/' ], LanguageUrl::split_path( '/it/blog/2024/ciao/' ), 'and read back to its source permalink' );
 assert_same( [ 'locale' => 'it', 'path' => '/contacts/' ], LanguageUrl::split_path( '/it/ciao/' ), 'while the page keeps the top level address' );
 
+// --- A deleted page leaves no address behind even while the switch is off ---
+$store = seed();
+TranslatedAddresses::set( 12, 'it', 'contatti' );
+update_option( TranslatedAddresses::OPTION, '' );
+new LanguageRouting( 'translatewp', '1.0.0' );
+do_action( 'before_delete_post', 12 );
+assert_same( [], $store->rows, 'The addresses of a page deleted while the switch is off are removed' );
+
 // --- What was read for one site is not reused for another on a network ---
 $store = seed();
 TranslatedAddresses::set( 10, 'it', 'chi-siamo' );

@@ -75,6 +75,11 @@ class TranslatedAddresses {
 		update_option( self::SCHEMA_OPTION, self::SCHEMA, true );
 	}
 
+	/** Whether the table has been created for this site. */
+	public static function installed(): bool {
+		return self::SCHEMA === (string) get_option( self::SCHEMA_OPTION, '' );
+	}
+
 	public static function uninstall(): void {
 		if ( '' === (string) get_option( self::SCHEMA_OPTION, '' ) ) {
 			return;
