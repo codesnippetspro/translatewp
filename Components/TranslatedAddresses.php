@@ -19,6 +19,8 @@ class TranslatedAddresses {
 	private const MAX_REDIRECTS = 5;
 	private const MAX_SEGMENT   = 190;
 	private const MAX_PATH      = 400;
+	private const PRIME_CHUNK   = 500;
+	private const MAX_RESOLVED  = 25;
 	private const ORIGINS       = [ 'ai', 'manual', 'lexicon' ];
 	private const SUFFIX        = '~^(.+?)((?:/(?:page/\d+|feed(?:/[a-z0-9]+)?|embed|comment-page-\d+|\d+))+)$~u';
 	private const RESERVED      = [ 'wp-admin', 'wp-json', 'wp-content', 'wp-includes', 'wp-login.php', 'wp-sitemap', 'sitemap.xml', 'robots.txt', 'feed', 'page', 'embed', 'attachment', 'comments', 'comment-page' ];
@@ -26,6 +28,8 @@ class TranslatedAddresses {
 	private static ?AddressStore $store = null;
 	private static array $matched       = [];
 	private static array $occupied      = [];
+	private static array $pending       = [];
+	private static int $resolved        = 0;
 	private static array $by_object     = [];
 	private static array $objects       = [];
 	private static ?array $locales      = null;
@@ -36,6 +40,8 @@ class TranslatedAddresses {
 	}
 
 	public static function forget(): void {
+		self::$pending   = [];
+		self::$resolved  = 0;
 		self::$occupied  = [];
 		self::$matched   = [];
 		self::$by_object = [];
@@ -360,9 +366,18 @@ class TranslatedAddresses {
 		return $found > 0 && $found !== $object_id;
 	}
 
-	/** The post at a source address, read once per request. */
-	public static function object_at( string $home_relative_path ): int {
+	/**
+	 * The post at a source address, read once per request. A bounded read
+	 * (links being printed) resolves at most MAX_RESOLVED addresses per
+	 * request and answers 0 for the rest, which then keep folder plus source
+	 * path; that address still reaches the page through its redirect.
+	 */
+	public static function object_at( string $home_relative_path, bool $bounded = false ): int {
 		if ( ! isset( self::$objects[ $home_relative_path ] ) ) {
+			if ( $bounded && self::$resolved >= self::MAX_RESOLVED ) {
+				return 0;
+			}
+			++self::$resolved;
 			self::$objects[ $home_relative_path ] = (int) url_to_postid( home_url( $home_relative_path ) );
 		}
 
@@ -375,6 +390,7 @@ class TranslatedAddresses {
 		$home_path = untrailingslashit( (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
 		if ( '' === $home_path || 0 === strpos( $path, $home_path . '/' ) ) {
 			self::$objects[ '/' . ltrim( (string) substr( $path, strlen( $home_path ) ), '/' ) ] = $object_id;
+			self::expect( [ $object_id ] );
 		}
 	}
 
@@ -475,15 +491,69 @@ class TranslatedAddresses {
 		return self::$occupied[ $locale . $hash ] > 0 && self::$occupied[ $locale . $hash ] !== $object_id;
 	}
 
+	/** Tells that the addresses of these posts are about to be asked for, so they are read together. */
+	public static function expect( array $object_ids ): void {
+		foreach ( $object_ids as $object_id ) {
+			$object_id = (int) $object_id;
+			if ( $object_id > 0 && ! isset( self::$by_object[ $object_id ] ) ) {
+				self::$pending[ $object_id ] = $object_id;
+			}
+		}
+	}
+
+	/** Reads the addresses of many posts, and which of them stand where another page's address is, in a few queries. */
+	public static function prime( array $object_ids ): void {
+		$ids = [];
+		foreach ( $object_ids as $object_id ) {
+			$object_id = (int) $object_id;
+			if ( $object_id > 0 && ! isset( self::$by_object[ $object_id ] ) ) {
+				$ids[ $object_id ] = $object_id;
+			}
+		}
+
+		foreach ( array_chunk( array_values( $ids ), self::PRIME_CHUNK ) as $chunk ) {
+			if ( function_exists( 'update_meta_cache' ) ) {
+				update_meta_cache( 'post', $chunk );
+			}
+			foreach ( $chunk as $object_id ) {
+				self::$by_object[ $object_id ] = [];
+				unset( self::$pending[ $object_id ] );
+			}
+			$eligible = array_values( array_filter( $chunk, static fn ( int $object_id ): bool => ! PageExclusion::is_excluded( $object_id ) ) );
+			foreach ( self::store()->active_for_objects( $eligible ) as $row ) {
+				self::$by_object[ (int) $row['object_id'] ][ (string) $row['locale'] ] = (string) $row['path'];
+			}
+			self::prime_collisions( $eligible );
+		}
+	}
+
+	/** For the posts with no address in a language: whether another page's address is where their source address would be. */
+	private static function prime_collisions( array $object_ids ): void {
+		$wanted = [];
+		foreach ( self::locales_with_addresses() as $locale ) {
+			foreach ( $object_ids as $object_id ) {
+				$normal = '' === ( self::$by_object[ $object_id ][ $locale ] ?? '' ) ? self::normalise( self::source_rest( $object_id ) ) : '';
+				if ( '' !== $normal ) {
+					$wanted[ $locale ][ md5( $locale . '|' . $normal ) ] = true;
+				}
+			}
+		}
+
+		foreach ( $wanted as $locale => $hashes ) {
+			$found = self::store()->find_many( (string) $locale, array_keys( $hashes ) );
+			foreach ( array_keys( $hashes ) as $hash ) {
+				$row                                = $found[ $hash ] ?? null;
+				self::$occupied[ $locale . $hash ] = null !== $row && 'active' === $row['status'] ? (int) $row['object_id'] : 0;
+			}
+		}
+	}
+
 	/** The active translated path of an object in a language, '' when it has none. */
 	public static function path_of( int $object_id, string $locale ): string {
 		if ( ! isset( self::$by_object[ $object_id ] ) ) {
-			self::$by_object[ $object_id ] = [];
-			if ( ! PageExclusion::is_excluded( $object_id ) ) {
-				foreach ( self::store()->active_for_object( $object_id ) as $row ) {
-					self::$by_object[ $object_id ][ (string) $row['locale'] ] = (string) $row['path'];
-				}
-			}
+			$batch         = array_slice( self::$pending, 0, self::PRIME_CHUNK - 1, true );
+			self::$pending = array_diff_key( self::$pending, $batch );
+			self::prime( array_merge( [ $object_id ], array_values( $batch ) ) );
 		}
 
 		return self::$by_object[ $object_id ][ $locale ] ?? '';
@@ -542,14 +612,9 @@ class TranslatedAddresses {
 			return $source_rest;
 		}
 
-		$base   = $source_rest;
-		$suffix = '';
-		if ( 1 === preg_match( self::SUFFIX, trim( $source_rest, '/' ), $parts ) ) {
-			$base   = '/' . $parts[1] . '/';
-			$suffix = $parts[2];
-		}
+		[ $base, $suffix ] = self::split_suffix( $source_rest );
 
-		$object_id = $object_id > 0 ? $object_id : self::object_at( $base );
+		$object_id = $object_id > 0 ? $object_id : self::object_at( $base, true );
 		$path      = $object_id > 0 ? self::path_of( $object_id, $locale ) : '';
 		if ( '' === $path && $object_id > 0 && self::occupied_by_other( $locale, $base, $object_id ) ) {
 			self::reassign( $object_id, $locale );
@@ -562,6 +627,44 @@ class TranslatedAddresses {
 		return '/' . self::encode( $path ) . $suffix . ( '/' === substr( $source_rest, -1 ) ? '/' : '' );
 	}
 
+	/** A source path as the address of one page and the page number, feed or endpoint after it. */
+	private static function split_suffix( string $source_rest ): array {
+		if ( 1 === preg_match( self::SUFFIX, trim( $source_rest, '/' ), $parts ) ) {
+			return [ '/' . $parts[1] . '/', $parts[2] ];
+		}
+
+		return [ $source_rest, '' ];
+	}
+
+	/** Reads, ahead of printing them, the posts that the addresses written in a page's content lead to; a bounded number of them are looked up. */
+	public static function expect_links( array $hrefs, string $locale ): void {
+		if ( ! self::has_any( $locale ) ) {
+			return;
+		}
+
+		$home      = wp_parse_url( home_url() );
+		$home_path = untrailingslashit( (string) ( $home['path'] ?? '' ) );
+		$ids       = [];
+		foreach ( array_unique( array_map( 'strval', $hrefs ) ) as $href ) {
+			$parts = wp_parse_url( $href );
+			if ( ! is_array( $parts ) || ( isset( $parts['host'] ) && strtolower( (string) $parts['host'] ) !== strtolower( (string) ( $home['host'] ?? '' ) ) ) ) {
+				continue;
+			}
+
+			$path = LanguageUrl::split_path( (string) ( $parts['path'] ?? '/' ) )['path'];
+			if ( '' !== $home_path && 0 !== strpos( $path . '/', $home_path . '/' ) ) {
+				continue;
+			}
+
+			$rest = '/' . ltrim( (string) substr( $path, strlen( $home_path ) ), '/' );
+			if ( '/' !== $rest ) {
+				$ids[] = self::object_at( self::split_suffix( $rest )[0], true );
+			}
+		}
+
+		self::expect( array_filter( $ids ) );
+	}
+
 	/** The addresses of the page being shown, for the browser; empty unless the page has translated ones. */
 	public static function page_context(): array {
 		if ( ! self::enabled() || ! is_singular() ) {
@@ -569,7 +672,11 @@ class TranslatedAddresses {
 		}
 
 		$id = (int) get_queried_object_id();
-		if ( $id <= 0 || PageExclusion::is_excluded( $id ) || [] === self::store()->active_for_object( $id ) ) {
+		if ( $id <= 0 ) {
+			return [];
+		}
+		self::prime( [ $id ] );
+		if ( [] === ( self::$by_object[ $id ] ?? [] ) ) {
 			return [];
 		}
 

@@ -14,6 +14,12 @@ interface AddressStore {
 	/** Every active row of one object, whatever the language. */
 	public function active_for_object( int $object_id ): array;
 
+	/** Every active row of the given objects, whatever the language. */
+	public function active_for_objects( array $object_ids ): array;
+
+	/** The rows of the given path hashes in one language, keyed by path hash. */
+	public function find_many( string $locale, array $path_hashes ): array;
+
 	/** The languages that have at least one active address. */
 	public function active_locales(): array;
 

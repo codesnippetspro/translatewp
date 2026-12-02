@@ -73,6 +73,37 @@ class AddressTable implements AddressStore {
 		return is_array( $rows ) ? $rows : [];
 	}
 
+	public function active_for_objects( array $object_ids ): array {
+		global $wpdb;
+
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $object_ids ) ) ) );
+		if ( [] === $ids ) {
+			return [];
+		}
+
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT ' . self::COLUMNS . ' FROM ' . self::name() . " WHERE object_type = 'post' AND status = 'active' AND object_id IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', $ids ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+
+		return is_array( $rows ) ? $rows : [];
+	}
+
+	public function find_many( string $locale, array $path_hashes ): array {
+		global $wpdb;
+
+		$hashes = array_values( array_unique( array_map( 'strval', $path_hashes ) ) );
+		if ( [] === $hashes ) {
+			return [];
+		}
+
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT ' . self::COLUMNS . ' FROM ' . self::name() . ' WHERE locale = %s AND path_hash IN (' . implode( ',', array_fill( 0, count( $hashes ), '%s' ) ) . ')', array_merge( [ $locale ], $hashes ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+
+		$found = [];
+		foreach ( is_array( $rows ) ? $rows : [] as $row ) {
+			$found[ (string) $row['path_hash'] ] = $row;
+		}
+
+		return $found;
+	}
+
 	public function active_locales(): array {
 		global $wpdb;
 

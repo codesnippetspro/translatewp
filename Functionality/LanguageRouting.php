@@ -30,7 +30,32 @@ class LanguageRouting {
 			add_action( 'init', [ TranslatedAddresses::class, 'install' ] );
 			add_action( 'before_delete_post', [ TranslatedAddresses::class, 'forget_object' ] );
 			add_filter( 'wp_sitemaps_posts_entry', [ $this, 'know_sitemap_entry' ], 10, 2 );
+			add_filter( 'the_posts', [ $this, 'expect_posts' ], 20 );
+			add_filter( 'wp_nav_menu_objects', [ $this, 'expect_menu_items' ], 5 );
 		}
+	}
+
+	/** The posts a list on a translated page shows have their addresses read together, not one by one as their links print. */
+	public function expect_posts( $posts ) {
+		if ( is_array( $posts ) && '' !== LanguageUrl::requested_locale() ) {
+			TranslatedAddresses::expect( array_map( static fn ( $post ): int => is_object( $post ) ? (int) ( $post->ID ?? 0 ) : 0, $posts ) );
+		}
+
+		return $posts;
+	}
+
+	/** The pages and posts a menu links to, read together. */
+	public function expect_menu_items( $items ) {
+		if ( is_array( $items ) && '' !== LanguageUrl::requested_locale() ) {
+			TranslatedAddresses::expect(
+				array_map(
+					static fn ( $item ): int => is_object( $item ) && 'post_type' === ( $item->type ?? '' ) ? (int) ( $item->object_id ?? 0 ) : 0,
+					$items
+				)
+			);
+		}
+
+		return $items;
 	}
 
 	/** A sitemap entry knows its post, so its translated addresses are found without a lookup by address. */

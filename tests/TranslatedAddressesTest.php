@@ -10,6 +10,7 @@ declare(strict_types=1);
 use TranslateWP\Components\AddressStore;
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\LinkLocalizer;
+use TranslateWP\Components\PageLinks;
 use TranslateWP\Components\Options;
 use TranslateWP\Components\TranslatedAddresses;
 use TranslateWP\Functionality\LanguageRouting;
@@ -72,6 +73,22 @@ class MemoryAddressStore implements AddressStore {
 	public function active_for_object( int $object_id ): array {
 		++$this->touched;
 		return array_values( array_filter( $this->rows, static fn ( $row ) => $row['object_id'] === $object_id && 'active' === $row['status'] ) );
+	}
+
+	public function active_for_objects( array $object_ids ): array {
+		++$this->touched;
+		return array_values( array_filter( $this->rows, static fn ( $row ) => in_array( $row['object_id'], array_map( 'intval', $object_ids ), true ) && 'active' === $row['status'] ) );
+	}
+
+	public function find_many( string $locale, array $path_hashes ): array {
+		++$this->touched;
+		$found = [];
+		foreach ( $this->rows as $row ) {
+			if ( $row['locale'] === $locale && in_array( $row['path_hash'], $path_hashes, true ) ) {
+				$found[ $row['path_hash'] ] = $row;
+			}
+		}
+		return $found;
 	}
 
 	public function active_locales(): array {
@@ -340,6 +357,61 @@ assert_same( true, TranslatedAddresses::set( 12, 'it', 'ciao' )['ok'], 'A page c
 assert_same( 'https://example.com/it/blog/2024/ciao/', LanguageUrl::localize( 'https://example.com/blog/2024/hello/', 'it', 30 ), 'The post is printed under its prefix' );
 assert_same( [ 'locale' => 'it', 'path' => '/blog/2024/hello/' ], LanguageUrl::split_path( '/it/blog/2024/ciao/' ), 'and read back to its source permalink' );
 assert_same( [ 'locale' => 'it', 'path' => '/contacts/' ], LanguageUrl::split_path( '/it/ciao/' ), 'while the page keeps the top level address' );
+
+// --- Many links cost a few reads, not one each ---
+$store = seed();
+$resolver = new class() extends ArrayObject {
+	public int $reads = 0;
+
+	public function offsetGet( mixed $key ): mixed {
+		++$this->reads;
+		return parent::offsetGet( $key );
+	}
+};
+$links = [];
+for ( $n = 0; $n < 100; $n++ ) {
+	$id                                                          = 1000 + $n;
+	$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => $id, 'post_type' => 'page', 'post_name' => "p$n" ];
+	$GLOBALS['wp_test_permalinks'][ $id ]                        = "https://example.com/p$n/";
+	$resolver[ "https://example.com/p$n/" ]                      = $id;
+	$links[ $n ]                                                 = "https://example.com/p$n/";
+	if ( 0 === $n % 2 ) {
+		TranslatedAddresses::set( $id, 'it', "indirizzo-$n" );
+	}
+}
+$GLOBALS['wp_test_url_to_postid'] = $resolver;
+$_SERVER['REQUEST_METHOD']        = 'GET';
+LinkLocalizer::reset();
+LanguageUrl::set_requested_locale( 'it' );
+
+// Links WordPress builds from a post it holds: the addresses are read together.
+TranslatedAddresses::forget();
+$store->touched = 0;
+TranslatedAddresses::expect( range( 1000, 1099 ) );
+$printed = [];
+foreach ( $links as $n => $url ) {
+	$printed[ $n ] = LanguageUrl::localize( $url, 'it', 1000 + $n );
+}
+assert_same( 'https://example.com/it/indirizzo-0/', $printed[0], 'A link to a page with an address leads to it' );
+assert_same( 'https://example.com/it/p1/', $printed[1], 'and one to a page without keeps folder plus source path' );
+assert_same( true, $store->touched <= 4, "100 links to known posts read the table in a few queries, got $store->touched" );
+assert_same( 0, $resolver->reads, 'and look up no address' );
+
+// Links typed into content: only a bounded number are looked up, the rest keep folder plus source path.
+TranslatedAddresses::forget();
+$store->touched = 0;
+$resolver->reads = 0;
+$html            = '';
+foreach ( $links as $url ) {
+	$html .= '<a href="' . $url . '">x</a>';
+}
+$out = PageLinks::localize( $html );
+assert_same( true, $resolver->reads <= 25, "100 distinct content links look up at most 25 addresses, got $resolver->reads" );
+assert_same( true, $store->touched <= 6, "and read the table in a few queries, got $store->touched" );
+assert_same( true, false !== strpos( $out, 'href="https://example.com/it/indirizzo-0/"' ), 'the links that were looked up lead to the address' );
+assert_same( true, false !== strpos( $out, 'href="https://example.com/it/p98/"' ), 'the others keep folder plus source path, which redirects to the address' );
+LanguageUrl::set_requested_locale( '' );
+$GLOBALS['wp_test_url_to_postid'] = [];
 
 // --- A page left out of translation keeps its source address everywhere ---
 $store = seed();
