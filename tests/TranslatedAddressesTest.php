@@ -273,6 +273,25 @@ $active_child = array_values( array_filter( $store->for_object( 11, 'it' ), stat
 assert_same( 'noi/squadra', $active_child['path'], 'The child follows its parent again when the parent is renamed once more' );
 assert_same( [ 'locale' => 'it', 'path' => '/about/team/' ], LanguageUrl::split_path( '/it/chi-siamo/squadra/' ), 'and the previous parent address still reaches it' );
 
+// --- A page left out of translation keeps its source address everywhere ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo' );
+$GLOBALS['wp_test_is_singular']       = true;
+$GLOBALS['wp_test_queried_object_id'] = 10;
+update_post_meta( 10, '_translatewp_exclude', '1' );
+TranslatedAddresses::forget();
+assert_same( [ 'locale' => 'it', 'path' => '/chi-siamo/' ], LanguageUrl::split_path( '/it/chi-siamo/' ), 'An excluded page no longer answers at its translated address' );
+assert_same( 'https://example.com/it/about/', LanguageUrl::localize( 'https://example.com/about/', 'it', 10 ), 'its address in a language is folder plus source path' );
+assert_same( [], TranslatedAddresses::page_context(), 'its context names no translated address' );
+$routing = routing( '/it/about/' );
+$routing->route( true );
+assert_same( '', $routing->address_redirect(), 'and the source path is not redirected to the address' );
+assert_same( 'excluded', TranslatedAddresses::set( 10, 'it', 'chi-siamo-2' )['error'] ?? '', 'No new address is set for it' );
+delete_post_meta( 10, '_translatewp_exclude' );
+TranslatedAddresses::forget();
+assert_same( [ 'locale' => 'it', 'path' => '/about/' ], LanguageUrl::split_path( '/it/chi-siamo/' ), 'Taking it out of the exclusion brings the address back' );
+$GLOBALS['wp_test_is_singular'] = false;
+
 // --- A parent whose source segment is percent-encoded, as WordPress stores a non-Latin slug ---
 $store = seed();
 $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => 15, 'post_type' => 'page', 'post_name' => '%d0%bf%d0%b0%d0%ba%d0%b0', 'post_parent' => 0 ];

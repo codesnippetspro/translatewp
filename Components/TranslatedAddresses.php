@@ -131,6 +131,9 @@ class TranslatedAddresses {
 		if ( '' === LanguageUrl::slug_of( $locale ) ) {
 			return self::error( 'unknown_language' );
 		}
+		if ( PageExclusion::is_excluded( $object_id ) ) {
+			return self::error( 'excluded' );
+		}
 
 		$result = self::write( $post, $locale, $slug, $origin );
 		if ( ! empty( $result['ok'] ) ) {
@@ -332,6 +335,9 @@ class TranslatedAddresses {
 		if ( ! array_key_exists( $locale . $hash, self::$matched ) ) {
 			$row     = self::store()->find( $locale, $hash );
 			$current = $row;
+			if ( null !== $row && PageExclusion::is_excluded( (int) $row['object_id'] ) ) {
+				$row = null;
+			}
 			if ( null !== $row && 'active' !== $row['status'] ) {
 				$current = self::active_row( (int) $row['object_id'], $locale );
 			}
@@ -349,8 +355,10 @@ class TranslatedAddresses {
 	public static function path_of( int $object_id, string $locale ): string {
 		if ( ! isset( self::$by_object[ $object_id ] ) ) {
 			self::$by_object[ $object_id ] = [];
-			foreach ( self::store()->active_for_object( $object_id ) as $row ) {
-				self::$by_object[ $object_id ][ (string) $row['locale'] ] = (string) $row['path'];
+			if ( ! PageExclusion::is_excluded( $object_id ) ) {
+				foreach ( self::store()->active_for_object( $object_id ) as $row ) {
+					self::$by_object[ $object_id ][ (string) $row['locale'] ] = (string) $row['path'];
+				}
 			}
 		}
 
@@ -433,7 +441,7 @@ class TranslatedAddresses {
 		}
 
 		$id = (int) get_queried_object_id();
-		if ( $id <= 0 || [] === self::store()->active_for_object( $id ) ) {
+		if ( $id <= 0 || PageExclusion::is_excluded( $id ) || [] === self::store()->active_for_object( $id ) ) {
 			return [];
 		}
 
