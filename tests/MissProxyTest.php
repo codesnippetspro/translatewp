@@ -587,6 +587,65 @@ assert_true(
 );
 assert_true( ! TranslationFingerprint::is_allowed_context_kind( 'address' ) && TranslationFingerprint::is_site_context_kind( 'address' ), 'The address kind is the site\'s own, not a visitor kind' );
 
+// --- A visitor cannot pick the address prompt by dressing its context key as an ordinary kind ---
+function queued_miss_items(): array {
+	$rows  = array_values( array_filter( $GLOBALS['wp_test_inserted_posts'], static fn( $post ) => 'twp_index_item' === ( $post['post_type'] ?? '' ) ) );
+	$items = [];
+	foreach ( $rows as $row ) {
+		$items = array_merge( $items, (array) json_decode( \TranslateWP\Components\IndexQueue::decode_payload( (string) $row['post_content'] ), true ) );
+	}
+
+	return $items;
+}
+foreach ( [ 'seo:slug', 'SEO:SLUG', ' seo:slug ' ] as $slug_key ) {
+	foreach ( [ 'attribute', 'text-flow', 'alt', 'address' ] as $kind ) {
+		wp_test_reset( $connected_options );
+		update_option( 'translatewp_index_reported_languages', [ 'es' ] );
+		$jobs   = new TranslationJobs( 'translatewp', '0.0.0-test' );
+		$result = $jobs->report_misses( make_request( 'POST', [ 'language' => 'es', 'items' => [ [ 'contextKey' => $slug_key, 'contextKind' => $kind ] + $address_item ] ] ) );
+		assert_true( [] === queued_miss_items(), "A visitor's '$slug_key' as '$kind' is never queued, got " . count( queued_miss_items() ) );
+		assert_true( is_wp_error( $result ) || 0 === ( $result['accepted'] ?? 0 ), "A visitor's '$slug_key' as '$kind' is not accepted" );
+	}
+}
+
+// The grader's disguise: the slug context under the attribute kind, among ordinary items that are still taken.
+wp_test_reset( $connected_options );
+update_option( 'translatewp_index_reported_languages', [ 'es' ] );
+$jobs   = new TranslationJobs( 'translatewp', '0.0.0-test' );
+$result = $jobs->report_misses( make_request( 'POST', [ 'language' => 'es', 'items' => [ [ 'contextKind' => 'attribute' ] + $address_item, $valid_item ] ] ) );
+$queued = queued_miss_items();
+assert_true( ! is_wp_error( $result ) && 1 === ( $result['accepted'] ?? 0 ) && 1 === ( $result['skipped'] ?? 0 ), 'Only the ordinary item is accepted, got ' . wp_json_encode( $result ) );
+assert_true( 1 === count( $queued ) && 'group-1' === ( $queued[0]['groupId'] ?? '' ) && 'seo:slug' !== ( $queued[0]['contextKey'] ?? '' ), 'and it is the ordinary one that is queued' );
+assert_true(
+	( $queued[0]['cache']['hash'] ?? '' ) === TranslationFingerprint::compute_hash( $valid_item['markerPayload'], 'en', 'es', 'text-flow', \TranslateWP\Components\TranslationProxySettings::ai_settings( 'es' ) ),
+	'and its fingerprint is the ordinary one, unchanged'
+);
+
+// The site's own path pairs the address prompt with the address kind, both ways, before anything is hashed.
+foreach ( [
+	'slug key under an ordinary kind' => [ 'seo:slug', 'attribute', 0 ],
+	'slug key under text flow'        => [ 'seo:slug', 'text-flow', 0 ],
+	'address kind with another key'   => [ 'main > p', 'address', 0 ],
+	'address kind with no key'        => [ '', 'address', 0 ],
+	'the pair'                        => [ 'seo:slug', 'address', 1 ],
+	'an ordinary attribute key'       => [ 'seo:title', 'attribute', 1 ],
+] as $label => [ $key, $kind, $queued_count ] ) {
+	wp_test_reset( $connected_options );
+	update_option( 'translatewp_index_reported_languages', [ 'es' ] );
+	$jobs   = new TranslationJobs( 'translatewp', '0.0.0-test' );
+	$jobs->enqueue_misses( make_request( 'POST', [ 'language' => 'es', 'items' => [ [ 'contextKey' => $key, 'contextKind' => $kind ] + $address_item ] ] ) );
+	$queued = queued_miss_items();
+	assert_true( $queued_count === count( $queued ), "Site path, $label: expected $queued_count queued, got " . count( $queued ) );
+	if ( 'the pair' === $label && $queued ) {
+		assert_true(
+			( $queued[0]['cache']['hash'] ?? '' ) === TranslationFingerprint::compute_hash( $address_item['markerPayload'], 'en', 'es', 'address', \TranslateWP\Components\TranslationProxySettings::ai_settings( 'es' ) )
+			&& 'address' === ( $queued[0]['contextKind'] ?? '' ),
+			'The pair is queued under the address fingerprint'
+		);
+	}
+}
+assert_true( TranslationFingerprint::context_pairs_with_kind( '', 'text-flow' ) && TranslationFingerprint::context_pairs_with_kind( 'div > p', 'attribute' ) && ! TranslationFingerprint::context_pairs_with_kind( 'seo:slug', 'alt' ), 'Ordinary keys pair with ordinary kinds, the slug key only with the address kind' );
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "MissProxyTest: {$failures} assertion(s) failed\n" );
 	exit( 1 );
