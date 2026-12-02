@@ -117,9 +117,11 @@ class LanguageUrl {
 		$slug = self::slug_of( $locale );
 		$rest = '/' . ltrim( (string) substr( $path, strlen( $home_path ) ), '/' );
 		if ( '' !== $slug ) {
-			$rest = TranslatedAddresses::translated_rest( $rest, 0 !== $object_id ? $object_id : $located['object_id'], $locale );
+			$translated = TranslatedAddresses::translated_rest( $rest, 0 !== $object_id ? $object_id : $located['object_id'], $locale );
+			$path       = $home_path . ( null === $translated ? $rest : '/' . $slug . $translated );
+		} else {
+			$path = $home_path . $rest;
 		}
-		$path = $home_path . ( '' !== $slug ? '/' . $slug : '' ) . $rest;
 
 		$query = [];
 		parse_str( (string) ( $parts['query'] ?? '' ), $query );

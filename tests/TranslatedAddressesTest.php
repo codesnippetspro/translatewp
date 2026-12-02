@@ -496,6 +496,121 @@ assert_same( true, $resolver->reads <= 25, "100 distinct content links look up a
 assert_same( true, $store->touched <= 6, "and read the table in a few queries, got $store->touched" );
 assert_same( true, false !== strpos( $out, 'href="https://example.com/it/indirizzo-0/"' ), 'the links that were looked up lead to the address' );
 assert_same( true, false !== strpos( $out, 'href="https://example.com/it/p98/"' ), 'the others keep folder plus source path, which redirects to the address' );
+
+// Links WordPress already printed in the language are not looked at again: no read of the table, no lookup by address.
+$counter = new class() extends ArrayObject {
+	public int $asked = 0;
+
+	public function offsetExists( mixed $key ): bool {
+		++$this->asked;
+		return parent::offsetExists( $key );
+	}
+};
+foreach ( $resolver as $url => $id ) {
+	$counter[ $url ] = $id;
+}
+$GLOBALS['wp_test_url_to_postid'] = $counter;
+TranslatedAddresses::forget();
+LinkLocalizer::reset();
+LanguageUrl::set_requested_locale( 'it' );
+$store->touched = 0;
+$html           = '';
+foreach ( range( 0, 99 ) as $n ) {
+	$html .= '<a href="https://example.com/it/' . ( 0 === $n % 2 ? "indirizzo-$n" : "p$n" ) . '/">Menu ' . $n . '</a>';
+}
+assert_same( $html, PageLinks::localize( $html ), '100 links already in the language stay as they are' );
+assert_same( [ 0, true ], [ $counter->asked, $store->touched <= 2 ], '100 links already in the language cost no lookup by address and at most 2 reads of the table, got ' . $counter->asked . ' lookups and ' . $store->touched . ' reads' );
+
+$mixed = '';
+foreach ( range( 0, 99 ) as $n ) {
+	$mixed .= '<a href="' . ( 0 === $n % 2 ? "https://example.com/it/indirizzo-$n/" : "https://example.com/p$n/" ) . '">x</a>';
+}
+$counter->asked = 0;
+TranslatedAddresses::forget();
+LinkLocalizer::reset();
+$store->touched = 0;
+$out            = PageLinks::localize( $mixed );
+assert_same( true, false !== strpos( $out, 'href="https://example.com/it/p99/"' ) && false !== strpos( $out, 'href="https://example.com/it/indirizzo-0/"' ), 'Links in the language and links not yet in it are told apart' );
+assert_same( true, $counter->asked <= 25 && $store->touched <= 6, "50 links in the language and 50 not: at most 25 lookups and a few reads, got $counter->asked lookups and $store->touched reads" );
+
+// An address already in another language folder is left as written, with no read either.
+TranslatedAddresses::forget();
+LinkLocalizer::reset();
+$store->touched = 0;
+$counter->asked = 0;
+$other          = '<a href="https://example.com/de/indirizzo-0/">x</a><a href="https://example.com/ru/p1/">x</a>';
+assert_same( $other, PageLinks::localize( $other ), 'Links in another language are left alone' );
+assert_same( [ 0, true ], [ $counter->asked, $store->touched <= 2 ], 'and cost no lookup' );
+
+// A fallback address that is another page's translated address is never printed.
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'recapiti' );
+TranslatedAddresses::set( 12, 'it', 'contacts' );
+$counter = new class() extends ArrayObject {
+	public int $asked = 0;
+
+	public function offsetExists( mixed $key ): bool {
+		++$this->asked;
+		return parent::offsetExists( $key );
+	}
+};
+foreach ( [ 'https://example.com/about/' => 10, 'https://example.com/contacts/' => 12 ] as $url => $id ) {
+	$counter[ $url ] = $id;
+}
+$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => 20, 'post_type' => 'page', 'post_name' => 'recapiti' ];
+$GLOBALS['wp_test_permalinks'][20]                          = 'https://example.com/recapiti/';
+$counter['https://example.com/recapiti/']                   = 20;
+$html                                                       = '';
+foreach ( range( 0, 29 ) as $n ) {
+	$id                                                          = 1000 + $n;
+	$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => $id, 'post_type' => 'page', 'post_name' => "p$n" ];
+	$GLOBALS['wp_test_permalinks'][ $id ]                        = "https://example.com/p$n/";
+	$counter[ "https://example.com/p$n/" ]                       = $id;
+	$html                                                       .= '<a href="https://example.com/p' . $n . '/">x</a>';
+}
+$html .= '<a href="https://example.com/recapiti/">New page</a><a href="https://example.com/contacts/">Contacts</a><a href="https://example.com/about/">About</a><a href="https://example.com/recapiti/page/2/">Page 2</a>';
+$GLOBALS['wp_test_url_to_postid'] = $counter;
+TranslatedAddresses::forget();
+LinkLocalizer::reset();
+LanguageUrl::set_requested_locale( 'it' );
+$store->touched = 0;
+$out            = PageLinks::localize( $html );
+assert_same( true, $counter->asked <= 25, "The lookup bound holds with a collision, got $counter->asked" );
+assert_same( true, false === strpos( $out, 'href="https://example.com/it/recapiti/">New page' ), 'A page whose source address is another page\'s translated address is not given that address' );
+assert_same( true, false !== strpos( $out, 'href="https://example.com/recapiti/">New page' ), 'it keeps its own address' );
+assert_same( true, false !== strpos( $out, 'href="https://example.com/recapiti/page/2/">Page 2' ), 'with its page number' );
+assert_same( true, false !== strpos( $out, 'href="https://example.com/it/contacts/">Contacts' ), 'a page whose address is its own source path keeps the language' );
+assert_same( true, false !== strpos( $out, 'href="https://example.com/it/about/">About' ), 'a page that is not in the way keeps folder plus source path' );
+assert_same( true, $store->touched <= 8, "and the addresses are checked together, got $store->touched reads" );
+assert_same( 10, LanguageUrl::locate( '/it/recapiti/' )['object_id'], 'The address that was refused still belongs to the page that has it' );
+assert_same( 'https://example.com/it/recapiti-2/', LanguageUrl::localize( 'https://example.com/recapiti/', 'it', 20 ), 'Asked for with its page, the page is given an address of its own' );
+LanguageUrl::set_requested_locale( '' );
+$GLOBALS['wp_test_url_to_postid'] = [];
+
+// A menu of custom links is checked together as well.
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'recapiti' );
+$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => 20, 'post_type' => 'page', 'post_name' => 'recapiti' ];
+$GLOBALS['wp_test_permalinks'][20]                          = 'https://example.com/recapiti/';
+$GLOBALS['wp_test_url_to_postid']['https://example.com/recapiti/'] = 20;
+$items                                                      = [];
+foreach ( range( 0, 59 ) as $n ) {
+	$items[] = (object) [ 'type' => 'custom', 'url' => "https://example.com/n$n/", 'object_id' => 0 ];
+}
+$items[] = (object) [ 'type' => 'custom', 'url' => 'https://example.com/recapiti/', 'object_id' => 0 ];
+$_SERVER['REQUEST_METHOD'] = 'GET';
+TranslatedAddresses::forget();
+LinkLocalizer::reset();
+LanguageUrl::set_requested_locale( 'it' );
+$routing = new LanguageRouting( 'translatewp', '1.0.0' );
+$store->touched = 0;
+$routing->expect_menu_items( $items );
+foreach ( $items as $item ) {
+	$printed[ $item->url ] = LinkLocalizer::localize( $item->url );
+}
+assert_same( true, $store->touched <= 4, "61 custom menu links read the table in a few queries, got $store->touched" );
+assert_same( 'https://example.com/recapiti/', $printed['https://example.com/recapiti/'], 'and the one that would be another page\'s address is not printed as it' );
+assert_same( 'https://example.com/it/n7/', $printed['https://example.com/n7/'], 'while the others keep the language' );
 LanguageUrl::set_requested_locale( '' );
 $GLOBALS['wp_test_url_to_postid'] = [];
 
