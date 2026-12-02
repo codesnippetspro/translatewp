@@ -1,6 +1,6 @@
 import domReady from '@wordpress/dom-ready';
 
-import { watchPreviews, type ElementorPreviewData } from '@/apps/elementorPreview';
+import { watchPreviews, type ElementorPreviewData } from '@/apps/translatewp/elementorPreview';
 
 import '@/apps/translatewp/style.css';
 
