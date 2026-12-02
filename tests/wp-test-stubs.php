@@ -818,6 +818,18 @@ function maybe_unserialize( $data ) {
 function get_posts( array $args = [] ) {
 	$post_type = $args['post_type'] ?? 'post';
 
+	// A page of the published ids of some types, in id order (the addon's address batches).
+	if ( 'ids' === ( $args['fields'] ?? '' ) && isset( $args['offset'], $args['posts_per_page'] ) && 'publish' === ( $args['post_status'] ?? '' ) ) {
+		$ids = [];
+		foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+			if ( in_array( (string) ( $post['post_type'] ?? 'post' ), (array) $post_type, true ) && 'publish' === (string) ( $post['post_status'] ?? 'publish' ) ) {
+				$ids[] = (int) $post['ID'];
+			}
+		}
+		sort( $ids );
+		return array_slice( $ids, (int) $args['offset'], (int) $args['posts_per_page'] );
+	}
+
 	if ( 'any' === $post_type && isset( $args['meta_key'] ) ) {
 		$ids = [];
 		foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {

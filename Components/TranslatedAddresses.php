@@ -125,12 +125,22 @@ class TranslatedAddresses {
 		return trim( (string) preg_replace( '/[^\p{L}\p{N}\p{M}]+/u', '-', $text ), '-' );
 	}
 
+	/** Letters folded for comparing texts: composed form and lower case. */
+	public static function fold( string $text ): string {
+		if ( class_exists( 'Normalizer' ) ) {
+			$composed = \Normalizer::normalize( $text, \Normalizer::FORM_C );
+			$text     = is_string( $composed ) ? $composed : $text;
+		}
+
+		return mb_strtolower( trim( $text ), 'UTF-8' );
+	}
+
 	public static function encode( string $path ): string {
 		return implode( '/', array_map( 'rawurlencode', explode( '/', $path ) ) );
 	}
 
-	/** Sets the translated address of a post or page in a language; the old one becomes a permanent redirect. */
-	public static function set( int $object_id, string $locale, string $slug, string $origin = 'manual' ): array {
+	/** The post an address can be set for, or the error that says why not. */
+	private static function eligible( int $object_id, string $locale, string $origin ) {
 		$post = get_post( $object_id );
 		if ( ! is_object( $post ) || ! in_array( (string) ( $post->post_type ?? '' ), self::post_types(), true ) ) {
 			return self::error( 'unsupported_object' );
@@ -151,6 +161,16 @@ class TranslatedAddresses {
 			return self::error( 'excluded' );
 		}
 
+		return $post;
+	}
+
+	/** Sets the translated address of a post or page in a language; the old one becomes a permanent redirect. */
+	public static function set( int $object_id, string $locale, string $slug, string $origin = 'manual' ): array {
+		$post = self::eligible( $object_id, $locale, $origin );
+		if ( is_array( $post ) ) {
+			return $post;
+		}
+
 		$result = self::write( $post, $locale, $slug, $origin );
 		if ( ! empty( $result['ok'] ) ) {
 			self::remember_locale( $locale );
@@ -161,7 +181,14 @@ class TranslatedAddresses {
 		return $result;
 	}
 
-	private static function write( object $post, string $locale, string $slug, string $origin ): array {
+	/** What set() would answer for the address, with nothing written: the path it would take or the reason it would be refused. */
+	public static function check( int $object_id, string $locale, string $slug, string $origin = 'manual' ): array {
+		$post = self::eligible( $object_id, $locale, $origin );
+
+		return is_array( $post ) ? $post : self::write( $post, $locale, $slug, $origin, true );
+	}
+
+	private static function write( object $post, string $locale, string $slug, string $origin, bool $dry = false ): array {
 		$slug = self::slugify( $slug );
 		if ( '' === $slug ) {
 			return self::error( 'empty_slug' );
@@ -201,6 +228,14 @@ class TranslatedAddresses {
 				'ok'      => true,
 				'path'    => $path,
 				'changed' => false,
+			];
+		}
+
+		if ( $dry ) {
+			return [
+				'ok'      => true,
+				'path'    => $path,
+				'changed' => true,
 			];
 		}
 

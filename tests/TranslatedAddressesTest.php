@@ -338,6 +338,19 @@ TranslatedAddresses::set( 12, 'it', 'contatti', 'manual' );
 assert_same( 'manual_kept', TranslatedAddresses::set( 12, 'it', 'recapiti', 'ai' )['error'] ?? '', 'A manual address is never replaced by a generated one' );
 assert_same( 'contatti', $store->for_object( 12, 'it' )[0]['slug'], 'and it stays' );
 
+// --- An address can be checked without writing it ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo' );
+$rows = $store->rows;
+assert_same( [ 'ok' => true, 'path' => 'contatti', 'changed' => true ], TranslatedAddresses::check( 12, 'it', 'Contatti' ), 'A free address is accepted' );
+assert_same( 'taken', TranslatedAddresses::check( 12, 'it', 'chi-siamo' )['error'] ?? '', 'a taken one is refused' );
+assert_same( 'reserved', TranslatedAddresses::check( 12, 'it', 'category' )['error'] ?? '', 'a route is refused' );
+assert_same( 'too_long', TranslatedAddresses::check( 12, 'it', str_repeat( 'あ', 22 ) )['error'] ?? '', 'an address too long once encoded is refused' );
+assert_same( 'unknown_language', TranslatedAddresses::check( 12, 'en-us', 'contatti' )['error'] ?? '', 'as the same checks as set() make' );
+assert_same( $rows, $store->rows, 'and nothing was written' );
+assert_same( 'fe', TranslatedAddresses::fold( 'FÉ' ) === 'fé' ? 'fe' : 'no', 'Letters are folded to lower case' );
+assert_same( TranslatedAddresses::fold( "Cafe\u{0301}" ), TranslatedAddresses::fold( 'Café' ), 'and to one composed form' );
+
 // --- Hierarchy ---
 $store = seed();
 TranslatedAddresses::set( 11, 'it', 'squadra' );
