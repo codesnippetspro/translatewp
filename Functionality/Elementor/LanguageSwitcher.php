@@ -83,11 +83,11 @@ class LanguageSwitcher extends \Elementor\Widget_Base {
 
 	protected function render() {
 		echo '<div class="twp-elementor-switcher">';
-		echo ElementorSwitcher::in_editor() ? $this->stand_in() : SwitcherSurfaces::PLACEHOLDER; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- both are built from escaped parts.
+		echo ElementorSwitcher::in_editor() ? '<span data-twp-elementor-preview class="translatewp-no-translate">' . $this->stand_in() . '</span>' : SwitcherSurfaces::PLACEHOLDER; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- both are built from escaped parts.
 		echo '</div>';
 	}
 
-	/** What the editor shows in place of the live switcher: a labelled box with the site's languages. */
+	/** What the editor shows in place of the live switcher: a labelled box with the site's languages. The editor bundle draws the real switcher over it. */
 	private function stand_in(): string {
 		$codes = [];
 		foreach ( (array) Options::get( 'languages.list', [] ) as $language ) {

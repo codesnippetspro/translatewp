@@ -249,7 +249,7 @@ class TranslateWP extends Script {
         ];
     }
 
-    public function get_frontend_options(): array {
+    public static function get_frontend_options(): array {
         $translation_settings   = array_merge(
             [
 				'auto_translate'            => true,

@@ -109,7 +109,22 @@ foreach ( [ 'editor' => 'edit', 'preview frame' => 'on' ] as $where => $flag ) {
 	assert_same( true, false !== strpos( $html, 'Language switcher' ) && false !== strpos( $html, 'Preview: visitors see the live switcher here.' ), "In the $where the stand-in is labelled" );
 	assert_same( true, false !== strpos( $html, 'EN · IT · DE-AT' ) && false === strpos( $html, 'FR' ), "In the $where it lists the active languages only" );
 	assert_same( 0, substr_count( $html, 'data-twp-switcher' ), "In the $where it carries no placeholder, so the public bundle never fills it twice" );
+	assert_same( 1, substr_count( $html, 'data-twp-elementor-preview' ), "In the $where it carries one host for the editor bundle to draw the switcher into" );
 }
+
+// --- The editor bundle loads only in the editor frame, with the site's real switcher settings ---
+require_once dirname( __DIR__ ) . '/Entities/Scripts/TranslateWP.php';
+require_once dirname( __DIR__ ) . '/Entities/Scripts/ElementorPreview.php';
+$preview = new \TranslateWP\Entities\Scripts\ElementorPreview( 'translatewp', TRANSLATEWP_VERSION );
+\Elementor\Plugin::$instance->editor->edit = false;
+\Elementor\Plugin::$instance->preview->on  = false;
+assert_same( false, $preview->conditions(), 'The editor bundle does not load on the live page' );
+\Elementor\Plugin::$instance->preview->on = true;
+assert_same( true, $preview->conditions(), 'The editor bundle loads in the preview frame' );
+$data = json_decode( substr( $preview->preview_data(), strlen( 'window.TranslateWPElementorPreview = ' ), -1 ), true );
+assert_same( [ 'en', 'it', 'de-at' ], array_column( $data['languages'], 'locale' ), 'The editor bundle is given the active languages only' );
+assert_same( 'dropdown', $data['switcher']['type'], 'and the configured switcher settings' );
+\Elementor\Plugin::$instance->preview->on = false;
 
 // --- The controls are the alignment of the box and a note, no styling system ---
 $controls = $widget->build_controls();
