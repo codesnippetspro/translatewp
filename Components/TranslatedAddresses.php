@@ -673,10 +673,11 @@ class TranslatedAddresses {
 		return self::$matched[ $locale . $hash ];
 	}
 
-	/** Where an old address leads: the page's current address, or after a return to the originals its folder and source address (null when that is the address itself). */
+	/** Where an old address leads: the page's current address, or its folder and source address when it has none (null when that is the address itself). */
 	private static function redirect_target( array $row, string $locale ): ?array {
-		if ( ! self::returned() ) {
-			return self::active_row( (int) $row['object_id'], $locale );
+		$current = self::returned() ? null : self::active_row( (int) $row['object_id'], $locale );
+		if ( null !== $current ) {
+			return $current;
 		}
 
 		$source = trim( self::source_rest( (int) $row['object_id'] ), '/' );

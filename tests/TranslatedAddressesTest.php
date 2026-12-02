@@ -832,6 +832,9 @@ TranslatedAddresses::set( 13, 'it', 'nuovo' );
 assert_same( 'source', LanguageUrl::locate( '/it/nuovo/' )['address'], 'An address set after the return is not served while the switch is off' );
 TranslatedAddresses::set_enabled( true );
 assert_same( [ true, false ], [ TranslatedAddresses::enabled(), TranslatedAddresses::returned() ], 'Turning the switch on again ends the return' );
+assert_same( [ 'redirect', '/about/' ], [ LanguageUrl::locate( '/it/chi-siamo/' )['address'], LanguageUrl::locate( '/it/chi-siamo/' )['canonical'] ], 'and the old addresses keep leading to their page until it is given a new one' );
+TranslatedAddresses::set( 10, 'it', 'chi-siamo-bis' );
+assert_same( '/chi-siamo-bis/', LanguageUrl::locate( '/it/chi-siamo/' )['canonical'], 'once it has one, they lead to it' );
 
 // A site that never had the table, and a write that fails, leave nothing half done.
 $store = seed();
