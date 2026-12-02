@@ -1957,6 +1957,10 @@ class IndexQueue {
 					)
 				)
 			);
+			// A failed read looks like an empty one: only a clean, empty answer proves no unnamed row is left.
+			if ( '' !== (string) $wpdb->last_error ) {
+				return $named;
+			}
 			if ( ! $ids ) {
 				update_option( self::ROW_KEYS_OPTION, '1', true );
 
@@ -1979,13 +1983,18 @@ class IndexQueue {
 		return $named;
 	}
 
-	/** Whether any row waits to be pushed, without counting the queue. */
+	/** Whether any row of a language the site translates waits to be pushed, without counting the queue. */
 	public function has_pending_push(): bool {
-		$ids = get_posts(
+		$language_clause = $this->target_language_clause();
+		if ( null === $language_clause ) {
+			return false;
+		}
+
+		return [] !== get_posts(
 			[
 				'post_type'      => self::POST_TYPE,
 				'post_status'    => self::row_statuses( false ),
-				'posts_per_page' => 20,
+				'posts_per_page' => 1,
 				'fields'         => 'ids',
 				'no_found_rows'  => true,
 				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- stops at the first match.
@@ -1998,16 +2007,33 @@ class IndexQueue {
 						'key'   => self::META_STAGE,
 						'value' => self::STAGE_PUSH,
 					],
+					$language_clause,
 				],
 			]
 		);
-		foreach ( $ids as $post_id ) {
-			if ( self::is_target_row_language( (string) get_post_meta( (int) $post_id, self::META_LANGUAGE, true ) ) ) {
-				return true;
-			}
+	}
+
+	/**
+	 * The meta clause that keeps the rows is_target_row_language() accepts: any
+	 * named language until setup names them, the configured translation
+	 * languages after. Null when no language qualifies.
+	 */
+	private function target_language_clause(): ?array {
+		if ( ! TranslationProxySettings::active_lookup_languages() && 'done' !== (string) Options::get( 'setup.step', '' ) ) {
+			return [
+				'key'     => self::META_LANGUAGE,
+				'value'   => self::READ_LANGUAGE,
+				'compare' => '!=',
+			];
 		}
 
-		return false;
+		$languages = array_values( array_filter( TranslationProxySettings::active_lookup_languages(), static fn ( string $language ): bool => self::is_target_row_language( $language ) ) );
+
+		return $languages ? [
+			'key'     => self::META_LANGUAGE,
+			'value'   => $languages,
+			'compare' => 'IN',
+		] : null;
 	}
 
 	public function archive_old_visitor_rows( int $budget_seconds ): int {

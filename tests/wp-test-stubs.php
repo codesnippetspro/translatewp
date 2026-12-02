@@ -1041,6 +1041,18 @@ function get_posts( array $args = [] ) {
 									}
 									continue;
 								}
+								if ( 'IN' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
+									if ( ! in_array( $stored, array_map( 'strval', (array) $value ), true ) ) {
+										return false;
+									}
+									continue;
+								}
+								if ( '!=' === (string) ( $clause['compare'] ?? '=' ) ) {
+									if ( $stored === (string) $value ) {
+										return false;
+									}
+									continue;
+								}
 								if ( 'LIKE' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
 									if ( false === stripos( $stored, (string) $value ) ) {
 										return false;

@@ -147,6 +147,60 @@ update_post_meta( $row, '_twp_status', 'pending' );
 $queue->has_pending_push();
 rk_check( 1 === $GLOBALS['wp_test_queue_meta_queries'], 'the check is one bounded query, not a pass over every row' );
 
+// --- Twenty newer rows of a removed language do not hide older work of an active one, and the overdue drain stays scheduled ---
+function rk_legacy( int $oid, string $language, string $status, string $date ): int {
+	return (int) wp_insert_post(
+		[
+			'post_type'   => 'twp_index_item',
+			'post_status' => 'private',
+			'post_name'   => 'legacy-' . $oid . '-' . $language,
+			'post_title'  => 'legacy',
+			'post_date'   => $date,
+			'meta_input'  => [ '_twp_object_type' => 'miss', '_twp_object_id' => $oid, '_twp_language' => $language, '_twp_url' => 'https://example.com/p' . $oid . '/', '_twp_stage' => 'push', '_twp_status' => $status, '_twp_priority' => 10 ],
+		]
+	);
+}
+$queue = rk_reset();
+for ( $i = 0; $i < 20; $i++ ) {
+	rk_legacy( 1000 + $i, 'fr', 'pending', '2026-12-02 10:00:00' );
+}
+rk_legacy( 1, 'de', 'pending', '2026-12-01 10:00:00' );
+rk_check( 1 === ( $queue->counts()['de']['pending_push'] ?? 0 ), 'the active language has one pending push row' );
+rk_check( $queue->has_pending_push(), 'work of an active language behind twenty rows of a removed language is found' );
+$GLOBALS['wp_test_scheduled'][ \TranslateWP\Functionality\Indexer::DRAIN_HOOK ] = time() - 120;
+$behind = ( new \TranslateWP\Functionality\CronFallback( 'translatewp', TRANSLATEWP_VERSION ) )->is_behind();
+rk_check( $behind && false !== wp_next_scheduled( \TranslateWP\Functionality\Indexer::DRAIN_HOOK ), 'the site is behind and its overdue drain stays scheduled' );
+$queue = rk_reset();
+for ( $i = 0; $i < 3; $i++ ) {
+	rk_legacy( 2000 + $i, 'fr', 'pending', '2026-12-02 10:00:00' );
+}
+rk_check( ! $queue->has_pending_push(), 'rows of a removed language alone are no work' );
+
+// --- A failed read of the unnamed rows is not proof that none is left ---
+class RkFailingRead extends WP_Testwpdb {
+	public string $last_error = '';
+
+	public function get_col( string $query ): array {
+		unset( $query );
+		$this->last_error = 'Lost connection to MySQL server during query';
+
+		return [];
+	}
+}
+$queue  = rk_reset();
+$old    = rk_legacy( 71, 'de', 'done', '2026-12-01 10:00:00' );
+$saved  = $GLOBALS['wpdb'];
+$GLOBALS['wpdb'] = new RkFailingRead();
+$named  = $queue->name_unnamed_rows( 1 );
+$flag   = IndexQueue::row_keys_complete();
+$GLOBALS['wpdb'] = $saved;
+$after  = (int) rk_miss( $queue, 71, 'de' );
+rk_check( 0 === $named && ! $flag, 'a failed read names nothing and does not mark the queue complete' );
+rk_check( $old === $after, 'after the database recovers the existing row is still found, not duplicated' );
+$queue->name_unnamed_rows( 5 );
+$queue->name_unnamed_rows( 5 );
+rk_check( IndexQueue::row_keys_complete(), 'a later clean pass completes the naming' );
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "IndexQueueRowKeyTest failed with $failures assertion(s)\n" );
 	exit( 1 );
