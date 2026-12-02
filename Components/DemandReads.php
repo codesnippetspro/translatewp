@@ -108,7 +108,7 @@ class DemandReads {
 		return EngineLock::run(
 			self::LEDGER_LOCK,
 			static function () use ( $change ): void {
-				$ledger = self::ledger();
+				$ledger = self::ledger( true );
 				$before = wp_json_encode( $ledger );
 				$change( $ledger );
 				if ( wp_json_encode( $ledger ) !== $before ) {
@@ -172,9 +172,16 @@ class DemandReads {
 	/**
 	 * The stored ledger, read defensively: unknown states become queued, broken entries are dropped.
 	 *
+	 * @param bool $fresh Read it again from the database instead of this request's copy; what a change under the lock must start from.
 	 * @return array{entries: array<int, array>, day: string, taken: int}
 	 */
-	public static function ledger(): array {
+	public static function ledger( bool $fresh = false ): array {
+		if ( $fresh ) {
+			// A request keeps the option it read in its own memory, and another request cannot clear that: read it again, past the cache.
+			wp_cache_delete( self::OPTION, 'options' );
+			wp_cache_delete( 'notoptions', 'options' );
+			wp_cache_delete( 'alloptions', 'options' );
+		}
 		$stored = get_option( self::OPTION, [] );
 		$stored = is_array( $stored ) ? $stored : [];
 

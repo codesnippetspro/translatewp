@@ -1412,7 +1412,7 @@ function wp_remote_post( string $url, array $args = [] ) {
 
 function wp_remote_request( string $url, array $args = [] ) {
 	if ( is_callable( $GLOBALS['wp_test_after_request'] ?? null ) ) {
-		( $GLOBALS['wp_test_after_request'] )( $url );
+		( $GLOBALS['wp_test_after_request'] )( $url, $args );
 	}
 	$path   = (string) parse_url( $url, PHP_URL_PATH );
 	$method = strtoupper( (string) ( $args['method'] ?? 'GET' ) );

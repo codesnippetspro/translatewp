@@ -64,6 +64,7 @@ class Indexer {
 	public const FIRST_PASS_OPTION = 'translatewp_first_pass_done_at';
 	private const LAST_DRAIN_OPTION = 'translatewp_index_last_drain';
 	private const JOB_POST_TIMEOUT_SECONDS = 30;
+	private const CANCEL_TIMEOUT_SECONDS   = 2;
 	private const FALLBACK_LINK_CAP = 50;
 	private const TITLE_CONTEXT_KEY = 'seo:title';
 	private const TITLE_MARKER       = '⟪item_0001⟫';
@@ -237,7 +238,7 @@ class Indexer {
 	 * that language's fingerprint. A page and language that already hold a live
 	 * row are left alone unless $force is set. Returns the rows queued.
 	 */
-	private function fan_out_read_rows( array $read_rows, array $languages, bool $force ): int {
+	private function fan_out_read_rows( array $read_rows, array $languages, bool $force, ?string $purpose = null ): int {
 		$source_lang = TranslationProxySettings::default_locale();
 		$queued      = 0;
 
@@ -264,6 +265,7 @@ class Indexer {
 						'language'    => $language,
 						'priority'    => $read_row['priority'],
 						'payload'     => (string) wp_json_encode( $items ),
+						'purpose'     => (string) $purpose,
 					]
 				);
 				if ( false !== $row_id ) {
@@ -275,15 +277,18 @@ class Indexer {
 		return $queued;
 	}
 
-	/** Copies one finished read page into a push row for each target language that has none. True when every language has one. */
-	public function fan_out_page( string $object_type, int $object_id ): bool {
+	/**
+	 * Copies one finished read page into a push row for each target language that has none. True when every language has one.
+	 * A purpose is kept on the rows made here, so whoever drains them sends them as that kind of work.
+	 */
+	public function fan_out_page( string $object_type, int $object_id, ?string $purpose = null ): bool {
 		$read_row = $this->queue->finished_read_row( $object_type, $object_id );
 		if ( null === $read_row ) {
 			return false;
 		}
 
 		$languages = self::target_languages( null );
-		if ( $languages && $this->fan_out_read_rows( [ $read_row ], $languages, false ) > 0 ) {
+		if ( $languages && $this->fan_out_read_rows( [ $read_row ], $languages, false, $purpose ) > 0 ) {
 			self::schedule_drain();
 		}
 
@@ -954,7 +959,7 @@ class Indexer {
 	 * One cron tick: claim up to BATCH_SIZE push rows and relay each stored
 	 * payload through the remote job pipeline within the tick budget.
 	 */
-	public function drain_tick( ?float $budget = null, bool $background = false ): array {
+	public function drain_tick( ?float $budget = null ): array {
 		$started = ( $this->clock )();
 		$result  = [
 			'processed' => 0,
@@ -967,7 +972,8 @@ class Indexer {
 		}
 
 		// An action hook passes no argument; the engine passes its own, smaller, budget.
-		$budget = is_float( $budget ) || is_int( $budget ) ? min( (float) $budget, self::drain_tick_budget() ) : self::drain_tick_budget();
+		$budget   = is_float( $budget ) || is_int( $budget ) ? min( (float) $budget, self::drain_tick_budget() ) : self::drain_tick_budget();
+		$deadline = $started + $budget;
 
 		update_option( self::LAST_DRAIN_OPTION, time() );
 
@@ -1006,12 +1012,11 @@ class Indexer {
 				}
 				continue;
 			}
-			$purpose = $background && empty( $group['visitor'] ) ? self::BACKGROUND_PURPOSE : null;
-			$this->push_language_rows( (string) $group['language'], $group['rows'], $result, (bool) $group['retranslate'], $purpose );
+			$this->push_language_rows( (string) $group['language'], $group['rows'], $result, (bool) $group['retranslate'], self::group_purpose( $group ), $deadline );
 		}
 
 		$counts = $this->queue->counts();
-		$this->report_completed_languages( $counts );
+		$this->report_completed_languages( $counts, $deadline );
 
 		if ( $this->has_pending( $counts ) ) {
 			self::schedule_drain( self::drain_reschedule_delay() );
@@ -1031,7 +1036,7 @@ class Indexer {
 	 *                              batch instead of treating a fingerprint match
 	 *                              as a cache hit.
 	 */
-	private function push_language_rows( string $language, array $language_rows, array &$result, bool $retranslate = false, ?string $purpose = null ): void {
+	private function push_language_rows( string $language, array $language_rows, array &$result, bool $retranslate = false, ?string $purpose = null, ?float $deadline = null ): void {
 		// Every segment leaves under the fingerprint this site computes for
 		// it (its source language, the target and its own model profile),
 		// whatever hash the extracting browser attached; the miss proxy, the
@@ -1124,7 +1129,13 @@ class Indexer {
 			return;
 		}
 
-		$job = $this->create_job( $language, $purpose );
+		// Each network call of a drain with a deadline starts only while time is left, and is given no longer than what is left.
+		if ( $this->out_of_time( $deadline ) ) {
+			$this->defer_rows( $language, $language_rows, $result );
+			return;
+		}
+
+		$job = $this->create_job( $language, $purpose, $this->request_timeout( $deadline ) );
 		if ( '' === $job['id'] ) {
 			foreach ( $language_rows as $language_row ) {
 				$this->release_row_claims( $language, $language_row['items'] );
@@ -1134,6 +1145,13 @@ class Indexer {
 			return;
 		}
 		$job_id = $job['id'];
+
+		if ( $this->out_of_time( $deadline ) ) {
+			// The job exists but its batch would start after the budget: close it and give the rows back, uncharged.
+			SiteRequests::post( '/v1/translation/jobs/' . rawurlencode( $job_id ) . '/cancel', [], self::CANCEL_TIMEOUT_SECONDS );
+			$this->defer_rows( $language, $language_rows, $result );
+			return;
+		}
 
 		$base_body = [
 			'batchId'    => 'index-' . (int) $language_rows[0]['id'],
@@ -1159,7 +1177,7 @@ class Indexer {
 		$pushed = TranslationProRetry::post(
 			'/v1/translation/jobs/' . rawurlencode( $job_id ) . '/batches',
 			$batch_body,
-			self::JOB_POST_TIMEOUT_SECONDS,
+			$this->request_timeout( $deadline ),
 			$language
 		);
 
@@ -1187,6 +1205,28 @@ class Indexer {
 		}
 
 		$this->announce_pushed_rows( $language, $store_rows );
+	}
+
+	private function out_of_time( ?float $deadline ): bool {
+		return null !== $deadline && ( $this->clock )() >= $deadline;
+	}
+
+	/** The request timeout: the usual one, or what is left of the drain's budget when that is less (at least a second). */
+	private function request_timeout( ?float $deadline ): int {
+		if ( null === $deadline ) {
+			return self::JOB_POST_TIMEOUT_SECONDS;
+		}
+
+		return (int) max( 1, min( self::JOB_POST_TIMEOUT_SECONDS, ceil( $deadline - ( $this->clock )() ) ) );
+	}
+
+	/** Gives claimed rows back to the queue without charging an attempt; their dedupe claims are released too. */
+	private function defer_rows( string $language, array $language_rows, array &$result ): void {
+		foreach ( $language_rows as $language_row ) {
+			$this->release_row_claims( $language, $language_row['items'] );
+			$this->queue->release( (int) $language_row['id'] );
+			$result['released']++;
+		}
 	}
 
 	/**
@@ -1268,7 +1308,7 @@ class Indexer {
 				continue;
 			}
 
-			$this->push_language_rows( (string) $group['language'], $group['rows'], $result, (bool) $group['retranslate'] );
+			$this->push_language_rows( (string) $group['language'], $group['rows'], $result, (bool) $group['retranslate'], self::group_purpose( $group ) );
 		}
 
 		return $result;
@@ -1325,17 +1365,24 @@ class Indexer {
 		return $stamped;
 	}
 
+	/** The purpose a group's job carries: the one its rows were made for, none for visitor and manual work. */
+	private static function group_purpose( array $group ): ?string {
+		return '' !== (string) ( $group['purpose'] ?? '' ) ? (string) $group['purpose'] : null;
+	}
+
 	private function add_row_to_groups( array &$groups, array $row, array $items ): void {
 		$language    = (string) $row['language'];
 		$retranslate = ! empty( $row['retranslate'] );
 		$visitor     = self::MISS_OBJECT_TYPE === (string) ( $row['object_type'] ?? '' );
-		$key         = $language . '|' . ( $retranslate ? '1' : '0' ) . '|' . ( $visitor ? 'v' : 'b' );
+		$purpose     = ! $visitor && self::BACKGROUND_PURPOSE === (string) ( $row['purpose'] ?? '' ) ? self::BACKGROUND_PURPOSE : '';
+		$key         = $language . '|' . ( $retranslate ? '1' : '0' ) . '|' . ( $visitor ? 'v' : 'b' ) . '|' . $purpose;
 
 		if ( ! isset( $groups[ $key ] ) ) {
 			$groups[ $key ] = [
 				'language'    => $language,
 				'retranslate' => $retranslate,
 				'visitor'     => $visitor,
+				'purpose'     => $purpose,
 				'rows'        => [],
 			];
 		}
@@ -1580,7 +1627,7 @@ class Indexer {
 	 *
 	 * @return array{id:string,reason:string}
 	 */
-	private function create_job( string $language, ?string $purpose = null ): array {
+	private function create_job( string $language, ?string $purpose = null, int $timeout = self::JOB_POST_TIMEOUT_SECONDS ): array {
 		$request = [
 			// The visitor pipeline fingerprints with the site default
 			// locale as sourceLang — the warm-up must match it.
@@ -1597,7 +1644,7 @@ class Indexer {
 		$response = TranslationProRetry::post(
 			'/v1/translation/jobs',
 			$job_body,
-			self::JOB_POST_TIMEOUT_SECONDS
+			$timeout
 		);
 
 		if ( is_wp_error( $response ) ) {
@@ -1667,7 +1714,7 @@ class Indexer {
 	 * to the API once (stamps first_pass_completed_at; the API stamps
 	 * initial_index_completed_at when every language is done).
 	 */
-	private function report_completed_languages( array $counts ): void {
+	private function report_completed_languages( array $counts, ?float $deadline = null ): void {
 		$reported = get_option( self::REPORTED_OPTION, [] );
 		$reported = is_array( $reported ) ? $reported : [];
 		$changed  = false;
@@ -1676,11 +1723,15 @@ class Indexer {
 			if ( ! $this->is_language_complete( $count ) || in_array( $language, $reported, true ) ) {
 				continue;
 			}
+			// The report is repeated by the next drain; it does not start once this one's budget is spent.
+			if ( $this->out_of_time( $deadline ) ) {
+				break;
+			}
 
 			$response = SiteRequests::post(
 				'/v1/site/index-complete',
 				[ 'language' => (string) $language ],
-				self::JOB_POST_TIMEOUT_SECONDS
+				$this->request_timeout( $deadline )
 			);
 
 			if ( ! is_wp_error( $response ) ) {

@@ -52,6 +52,7 @@ class IndexQueue {
 	private const META_CLAIMED_AT  = '_twp_claimed_at';
 	private const META_STARTED_AT  = '_twp_started_at';
 	private const META_RETRANSLATE = '_twp_retranslate';
+	private const META_PURPOSE     = '_twp_purpose';
 	private const META_UPDATED_AT  = '_twp_updated_at';
 	private const META_COLD_RETRIES = '_twp_cold_retries';
 	private const META_COLD_EXHAUSTED = '_twp_cold_exhausted';
@@ -266,6 +267,7 @@ class IndexQueue {
 				update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
 				update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 				update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
+				delete_post_meta( $existing_id, self::META_PURPOSE );
 				update_post_meta( $existing_id, self::META_URL, (string) $row['url'] );
 				update_post_meta( $existing_id, self::META_PAGE_TITLE, (string) ( $row['page_title'] ?? '' ) );
 				delete_post_meta( $existing_id, self::META_CLAIMED_AT );
@@ -317,6 +319,7 @@ class IndexQueue {
 			update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
 			update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 			update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
+			delete_post_meta( $existing_id, self::META_PURPOSE );
 			update_post_meta( $existing_id, self::META_URL, (string) $row['url'] );
 			delete_post_meta( $existing_id, self::META_CLAIMED_AT );
 			delete_post_meta( $existing_id, self::META_STARTED_AT );
@@ -384,6 +387,7 @@ class IndexQueue {
 			}
 
 			update_post_meta( $existing_id, self::META_RETRANSLATE, 1 );
+			delete_post_meta( $existing_id, self::META_PURPOSE );
 			update_post_meta( $existing_id, self::META_RETRANSLATING, 1 );
 			if ( empty( $row['self_heal'] ) ) {
 				delete_post_meta( $existing_id, self::META_COLD_RETRIES );
@@ -676,7 +680,7 @@ class IndexQueue {
 						self::META_ATTEMPTS    => 0,
 						self::META_FAIL_REASON => '',
 						self::META_RETRANSLATE => 0,
-					],
+					] + ( '' !== (string) ( $row['purpose'] ?? '' ) ? [ self::META_PURPOSE => (string) $row['purpose'] ] : [] ),
 				],
 				false
 			);
@@ -706,6 +710,11 @@ class IndexQueue {
 		update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
 		update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 		update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
+		if ( '' !== (string) ( $row['purpose'] ?? '' ) ) {
+			update_post_meta( $existing_id, self::META_PURPOSE, (string) $row['purpose'] );
+		} else {
+			delete_post_meta( $existing_id, self::META_PURPOSE );
+		}
 		update_post_meta( $existing_id, self::META_PAGE_TITLE, (string) ( $row['page_title'] ?? '' ) );
 		delete_post_meta( $existing_id, self::META_CLAIMED_AT );
 		delete_post_meta( $existing_id, self::META_STARTED_AT );
@@ -767,6 +776,8 @@ class IndexQueue {
 			],
 			true
 		);
+		// A visitor's groups are waiting in this row now: it is no longer background work.
+		delete_post_meta( $existing_id, self::META_PURPOSE );
 
 		return is_wp_error( $updated ) ? false : (int) $existing_id;
 	}
@@ -832,6 +843,7 @@ class IndexQueue {
 				'payload'     => self::decode_payload( (string) get_post_field( 'post_content', $post_id ) ),
 				'attempts'    => (int) get_post_meta( $post_id, self::META_ATTEMPTS, true ),
 				'retranslate' => (int) get_post_meta( $post_id, self::META_RETRANSLATE, true ) > 0,
+				'purpose'     => (string) get_post_meta( $post_id, self::META_PURPOSE, true ),
 			];
 		}
 
@@ -893,6 +905,7 @@ class IndexQueue {
 				'payload'     => self::decode_payload( (string) get_post_field( 'post_content', $post_id ) ),
 				'attempts'    => (int) get_post_meta( $post_id, self::META_ATTEMPTS, true ),
 				'retranslate' => (int) get_post_meta( $post_id, self::META_RETRANSLATE, true ) > 0,
+				'purpose'     => (string) get_post_meta( $post_id, self::META_PURPOSE, true ),
 			];
 		}
 
@@ -1476,6 +1489,7 @@ class IndexQueue {
 		update_post_meta( $id, self::META_LEXICON_VERSION, CacheVersions::lexicon_version() );
 		update_post_meta( $id, self::META_LOCALIZER_VERSION, CacheVersions::localizer_version() );
 		delete_post_meta( $id, self::META_RETRANSLATE );
+		delete_post_meta( $id, self::META_PURPOSE );
 		delete_post_meta( $id, self::META_CLAIMED_AT );
 		wp_update_post(
 			[

@@ -522,27 +522,87 @@ update_option( \TranslateWP\Components\EngineSignature::KEY_OPTION, str_repeat( 
 check( '' === (string) get_option( \TranslateWP\Components\EngineSignature::KEY_OPTION, '' ), 'disconnecting deletes the engine key' );
 
 
-// Background pushes carry the purpose and need its echo; visitor pushes carry none.
-function twp_push_probe( bool $echo, string $type ): array {
+// Work carries the purpose it was made for, whoever drains it, and needs its echo; visitor and manual work carries none.
+function twp_push_probe( bool $echo, string $type, string $purpose = '', ?float $budget = null ): array {
 	wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 't', 'connection_status' => 'connected' ] ] );
 	$GLOBALS['wp_test_job_purpose_not_echoed'] = ! $echo;
 	$GLOBALS['wp_test_remote_posts']           = [];
 	DemandReads::$queue                        = new IndexQueue();
-	DemandReads::queue()->enqueue_push( [ 'object_type' => $type, 'object_id' => 7, 'url' => 'https://example.com/p7/', 'page_title' => 'P', 'language' => 'fr', 'priority' => 100, 'payload' => wp_json_encode( [ [ 'groupId' => 'g1', 'markerPayload' => 'x', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ] ) ] );
-	( new \TranslateWP\Functionality\Indexer() )->drain_tick( 5.0, true );
+	DemandReads::queue()->enqueue_push( [ 'object_type' => $type, 'object_id' => 7, 'url' => 'https://example.com/p7/', 'page_title' => 'P', 'language' => 'fr', 'priority' => 100, 'purpose' => $purpose, 'payload' => wp_json_encode( [ [ 'groupId' => 'g1', 'markerPayload' => 'x', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ] ) ] );
+	$drain = new \TranslateWP\Functionality\Indexer();
+	null === $budget ? $drain->drain_tick() : $drain->drain_tick( $budget );
 	$jobs = array_values( array_filter( $GLOBALS['wp_test_remote_posts'], static fn( array $r ): bool => '/v1/translation/jobs' === $r['path'] ) );
 	$all  = array_map( static fn( array $r ): string => $r['path'], $GLOBALS['wp_test_remote_posts'] );
 	unset( $GLOBALS['wp_test_job_purpose_not_echoed'] );
 
 	return [ $jobs, $all ];
 }
-[ $jobs, $paths ] = twp_push_probe( true, 'post' );
-check( 1 === count( $jobs ) && 'background_refresh' === ( $jobs[0]['body']['purpose'] ?? '' ), 'a background push opens its job with purpose background_refresh' );
-[ $jobs, $paths ] = twp_push_probe( false, 'post' );
-check( 1 === count( $jobs ) && 1 === count( $paths ), 'without the purpose echo no batch is sent' );
-[ $jobs, $paths ] = twp_push_probe( true, 'miss' );
-check( 1 === count( $jobs ) && ! isset( $jobs[0]['body']['purpose'] ), 'a visitor-miss push carries no purpose' );
+[ $jobs, $paths ] = twp_push_probe( true, 'post', 'background_refresh', 5.0 );
+check( 1 === count( $jobs ) && 'background_refresh' === ( $jobs[0]['body']['purpose'] ?? '' ), 'work made by the engine opens its job with purpose background_refresh' );
+[ $jobs, $paths ] = twp_push_probe( true, 'post', 'background_refresh' );
+check( 1 === count( $jobs ) && 'background_refresh' === ( $jobs[0]['body']['purpose'] ?? '' ), 'and so does the cron drain, which passes no budget and no flag' );
+[ $jobs, $paths ] = twp_push_probe( false, 'post', 'background_refresh' );
+check( 1 === count( $jobs ) && 1 === count( $paths ), 'without the purpose echo no batch is sent, on the cron drain either' );
+[ $jobs, $paths ] = twp_push_probe( true, 'post', '', 5.0 );
+check( 1 === count( $jobs ) && ! isset( $jobs[0]['body']['purpose'] ), 'manual work the engine happens to drain carries no purpose' );
+[ $jobs, $paths ] = twp_push_probe( true, 'miss', 'background_refresh' );
+check( 1 === count( $jobs ) && ! isset( $jobs[0]['body']['purpose'] ), 'a visitor-miss push carries no purpose whatever its row says' );
+[ $jobs, $paths ] = twp_push_probe( true, 'post', 'something_else' );
+check( 1 === count( $jobs ) && ! isset( $jobs[0]['body']['purpose'] ), 'a purpose this site does not know is not sent' );
 
+// Grouping: an engine row and an ordinary row of one language make two jobs, one with the purpose.
+wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 't', 'connection_status' => 'connected' ] ] );
+DemandReads::$queue              = new IndexQueue();
+$GLOBALS['wp_test_remote_posts'] = [];
+foreach ( [ 7 => 'background_refresh', 8 => '' ] as $page => $purpose ) {
+	DemandReads::queue()->enqueue_push( [ 'object_type' => 'post', 'object_id' => $page, 'url' => "https://example.com/p$page/", 'page_title' => 'P', 'language' => 'fr', 'priority' => 100, 'purpose' => $purpose, 'payload' => wp_json_encode( [ [ 'groupId' => 'g1', 'markerPayload' => "x $page", 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ] ) ] );
+}
+( new \TranslateWP\Functionality\Indexer() )->drain_tick();
+$jobs = array_values( array_filter( $GLOBALS['wp_test_remote_posts'], static fn( array $r ): bool => '/v1/translation/jobs' === $r['path'] ) );
+$kinds = array_map( static fn( array $r ): string => (string) ( $r['body']['purpose'] ?? '' ), $jobs );
+sort( $kinds );
+check( [ '', 'background_refresh' ] === $kinds, 'engine work and ordinary work of one language are sent as two jobs, only one with the purpose, got ' . wp_json_encode( $kinds ) );
+
+// A visitor's groups merged into a waiting engine row, and an operator's retranslation, make it ordinary work.
+wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 't', 'connection_status' => 'connected' ] ] );
+$q = new IndexQueue();
+$row = [ 'object_type' => 'post', 'object_id' => 7, 'url' => 'https://example.com/p7/', 'page_title' => 'P', 'language' => 'fr', 'priority' => 100 ];
+$q->enqueue_push( $row + [ 'purpose' => 'background_refresh', 'payload' => wp_json_encode( [ [ 'groupId' => 'g1', 'markerPayload' => 'a', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ] ) ] );
+$claimed = $q->claim_batch( IndexQueue::STAGE_PUSH, 5 );
+check( 'background_refresh' === ( $claimed[0]['purpose'] ?? '' ), 'a claimed row says what it was made for' );
+$q->release( (int) $claimed[0]['id'] );
+$q->enqueue_miss_page( $row, [ [ 'groupId' => 'v1', 'markerPayload' => 'visitor text', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ] );
+$claimed = $q->claim_batch( IndexQueue::STAGE_PUSH, 5 );
+check( '' === ( $claimed[0]['purpose'] ?? 'x' ), 'a row with a visitor\'s groups merged in is no longer background work' );
+$q->complete( (int) $claimed[0]['id'] );
+$q->enqueue_push( $row + [ 'purpose' => 'background_refresh', 'payload' => wp_json_encode( [ [ 'groupId' => 'g2', 'markerPayload' => 'b', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ] ) ] );
+$q->enqueue_retranslate( [ $row ] );
+$claimed = $q->claim_batch( IndexQueue::STAGE_PUSH, 5 );
+check( [] === $claimed || '' === ( $claimed[0]['purpose'] ?? '' ), 'a row the operator retranslates is manual work' );
+
+// Real demand, then the retained cron callback wins the race for it: still background work with its echo.
+foreach ( [ true, false ] as $echoed ) {
+	$w = new World( 30 );
+	\TranslateWP\Components\Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ], 'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => true, 'default' => false ] ] );
+	wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 't', 'connection_status' => 'connected' ] ] );
+	\TranslateWP\Components\Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ], 'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => true, 'default' => false ] ] );
+	$GLOBALS['wp_test_permalinks'][7]    = 'https://example.com/p7/';
+	$GLOBALS['wp_test_post_type_map'][7] = 'post';
+	$GLOBALS['wp_test_post_types']       = [ 'post', 'page', 'attachment' ];
+	DemandReads::$queue                  = new IndexQueue();
+	EngineLock::$clock                   = static fn(): int => 1790000000;
+	$GLOBALS['wp_test_job_purpose_not_echoed'] = ! $echoed;
+	$GLOBALS['wp_test_remote_posts']           = [];
+	DemandReads::note( 7 );
+	EngineStep::run( [] );
+	EngineStep::run( [ 'pages' => [ [ 'url' => 'https://example.com/p7/', 'html' => '<p>Some ordinary public content.</p>' ] ] ] );
+	( new \TranslateWP\Functionality\Indexer() )->drain_tick();
+	$jobs    = array_values( array_filter( $GLOBALS['wp_test_remote_posts'], static fn( array $r ): bool => '/v1/translation/jobs' === $r['path'] ) );
+	$batches = array_filter( $GLOBALS['wp_test_remote_posts'], static fn( array $r ): bool => false !== strpos( $r['path'], '/batches' ) );
+	check( 1 === count( $jobs ) && 'background_refresh' === ( $jobs[0]['body']['purpose'] ?? '' ), 'demand work drained by cron opens its job with the purpose' );
+	check( $echoed ? 1 === count( $batches ) : [] === $batches, $echoed ? 'and its batch follows the echo' : 'and with no echo no batch is sent' );
+	unset( $GLOBALS['wp_test_job_purpose_not_echoed'] );
+}
 
 // --- The lock: one winner among simultaneous acquirers, one winner among simultaneous takeovers ---
 $now_lock = 5000;
@@ -571,26 +631,42 @@ EngineLock::release( 'takeover_lock', (string) $second );
 check( ! EngineLock::owns( 'takeover_lock', (string) $second ), 'the holder releases its own lock' );
 check( EngineStep::BUDGET_SECONDS * 4 < EngineStep::LOCK_SECONDS, 'the engine work budget stays far below the lease' );
 
-// --- The step itself does not drift past its budget: no push starts once the budget is spent ---
-wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 't', 'connection_status' => 'connected' ] ] );
-\TranslateWP\Components\Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ], 'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => true, 'default' => false ], 'de' => [ 'locale' => 'de', 'slug' => 'de', 'active' => true, 'default' => false ] ] );
-DemandReads::$queue = new IndexQueue();
-foreach ( [ 'fr', 'de' ] as $language ) {
-	DemandReads::queue()->enqueue_push( [ 'object_type' => 'post', 'object_id' => 7, 'url' => 'https://example.com/p7/', 'page_title' => 'P', 'language' => $language, 'priority' => 100, 'payload' => wp_json_encode( [ [ 'groupId' => 'g1', 'markerPayload' => 'x ' . $language, 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ] ) ] );
+// --- The drain does not run past its budget: no network call starts once it is spent, each is held to what is left ---
+function slow_drain( float $step, float $budget, array $languages = [ 'fr', 'de' ] ): array {
+	wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 't', 'connection_status' => 'connected' ] ] );
+	\TranslateWP\Components\Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ], 'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => true, 'default' => false ], 'de' => [ 'locale' => 'de', 'slug' => 'de', 'active' => true, 'default' => false ] ] );
+	DemandReads::$queue = new IndexQueue();
+	foreach ( $languages as $language ) {
+		DemandReads::queue()->enqueue_push( [ 'object_type' => 'post', 'object_id' => 7, 'url' => 'https://example.com/p7/', 'page_title' => 'P', 'language' => $language, 'priority' => 100, 'payload' => wp_json_encode( [ [ 'groupId' => 'g1', 'markerPayload' => 'x ' . $language, 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ] ) ] );
+	}
+	$GLOBALS['wp_test_remote_posts'] = [];
+	$tick                            = 0.0;
+	$requests                        = [];
+	$GLOBALS['wp_test_after_request'] = static function ( string $url, array $args ) use ( &$tick, &$requests, $step ): void {
+		$requests[] = [ 'at' => $tick, 'path' => (string) parse_url( $url, PHP_URL_PATH ), 'timeout' => (int) ( $args['timeout'] ?? 0 ) ];
+		$tick      += $step;
+	};
+	$indexer = new \TranslateWP\Functionality\Indexer( '', '', DemandReads::queue(), static function () use ( &$tick ): float {
+		return $tick;
+	}, false );
+	$result = $indexer->drain_tick( $budget );
+	unset( $GLOBALS['wp_test_after_request'] );
+
+	return [ $requests, $result, DemandReads::queue()->counts() ];
 }
-$GLOBALS['wp_test_remote_posts'] = [];
-$tick                            = 100.0;
-$GLOBALS['wp_test_after_request'] = static function () use ( &$tick ): void {
-	$tick += 6.0;
-};
-$slow = new \TranslateWP\Functionality\Indexer( '', '', DemandReads::queue(), static function () use ( &$tick ): float {
-	return $tick;
-}, false );
-$slow->drain_tick( 5.0, true );
-$job_posts = array_values( array_filter( $GLOBALS['wp_test_remote_posts'], static fn( array $r ): bool => '/v1/translation/jobs' === $r['path'] ) );
-check( 1 === count( $job_posts ), 'after the first slow push the budget is spent and the second language is not started, got ' . count( $job_posts ) );
-check( ( DemandReads::queue()->counts()['de']['pending_push'] ?? 0 ) + ( DemandReads::queue()->counts()['fr']['pending_push'] ?? 0 ) >= 1, 'the language not started is back in the queue' );
-unset( $GLOBALS['wp_test_after_request'] );
+[ $requests, $result, $counts ] = slow_drain( 9.0, 8.0 );
+$batches = array_filter( $requests, static fn ( array $r ): bool => false !== strpos( $r['path'], '/batches' ) );
+check( [] === $batches, 'no model batch starts after the budget is spent (a job that opened at 0 s and a batch that would start at 9 s)' );
+check( $requests[0]['timeout'] <= 8, 'the first call is held to the budget, not to the usual thirty seconds, got ' . $requests[0]['timeout'] );
+check( array_sum( array_map( static fn ( array $r ): int => false !== strpos( $r['path'], '/cancel' ) ? 1 : 0, $requests ) ) >= 1, 'the job that was opened for nothing is cancelled' );
+check( 0 === ( $result['processed'] ?? 0 ) && 0 === ( $result['failed'] ?? 0 ) && ( $result['released'] ?? 0 ) >= 2, 'the rows are given back, none charged: ' . wp_json_encode( $result ) );
+check( ( $counts['fr']['pending_push'] ?? 0 ) + ( $counts['de']['pending_push'] ?? 0 ) >= 2, 'and they wait in the queue' );
+[ $requests, $result ] = slow_drain( 1.0, 8.0 );
+$batches = array_filter( $requests, static fn ( array $r ): bool => false !== strpos( $r['path'], '/batches' ) );
+check( 2 === count( $batches ) && 2 === ( $result['processed'] ?? 0 ), 'with time to spare both languages are pushed, got ' . count( $batches ) );
+$late = array_filter( $requests, static fn ( array $r ): bool => $r['at'] >= 8.0 );
+check( [] === $late, 'and nothing starts at or after the budget' );
+check( max( array_column( $requests, 'timeout' ) ) <= 8, 'every call is held to the time left, at most the budget' );
 
 // --- A step that died after claiming the row, before storing the extraction, resumes ---
 class ClaimedThenDiedQueue extends IndexQueue {
