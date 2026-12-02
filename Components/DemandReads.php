@@ -87,20 +87,62 @@ class DemandReads {
 				}
 
 				++$ledger['taken'];
-				$ledger['entries'][ $post_id ] = [
-					'url'        => (string) get_permalink( $post_id ),
-					'state'      => self::QUEUED,
-					'attempts'   => 0,
-					'not_before' => 0,
-					'wanted_at'  => 0,
-					'added'      => EngineLock::now(),
-					'reason'     => '',
-				];
+				$ledger['entries'][ $post_id ] = self::queued_entry( $post_id );
 				$taken = true;
 			}
 		);
 
 		return $taken;
+	}
+
+	private static function queued_entry( int $post_id ): array {
+		return [
+			'url'        => (string) get_permalink( $post_id ),
+			'state'      => self::QUEUED,
+			'attempts'   => 0,
+			'not_before' => 0,
+			'wanted_at'  => 0,
+			'added'      => EngineLock::now(),
+			'reason'     => '',
+		];
+	}
+
+	/** Returns null if the ledger lock stayed busy. Re-reads do not spend crawler slots. */
+	public static function admit_rereads( array $ledger, int $limit ): ?bool {
+		$active = static fn ( array $entry ): bool => in_array( $entry['state'], [ self::QUEUED, self::WANTED ], true );
+		$open   = array_filter( $ledger['entries'], $active );
+		$limit  = min( $limit, self::MAX_ENTRIES - count( $open ) );
+		if ( $limit < 1 ) {
+			return false;
+		}
+
+		$rows = self::queue()->pending_rereads( Indexer::BACKGROUND_PURPOSE, array_keys( $open ), $limit );
+		if ( ! $rows ) {
+			return false;
+		}
+
+		$updated = self::update(
+			static function ( array &$fresh ) use ( $active, $rows ): void {
+				$finished = array_keys( array_filter( $fresh['entries'], static fn ( array $entry ): bool => ! $active( $entry ) ) );
+				foreach ( $rows as $post_id => $read_id ) {
+					if ( isset( $fresh['entries'][ $post_id ] ) && $active( $fresh['entries'][ $post_id ] ) ) {
+						continue;
+					}
+					if ( ! isset( $fresh['entries'][ $post_id ] ) && count( $fresh['entries'] ) >= self::MAX_ENTRIES ) {
+						do {
+							$evict = array_shift( $finished );
+						} while ( null !== $evict && ( ! isset( $fresh['entries'][ $evict ] ) || $active( $fresh['entries'][ $evict ] ) ) );
+						if ( null === $evict ) {
+							break;
+						}
+						unset( $fresh['entries'][ $evict ] );
+					}
+					$fresh['entries'][ $post_id ] = self::queued_entry( $post_id ) + [ 'reread_id' => $read_id ];
+				}
+			}
+		);
+
+		return $updated ? true : null;
 	}
 
 	/** Reads the ledger fresh under the lock, lets the callback change it, and saves it when it changed. False when the lock stayed busy. */
@@ -200,6 +242,9 @@ class DemandReads {
 				'added'      => (int) ( $entry['added'] ?? 0 ) > 0 ? (int) $entry['added'] : EngineLock::now(),
 				'reason'     => (string) ( $entry['reason'] ?? '' ),
 			];
+			if ( ! empty( $entry['reread_id'] ) ) {
+				$entries[ (int) $id ]['reread_id'] = (int) $entry['reread_id'];
+			}
 		}
 
 		return [

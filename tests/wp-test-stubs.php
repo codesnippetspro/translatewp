@@ -1016,6 +1016,12 @@ function get_posts( array $args = [] ) {
 
 								$raw    = $post['meta_input'][ $key ] ?? '';
 								$stored = is_array( $raw ) ? serialize( $raw ) : (string) $raw;
+								if ( 'NOT IN' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
+									if ( ! array_key_exists( $key, (array) $post['meta_input'] ) || in_array( $stored, array_map( 'strval', (array) $value ), true ) ) {
+										return false;
+									}
+									continue;
+								}
 								if ( 'NOT LIKE' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
 									if ( ! array_key_exists( $key, (array) $post['meta_input'] ) || false !== stripos( $stored, (string) $value ) ) {
 										return false;

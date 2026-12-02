@@ -111,18 +111,34 @@ class EngineStep {
 
 		// 3. Queued entries that are due, oldest due first, handed to the service.
 		if ( 0 === $rows ) {
-			$queued = array_filter(
-				$ledger['entries'],
-				static fn ( array $entry ): bool => DemandReads::QUEUED === $entry['state'] && $entry['not_before'] <= $now
-			);
+			$is_due = static fn ( array $entry ): bool => DemandReads::QUEUED === $entry['state'] && $entry['not_before'] <= $now;
+			$queued = array_filter( $ledger['entries'], $is_due );
+			if ( count( $queued ) < self::MAX_WANT ) {
+				$admitted = DemandReads::admit_rereads( $ledger, self::MAX_WANT - count( $queued ) );
+				if ( null === $admitted ) {
+					return self::answer( 'busy', self::pending( $ledger, 0 ) );
+				}
+				if ( $admitted ) {
+					$ledger = DemandReads::ledger( true );
+					$queued = array_filter( $ledger['entries'], $is_due );
+				}
+			}
 			uasort( $queued, static fn ( array $a, array $b ): int => [ $a['not_before'], $a['added'] ] <=> [ $b['not_before'], $b['added'] ] );
 			foreach ( array_slice( array_keys( $queued ), 0, self::MAX_WANT, true ) as $id ) {
 				$phase = 'want';
 				$rows++;
-				$touched[ $id ]                        = true;
+				$touched[ $id ] = true;
+				if ( ! empty( $queued[ $id ]['reread_id'] ) ) {
+					if ( ! DemandReads::eligible( $id, false ) ) {
+						$ledger['entries'][ $id ]['state']  = DemandReads::DEAD;
+						$ledger['entries'][ $id ]['reason'] = 'no_longer_eligible';
+						continue;
+					}
+					$ledger['entries'][ $id ]['url'] = (string) get_permalink( $id );
+				}
 				$ledger['entries'][ $id ]['state']     = DemandReads::WANTED;
 				$ledger['entries'][ $id ]['wanted_at'] = $now;
-				$want[]                                 = [ 'url' => $ledger['entries'][ $id ]['url'] ];
+				$want[]                              = [ 'url' => $ledger['entries'][ $id ]['url'] ];
 			}
 		}
 
@@ -139,8 +155,19 @@ class EngineStep {
 		}
 
 		// The changes this step made are merged into the ledger as it is now, so a page that arrived meanwhile is kept.
-		if ( $touched && ( ! EngineLock::owns( self::LOCK, $token ) || ! self::commit( $ledger, array_keys( $touched ) ) ) ) {
-			return self::answer( 'busy', self::pending( DemandReads::ledger(), $push_pending ) );
+		if ( $touched ) {
+			if ( ! EngineLock::owns( self::LOCK, $token ) ) {
+				return self::answer( 'busy', self::pending( DemandReads::ledger(), $push_pending ) );
+			}
+			foreach ( array_keys( $touched ) as $id ) {
+				$entry = $ledger['entries'][ $id ];
+				if ( ! empty( $entry['reread_id'] ) && DemandReads::DEAD === $entry['state'] ) {
+					DemandReads::queue()->fail_reread( $entry['reread_id'], $entry, Indexer::BACKGROUND_PURPOSE );
+				}
+			}
+			if ( ! self::commit( $ledger, array_keys( $touched ) ) ) {
+				return self::answer( 'busy', self::pending( DemandReads::ledger(), $push_pending ) );
+			}
 		}
 		$ledger = DemandReads::ledger( true );
 
@@ -200,7 +227,7 @@ class EngineStep {
 			return DemandReads::charge( $entry, '' === $reason ? 'extract_failed' : $reason );
 		}
 
-		if ( self::already_read( $id ) ) {
+		if ( empty( $entry['reread_id'] ) && self::already_read( $id ) ) {
 			$entry['state']     = DemandReads::READ;
 			$entry['wanted_at'] = 0;
 			$entry['reason']    = 'already_read';
@@ -384,7 +411,16 @@ class EngineStep {
 			$state = $queue->read_state( $type, $post_id );
 		}
 
-		return 'read' === $state && self::indexer()->fan_out_page( $type, $post_id, Indexer::BACKGROUND_PURPOSE );
+		if ( 'read' !== $state ) {
+			return false;
+		}
+
+		$indexer = self::indexer();
+		if ( ! empty( $entry['reread_id'] ) ) {
+			$indexer->translate_reread_page( (int) $entry['reread_id'] );
+		}
+
+		return $indexer->fan_out_page( $type, $post_id, Indexer::BACKGROUND_PURPOSE );
 	}
 
 	/** The push work already in the queue: driven by the existing drain under the engine's budget and its background purpose; reported only when counting. */

@@ -640,8 +640,9 @@ class Indexer {
 			self::schedule_drain();
 		}
 
-		if ( $stored && $is_final ) {
-			$this->translate_reread_page( $id );
+		if ( $stored && $is_final && $this->translate_reread_page( $id ) ) {
+			self::schedule_drain();
+			LoopbackKick::fire();
 		}
 
 		return $stored;
@@ -652,17 +653,10 @@ class Indexer {
 	 * new reading lands; unchanged text hits the service cache. The rows keep
 	 * the purpose the re-reading was asked for.
 	 */
-	private function translate_reread_page( int $id ): void {
+	public function translate_reread_page( int $id ): bool {
 		$read_row = $this->queue->take_translate_on_read( $id );
-		if ( null === $read_row ) {
-			return;
-		}
 
-		$languages = $this->target_languages( null );
-		if ( $languages && $this->fan_out_read_rows( [ $read_row ], $languages, true, (string) $read_row['purpose'] ) > 0 ) {
-			self::schedule_drain();
-			LoopbackKick::fire();
-		}
+		return null !== $read_row && $this->fan_out_read_rows( [ $read_row ], self::target_languages( null ), true, (string) $read_row['purpose'] ) > 0;
 	}
 
 	/**

@@ -1090,6 +1090,67 @@ class IndexQueue {
 		return $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
 	}
 
+	/** Background re-reads not already waiting for a service answer or retry. */
+	public function pending_rereads( string $purpose, array $exclude, int $limit ): array {
+		$meta_query = [
+			[
+				'key'   => self::META_LANGUAGE,
+				'value' => self::READ_LANGUAGE,
+			],
+			[
+				'key'   => self::META_STAGE,
+				'value' => self::STAGE_EXTRACT,
+			],
+			[
+				'key'   => self::META_STATUS,
+				'value' => self::STATUS_PENDING,
+			],
+			[
+				'key'   => self::META_TRANSLATE_ON_READ,
+				'value' => $purpose,
+			],
+		];
+		if ( $exclude ) {
+			$meta_query[] = [
+				'key'     => self::META_OBJECT_ID,
+				'value'   => $exclude,
+				'compare' => 'NOT IN',
+			];
+		}
+
+		$ids = get_posts(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => $limit,
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+				'fields'         => 'ids',
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- only marked source rows, bounded per step.
+				'meta_query'     => $meta_query,
+			]
+		);
+		$rows = [];
+		foreach ( $ids as $id ) {
+			$rows[ (int) get_post_meta( $id, self::META_OBJECT_ID, true ) ] = (int) $id;
+		}
+
+		return $rows;
+	}
+
+	public function fail_reread( int $id, array $entry, string $purpose ): void {
+		if ( self::STATUS_PENDING !== $this->row_status( $id )
+			|| self::STAGE_EXTRACT !== (string) get_post_meta( $id, self::META_STAGE, true )
+			|| (string) get_post_meta( $id, self::META_TRANSLATE_ON_READ, true ) !== $purpose ) {
+			return;
+		}
+
+		update_post_meta( $id, self::META_ATTEMPTS, $entry['attempts'] );
+		update_post_meta( $id, self::META_FAIL_REASON, $entry['reason'] );
+		update_post_meta( $id, self::META_UPDATED_AT, $this->now() );
+		update_post_meta( $id, self::META_STATUS, self::STATUS_DEAD );
+	}
+
 	/** The finished read row of a page, with its items; null while it is missing or not yet read. */
 	public function finished_read_row( string $object_type, int $object_id ): ?array {
 		$id = $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );

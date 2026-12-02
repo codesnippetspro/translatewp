@@ -143,6 +143,42 @@ foreach ( [ 'engine on' => true, 'engine off' => false ] as $label => $engine ) 
 	}
 }
 
+// A page previously read by the engine can be read again without the indexing tab.
+$queue = rp_site( true );
+$GLOBALS['wp_test_post_type_map'][7] = 'post';
+$url   = get_permalink( 7 );
+rp_check( DemandReads::note( 7 ), 'precondition: crawler demand was admitted' );
+$read = rp_read_page( $queue );
+$row  = rp_done( $queue );
+DemandReads::update(
+	static function ( array &$ledger ): void {
+		$ledger['entries'][7]['state'] = DemandReads::READ;
+		$ledger['taken'] = DemandReads::DAILY_CAP;
+	}
+);
+( new KeepWarm( 'translatewp', '1.0' ) )->rewarm_saved_object( 7, 'post' );
+rp_check( 'pending' === $queue->read_state( 'post', 7 ), 'precondition: the edit left a pending source read' );
+$queue->hold_background( time() + 3600 );
+$now = EngineLock::now();
+EngineLock::$clock = static function () use ( &$now ): int {
+	return $now;
+};
+$step = EngineStep::run();
+rp_check( 'more' === $step['state'] && [ [ 'url' => $url ] ] === ( $step['want'] ?? [] ), 'the heartbeat requests the pending source re-read even with exhausted crawler and push budgets' );
+$step = EngineStep::run( [ 'pages' => [ [ 'url' => $url, 'error' => 'deferred', 'retry_after' => 60 ] ] ] );
+rp_check( $now + 60 === ( $step['nextDue'] ?? null ) && 0 === (int) get_post_meta( $read, '_twp_attempts', true ), 'a deferred read waits without charging an attempt' );
+$step = EngineStep::run();
+rp_check( 'done' === $step['state'] && empty( $step['want'] ), 'the pending extract does not bypass the service retry time' );
+$now += 60;
+$step = EngineStep::run();
+rp_check( [ [ 'url' => $url ] ] === ( $step['want'] ?? [] ), 'the heartbeat requests the re-read again when due' );
+$step = EngineStep::run( [ 'pages' => [ [ 'url' => $url, 'status' => 200, 'html' => '<html><body><main><h1>A revised heading</h1><p>The newly edited page text.</p></main></body></html>' ] ] ] );
+rp_check( 'read' === $queue->read_state( 'post', 7 ) && DemandReads::READ === DemandReads::ledger()['entries'][7]['state'], 'the service answer finishes the original source read row' );
+rp_check( 'background_refresh' === rp_purpose( $row ) && 1 === ( $queue->counts()['fr']['waiting_push'] ?? 0 ), 'the refreshed translation waits for the budget instead of being sent or marked done' );
+rp_check( DemandReads::DAILY_CAP === DemandReads::ledger()['taken'], 'the re-read did not spend another crawler slot' );
+$step = EngineStep::run();
+rp_check( 'done' === $step['state'] && empty( $step['want'] ), 'the next heartbeat does not request the completed re-read again' );
+
 // --- Repair the site starts itself: a cold page, a page that died ---
 foreach ( [ 'engine on' => true, 'engine off' => false ] as $label => $engine ) {
 	$expected = $engine ? 'background_refresh' : '';
