@@ -560,16 +560,23 @@ class TranslatedAddresses {
 		self::$occupied  = [];
 	}
 
-	/** Whether another page's translated address is this page's folder-and-source address in the language. */
-	private static function occupied_by_other( string $locale, string $base, int $object_id ): bool {
+	/** The page whose active translated address in the language is this source path, 0 when there is none. */
+	private static function owner_at( string $locale, string $base ): int {
 		$normal = self::normalise( $base );
 		$hash   = md5( $locale . '|' . $normal );
 		if ( ! array_key_exists( $locale . $hash, self::$occupied ) ) {
-			$row                              = '' === $normal ? null : self::store()->find( $locale, $hash );
+			$row                               = '' === $normal ? null : self::store()->find( $locale, $hash );
 			self::$occupied[ $locale . $hash ] = null !== $row && 'active' === $row['status'] ? (int) $row['object_id'] : 0;
 		}
 
-		return self::$occupied[ $locale . $hash ] > 0 && self::$occupied[ $locale . $hash ] !== $object_id;
+		return self::$occupied[ $locale . $hash ];
+	}
+
+	/** Whether another page's translated address is this page's folder-and-source address in the language. */
+	private static function occupied_by_other( string $locale, string $base, int $object_id ): bool {
+		$owner = self::owner_at( $locale, $base );
+
+		return $owner > 0 && $owner !== $object_id;
 	}
 
 	/** Tells that the addresses of these posts are about to be asked for, so they are read together. */
@@ -621,9 +628,17 @@ class TranslatedAddresses {
 		}
 
 		foreach ( $wanted as $locale => $hashes ) {
-			$found = self::store()->find_many( (string) $locale, array_keys( $hashes ) );
-			foreach ( array_keys( $hashes ) as $hash ) {
-				$row                                = $found[ $hash ] ?? null;
+			self::read_owners( (string) $locale, array_keys( $hashes ) );
+		}
+	}
+
+	/** Reads, together, which pages hold the translated addresses with these hashes in a language. */
+	private static function read_owners( string $locale, array $hashes ): void {
+		$hashes = array_values( array_filter( $hashes, static fn ( string $hash ): bool => ! array_key_exists( $locale . $hash, self::$occupied ) ) );
+		foreach ( array_chunk( $hashes, self::PRIME_CHUNK ) as $chunk ) {
+			$found = self::store()->find_many( $locale, $chunk );
+			foreach ( $chunk as $hash ) {
+				$row                               = $found[ $hash ] ?? null;
 				self::$occupied[ $locale . $hash ] = null !== $row && 'active' === $row['status'] ? (int) $row['object_id'] : 0;
 			}
 		}
@@ -683,12 +698,14 @@ class TranslatedAddresses {
 
 	/**
 	 * The path that follows a language folder for a source path: the
-	 * translated address when the page has one in the language.
+	 * translated address when the page has one in the language. Null when the
+	 * page cannot be told and folder plus source path would be another page's
+	 * address, so no address in the language is safe to print.
 	 *
 	 * @param string $source_rest Home-relative source path, with its slashes.
 	 * @param int    $object_id   The post it leads to, 0 when not known, -1 when it leads to no post.
 	 */
-	public static function translated_rest( string $source_rest, int $object_id, string $locale ): string {
+	public static function translated_rest( string $source_rest, int $object_id, string $locale ): ?string {
 		if ( '/' === $source_rest || $object_id < 0 || ! self::has_any( $locale ) ) {
 			return $source_rest;
 		}
@@ -696,7 +713,15 @@ class TranslatedAddresses {
 		[ $base, $suffix ] = self::split_suffix( $source_rest );
 
 		$object_id = $object_id > 0 ? $object_id : self::object_at( $base, true );
-		$path      = $object_id > 0 ? self::path_of( $object_id, $locale ) : '';
+		if ( 0 === $object_id ) {
+			$owner = self::owner_at( $locale, $base );
+			if ( $owner > 0 && self::normalise( self::source_rest( $owner ) ) !== self::normalise( $base ) ) {
+				return null;
+			}
+			$object_id = $owner;
+		}
+
+		$path = $object_id > 0 ? self::path_of( $object_id, $locale ) : '';
 		if ( '' === $path && $object_id > 0 && self::occupied_by_other( $locale, $base, $object_id ) ) {
 			self::reassign( $object_id, $locale );
 			$path = self::path_of( $object_id, $locale );
@@ -732,9 +757,10 @@ class TranslatedAddresses {
 
 	/**
 	 * Reads, ahead of printing them, the posts that the addresses written in a
-	 * page's content lead to; a bounded number of them are looked up. Addresses
-	 * that already name a language folder are left out: they are printed as
-	 * they are.
+	 * page's content lead to; a bounded number of them are looked up, and the
+	 * rest are checked together against the addresses the language holds.
+	 * Addresses that already name a language folder are left out: they are
+	 * printed as they are.
 	 */
 	public static function expect_links( array $hrefs, string $locale ): void {
 		if ( ! self::has_any( $locale ) ) {
@@ -744,6 +770,7 @@ class TranslatedAddresses {
 		$home      = wp_parse_url( home_url() );
 		$home_path = untrailingslashit( (string) ( $home['path'] ?? '' ) );
 		$ids       = [];
+		$unknown   = [];
 		foreach ( array_unique( array_map( 'strval', $hrefs ) ) as $href ) {
 			$parts = wp_parse_url( $href );
 			if ( ! is_array( $parts ) || ( isset( $parts['host'] ) && strtolower( (string) $parts['host'] ) !== strtolower( (string) ( $home['host'] ?? '' ) ) ) ) {
@@ -756,12 +783,21 @@ class TranslatedAddresses {
 			}
 
 			$rest = '/' . ltrim( (string) substr( $path, strlen( $home_path ) ), '/' );
-			if ( '/' !== $rest ) {
-				$ids[] = self::object_at( self::split_suffix( $rest )[0], true );
+			if ( '/' === $rest ) {
+				continue;
+			}
+
+			$base = self::split_suffix( $rest )[0];
+			$id   = self::object_at( $base, true );
+			if ( $id > 0 ) {
+				$ids[] = $id;
+			} else {
+				$unknown[] = $base;
 			}
 		}
 
-		self::expect( array_filter( $ids ) );
+		self::expect( $ids );
+		self::read_owners( $locale, array_map( static fn ( string $base ): string => md5( $locale . '|' . self::normalise( $base ) ), array_filter( $unknown, static fn ( string $base ): bool => '' !== self::normalise( $base ) ) ) );
 	}
 
 	/** The addresses of the page being shown, for the browser; empty unless the page has translated ones. */

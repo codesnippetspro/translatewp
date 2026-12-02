@@ -47,15 +47,24 @@ class LanguageRouting {
 		return $posts;
 	}
 
-	/** The pages and posts a menu links to, read together. */
+	/** The pages and posts a menu links to, and the addresses of its custom links, read together. */
 	public function expect_menu_items( $items ) {
 		if ( is_array( $items ) && '' !== LanguageUrl::requested_locale() ) {
+			$custom = [];
+			foreach ( $items as $item ) {
+				$type = is_object( $item ) ? (string) ( $item->type ?? '' ) : '';
+				if ( ! in_array( $type, [ 'post_type', 'taxonomy', 'post_type_archive' ], true ) && is_string( $item->url ?? null ) && '' !== $item->url ) {
+					$custom[] = $item->url;
+				}
+			}
+
 			TranslatedAddresses::expect(
 				array_map(
 					static fn ( $item ): int => is_object( $item ) && 'post_type' === ( $item->type ?? '' ) ? (int) ( $item->object_id ?? 0 ) : 0,
 					$items
 				)
 			);
+			TranslatedAddresses::expect_links( $custom, LanguageUrl::requested_locale() );
 		}
 
 		return $items;
