@@ -273,6 +273,18 @@ $active_child = array_values( array_filter( $store->for_object( 11, 'it' ), stat
 assert_same( 'noi/squadra', $active_child['path'], 'The child follows its parent again when the parent is renamed once more' );
 assert_same( [ 'locale' => 'it', 'path' => '/about/team/' ], LanguageUrl::split_path( '/it/chi-siamo/squadra/' ), 'and the previous parent address still reaches it' );
 
+// --- A post keeps the source permalink prefix and only its last segment is translated ---
+$store = seed();
+update_option( 'permalink_structure', '/blog/%year%/%postname%/' );
+$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => 30, 'post_type' => 'post', 'post_name' => 'hello' ];
+$GLOBALS['wp_test_permalinks'][30]                          = 'https://example.com/blog/2024/hello/';
+assert_same( true, TranslatedAddresses::set( 30, 'it', 'ciao' )['ok'], 'A post gets an address' );
+assert_same( 'blog/2024/ciao', $store->for_object( 30, 'it' )[0]['path'], 'which keeps the base and the date of its source permalink' );
+assert_same( true, TranslatedAddresses::set( 12, 'it', 'ciao' )['ok'], 'A page can use the same last segment' );
+assert_same( 'https://example.com/it/blog/2024/ciao/', LanguageUrl::localize( 'https://example.com/blog/2024/hello/', 'it', 30 ), 'The post is printed under its prefix' );
+assert_same( [ 'locale' => 'it', 'path' => '/blog/2024/hello/' ], LanguageUrl::split_path( '/it/blog/2024/ciao/' ), 'and read back to its source permalink' );
+assert_same( [ 'locale' => 'it', 'path' => '/contacts/' ], LanguageUrl::split_path( '/it/ciao/' ), 'while the page keeps the top level address' );
+
 // --- A page left out of translation keeps its source address everywhere ---
 $store = seed();
 TranslatedAddresses::set( 10, 'it', 'chi-siamo' );

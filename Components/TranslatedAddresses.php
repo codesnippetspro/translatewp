@@ -221,17 +221,34 @@ class TranslatedAddresses {
 		];
 	}
 
-	/** The translated segments of the ancestors (the source segment where an ancestor has none), then this one. */
+	/**
+	 * The path of a page: the translated segments of its ancestors (the source
+	 * segment where an ancestor has none), then this one. Any other post keeps
+	 * the part of its source permalink in front of the last segment.
+	 */
 	private static function path_with_ancestors( object $post, string $locale, string $slug ): string {
-		$segments = [];
-		foreach ( array_reverse( function_exists( 'get_post_ancestors' ) ? (array) get_post_ancestors( $post ) : [] ) as $ancestor_id ) {
-			$row        = self::active_row( (int) $ancestor_id, $locale );
-			$ancestor   = get_post( (int) $ancestor_id );
-			$segments[] = null !== $row ? (string) $row['slug'] : (string) ( is_object( $ancestor ) ? $ancestor->post_name : '' );
+		if ( ! function_exists( 'is_post_type_hierarchical' ) || ! is_post_type_hierarchical( (string) $post->post_type ) ) {
+			$source   = explode( '/', trim( self::source_rest( (int) $post->ID ), '/' ) );
+			$segments = array_slice( $source, 0, -1 );
+		} else {
+			$segments = [];
+			foreach ( array_reverse( function_exists( 'get_post_ancestors' ) ? (array) get_post_ancestors( $post ) : [] ) as $ancestor_id ) {
+				$row        = self::active_row( (int) $ancestor_id, $locale );
+				$ancestor   = get_post( (int) $ancestor_id );
+				$segments[] = null !== $row ? (string) $row['slug'] : (string) ( is_object( $ancestor ) ? $ancestor->post_name : '' );
+			}
 		}
 		$segments[] = $slug;
 
 		return implode( '/', array_filter( $segments, 'strlen' ) );
+	}
+
+	/** The source permalink path of a post below the home address. */
+	private static function source_rest( int $object_id ): string {
+		$home_path = untrailingslashit( (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
+		$path      = self::source_path( $object_id );
+
+		return '' !== $home_path && 0 === strpos( $path, $home_path . '/' ) ? (string) substr( $path, strlen( $home_path ) ) : $path;
 	}
 
 	private static function refresh_descendants( object $post, string $locale ): void {
