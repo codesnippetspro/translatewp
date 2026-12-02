@@ -565,6 +565,63 @@ delete_option( TranslatedAddresses::SCHEMA_OPTION );
 assert_same( [], TranslatedAddresses::locales_with_addresses(), 'No language has addresses before the table is created' );
 assert_same( 0, $store->touched, 'and the table is not read' );
 
+// --- A better address is offered, never put in place by itself ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo', 'ai' );
+assert_same( true, TranslatedAddresses::suggest( 10, 'it', 'Chi Siamo Noi' ), 'A better address is stored as a suggestion' );
+assert_same( 'chi-siamo-noi', TranslatedAddresses::suggestion( 10, 'it' ), 'and can be read back' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/' ], LanguageUrl::split_path( '/it/chi-siamo/' ), 'while the current address keeps serving' );
+assert_same( [ 'locale' => 'it', 'path' => '/chi-siamo-noi/' ], LanguageUrl::split_path( '/it/chi-siamo-noi/' ), 'and the suggestion serves nothing yet' );
+assert_same( false, TranslatedAddresses::suggest( 10, 'it', 'chi-siamo-noi' ), 'The same suggestion is not stored twice' );
+assert_same( false, TranslatedAddresses::suggest( 10, 'it', 'category' ), 'an address that could not be set is not offered' );
+$accepted = TranslatedAddresses::accept_suggestion( 10, 'it' );
+assert_same( 'chi-siamo-noi', $accepted['path'] ?? '', 'One click makes the suggestion the address' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/' ], LanguageUrl::split_path( '/it/chi-siamo-noi/' ), 'which serves the page' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/' ], LanguageUrl::split_path( '/it/chi-siamo/' ), 'and the old address still reaches it' );
+$routing = routing( '/it/chi-siamo/' );
+$routing->route( true );
+assert_same( 'https://example.com/it/chi-siamo-noi/', $routing->address_redirect(), 'with a redirect to the new one' );
+assert_same( '', TranslatedAddresses::suggestion( 10, 'it' ), 'and no suggestion left' );
+TranslatedAddresses::suggest( 10, 'it', 'chi-siamo-noi-due' );
+assert_same( true, TranslatedAddresses::dismiss_suggestion( 10, 'it' ), 'Keeping the current address dismisses the suggestion' );
+assert_same( '', TranslatedAddresses::suggestion( 10, 'it' ), 'nothing is shown any more' );
+assert_same( false, TranslatedAddresses::suggest( 10, 'it', 'chi-siamo-noi-due' ), 'and the same one is not offered again' );
+assert_same( true, TranslatedAddresses::suggest( 10, 'it', 'altra-via' ), 'while a different one is' );
+TranslatedAddresses::set( 12, 'it', 'contatti', 'manual' );
+assert_same( false, TranslatedAddresses::suggest( 12, 'it', 'recapiti' ), 'An address written by hand is never judged' );
+assert_same( 'no_suggestion', TranslatedAddresses::accept_suggestion( 12, 'it' )['error'] ?? '', 'and has nothing to accept' );
+assert_same( 'altra-via', TranslatedAddresses::suggestion( 10, 'it' ), 'A suggestion is waiting' );
+assert_same( false, TranslatedAddresses::suggest( 10, 'it', 'chi-siamo-noi' ), 'A candidate equal to the current address is no suggestion' );
+assert_same( '', TranslatedAddresses::suggestion( 10, 'it' ), 'and takes back the one that was waiting, since the current address is the best again' );
+
+// --- An edit screen can read every language of a page ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo', 'ai' );
+TranslatedAddresses::suggest( 10, 'it', 'noi' );
+$overview = TranslatedAddresses::overview( 10 );
+assert_same( [ 'it', 'de', 'ru' ], array_column( $overview, 'locale' ), 'Every translation language is listed, not the default' );
+assert_same( [ 'chi-siamo', 'ai', 'noi', 'https://example.com/it/chi-siamo/' ], [ $overview[0]['slug'], $overview[0]['origin'], $overview[0]['suggestion'], $overview[0]['url'] ], 'with its address, who made it, the suggestion and where it lives' );
+assert_same( [ '', '', 'https://example.com/de/about/' ], [ $overview[1]['slug'], $overview[1]['suggestion'], $overview[1]['url'] ], 'a language without an address shows the folder and source path' );
+
+// --- Pages created after the feature was switched on are told apart ---
+$store = seed( false );
+$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => 40, 'post_type' => 'page', 'post_name' => 'old', 'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() - 86400 ) ];
+$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => 41, 'post_type' => 'page', 'post_name' => 'new', 'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() + 60 ) ];
+assert_same( false, TranslatedAddresses::is_new( 41 ), 'Nothing is new before the switch has been turned on' );
+TranslatedAddresses::set_enabled( true );
+assert_same( [ false, true ], [ TranslatedAddresses::is_new( 40 ), TranslatedAddresses::is_new( 41 ) ], 'A page older than the switch is not new, a later one is' );
+$since = TranslatedAddresses::since();
+TranslatedAddresses::set_enabled( false );
+TranslatedAddresses::set_enabled( true );
+assert_same( $since, TranslatedAddresses::since(), 'and turning it off and on again keeps the first date' );
+
+// --- A table made by the earlier version is upgraded ---
+$store = seed();
+update_option( TranslatedAddresses::SCHEMA_OPTION, '1' );
+assert_same( true, TranslatedAddresses::installed(), 'A table of the earlier schema counts as there' );
+assert_same( true, TranslatedAddresses::install() && $store->created, 'and is brought up to date' );
+assert_same( '2', (string) get_option( TranslatedAddresses::SCHEMA_OPTION ), 'once' );
+
 // --- A table that was not created is not marked as created ---
 $store           = seed();
 $store->table_ok = false;

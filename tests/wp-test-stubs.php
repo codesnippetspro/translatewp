@@ -2245,6 +2245,7 @@ function get_post( $post_id ) {
 				'post_type'    => (string) ( $post['post_type'] ?? 'post' ),
 				'post_name'    => (string) ( $post['post_name'] ?? '' ),
 				'post_parent'  => (int) ( $post['post_parent'] ?? 0 ),
+				'post_date_gmt' => (string) ( $post['post_date_gmt'] ?? '' ),
 			];
 		}
 	}

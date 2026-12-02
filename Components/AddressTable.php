@@ -5,7 +5,7 @@ namespace TranslateWP\Components;
 /** The translated page addresses in their own table, one indexed lookup per request. */
 class AddressTable implements AddressStore {
 
-	private const COLUMNS = 'id, locale, object_type, object_id, slug, path_hash, path, status, origin, updated';
+	private const COLUMNS = 'id, locale, object_type, object_id, slug, path_hash, path, status, origin, suggestion, updated';
 
 	public static function name(): string {
 		global $wpdb;
@@ -34,6 +34,7 @@ class AddressTable implements AddressStore {
 			path varchar(400) NOT NULL,
 			status varchar(10) NOT NULL DEFAULT 'active',
 			origin varchar(10) NOT NULL DEFAULT 'manual',
+			suggestion varchar(190) NOT NULL DEFAULT '',
 			created datetime NOT NULL,
 			updated datetime NOT NULL,
 			PRIMARY KEY  (id),
@@ -127,6 +128,7 @@ class AddressTable implements AddressStore {
 			'path'        => (string) $row['path'],
 			'status'      => (string) $row['status'],
 			'origin'      => (string) $row['origin'],
+			'suggestion'  => (string) ( $row['suggestion'] ?? '' ),
 			'updated'     => $now,
 		];
 
