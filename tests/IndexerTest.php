@@ -445,6 +445,35 @@ $not_found_rows = array_values( array_filter( $queue->rows, static fn( $row ) =>
 assert_true( [] !== $not_found_rows && 'not_found' === $not_found_rows[0]['object_type'] && false !== strpos( (string) $not_found_rows[0]['url'], '/translatewp-page-not-found/' ) && 'Page not found' === $not_found_rows[0]['page_title'], 'The 404 row names its type, an address no page answers, and its title, got ' . wp_json_encode( $not_found_rows[0] ?? null ) );
 assert_true( ! in_array( 30, $spine_ids, true ), 'Non-menu page 30 must stay out of the spine' );
 
+// --- Spine: with WooCommerce active the cart, checkout and account pages are read ahead; without it nothing changes ---
+if ( ! function_exists( 'wc_get_page_id' ) ) {
+	function wc_get_page_id( string $page ): int {
+		return (int) ( $GLOBALS['wp_test_wc_pages'][ $page ] ?? -1 );
+	}
+}
+$spine_for = static function ( array $wc_pages ): array {
+	wp_test_reset( connected_options() );
+	update_option( 'page_on_front', 10 );
+	update_option( 'show_on_front', 'page' );
+	$GLOBALS['wp_test_wc_pages']      = $wc_pages;
+	$GLOBALS['wp_test_nav_menus']     = [ 'main' ];
+	$GLOBALS['wp_test_nav_menu_items'] = [ 'main' => [ (object) [ 'type' => 'post_type', 'object_id' => 10 ] ] ];
+	$GLOBALS['wp_test_post_type_map'] = [ 10 => 'page', 40 => 'page', 41 => 'page', 42 => 'page' ];
+	$queue   = new InMemoryIndexQueue();
+	$indexer = make_indexer( $queue );
+	$indexer->enqueue_for_languages( [ 'es' ] );
+	$ids = array_values( array_unique( array_column( $queue->rows, 'object_id' ) ) );
+	sort( $ids );
+
+	return $ids;
+};
+assert_true( [ -1, 10, 40, 41, 42 ] === $spine_for( [ 'cart' => 40, 'checkout' => 41, 'myaccount' => 42 ] ), 'The cart, checkout and account pages join the spine when WooCommerce names them' );
+assert_true( [ -1, 10 ] === $spine_for( [] ), 'A site without those pages keeps the plain spine' );
+assert_true( [ -1, 10, 40 ] === $spine_for( [ 'cart' => 40, 'checkout' => -1 ] ), 'A page WooCommerce does not have (id -1) is left out' );
+$GLOBALS['wp_test_wc_pages'] = [ 'cart' => 40 ];
+assert_true( Indexer::is_commerce_page( 40 ) && ! Indexer::is_commerce_page( 10 ) && ! Indexer::is_commerce_page( 0 ), 'Only the shop pages are marked as read anonymously' );
+$GLOBALS['wp_test_wc_pages'] = [];
+
 // --- Spine: a password-protected page and a page excluded in the editor stay out; switched on, the protected one joins ---
 $seed_protected_spine = static function ( bool $translate_protected ): array {
 	wp_test_reset( connected_options() );

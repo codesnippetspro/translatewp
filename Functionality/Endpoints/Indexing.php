@@ -155,6 +155,7 @@ class Indexing extends BaseApiEndpoints {
 						'language'   => $row['language'],
 						'objectType' => $row['object_type'],
 						'objectId'   => (string) $row['object_id'],
+						'anonymousOnly' => Indexer::is_commerce_page( (int) $row['object_id'] ),
 					];
 				},
 				$rows
@@ -220,6 +221,7 @@ class Indexing extends BaseApiEndpoints {
 				'language'   => (string) $row['language'],
 				'objectType' => (string) $row['object_type'],
 				'objectId'   => (string) $row['object_id'],
+				'anonymousOnly' => Indexer::is_commerce_page( (int) $row['object_id'] ),
 			],
 		];
 	}
