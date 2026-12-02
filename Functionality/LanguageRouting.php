@@ -26,6 +26,7 @@ class LanguageRouting {
 		add_action( 'template_redirect', [ $this, 'redirect_lang_parameter' ], 0 );
 		add_filter( 'redirect_canonical', [ $this, 'keep_language_on_canonical_redirect' ] );
 		add_filter( 'wp_redirect', [ $this, 'keep_language_on_page_redirect' ] );
+		add_action( 'switch_blog', [ TranslatedAddresses::class, 'forget' ] );
 		if ( TranslatedAddresses::enabled() ) {
 			add_action( 'init', [ TranslatedAddresses::class, 'install' ] );
 			add_action( 'before_delete_post', [ TranslatedAddresses::class, 'forget_object' ] );

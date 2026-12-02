@@ -358,6 +358,16 @@ assert_same( 'https://example.com/it/blog/2024/ciao/', LanguageUrl::localize( 'h
 assert_same( [ 'locale' => 'it', 'path' => '/blog/2024/hello/' ], LanguageUrl::split_path( '/it/blog/2024/ciao/' ), 'and read back to its source permalink' );
 assert_same( [ 'locale' => 'it', 'path' => '/contacts/' ], LanguageUrl::split_path( '/it/ciao/' ), 'while the page keeps the top level address' );
 
+// --- What was read for one site is not reused for another on a network ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo' );
+new LanguageRouting( 'translatewp', '1.0.0' );
+assert_same( 'chi-siamo', TranslatedAddresses::path_of( 10, 'it' ), 'The address is read' );
+$store->rows[ array_key_first( $store->rows ) ]['path'] = 'altro-sito';
+assert_same( 'chi-siamo', TranslatedAddresses::path_of( 10, 'it' ), 'and kept for the request' );
+do_action( 'switch_blog', 2, 1 );
+assert_same( 'altro-sito', TranslatedAddresses::path_of( 10, 'it' ), 'but read again once the request moves to another site' );
+
 // --- Many links cost a few reads, not one each ---
 $store = seed();
 $resolver = new class() extends ArrayObject {
