@@ -828,18 +828,26 @@ class Indexer {
 	}
 
 	/**
-	 * The pages of a job the service handed back are pushed again from their
-	 * reading, as background work, and wait for the hold with the rest. No
-	 * repair counter is spent: this is the service asking, not a page failing.
-	 * A page with no reading cannot be pushed again from here and stays as it is.
+	 * The pages of a job the service handed back are put back in line as
+	 * background work, from their reading when the site has one and from a
+	 * fresh extraction when it has not, and wait for the hold with the rest.
+	 * No repair counter is spent: this is the service asking, not a page failing.
+	 * The job's rows were completed when it was admitted and hold no payload,
+	 * so a page that cannot be read again from here (a page only a visitor
+	 * opened) is left to the visitor path.
 	 */
 	private function requeue_deferred_job( string $job_id, int $retry_after ): void {
 		foreach ( $this->queue->remembered_jobs()[ $job_id ] ?? [] as $row_id ) {
-			$row  = $this->queue->row_identity( (int) $row_id );
-			$read = $this->queue->finished_read_row( $row['object_type'], $row['object_id'] );
-			if ( null !== $read && '' !== $row['language'] ) {
-				$this->fan_out_read_rows( [ $read ], [ $row['language'] ], true, self::BACKGROUND_PURPOSE );
+			$row = $this->queue->row_identity( (int) $row_id );
+			if ( '' === $row['language'] || self::MISS_OBJECT_TYPE === $row['object_type'] ) {
+				continue;
 			}
+			$read = $this->queue->finished_read_row( $row['object_type'], $row['object_id'] );
+			if ( null !== $read ) {
+				$this->fan_out_read_rows( [ $read ], [ $row['language'] ], true, self::BACKGROUND_PURPOSE );
+				continue;
+			}
+			$this->queue->enqueue_rewarm( [ $row + [ 'purpose' => self::BACKGROUND_PURPOSE ] ] );
 		}
 		$this->hold_background_work( $retry_after );
 	}
@@ -1179,9 +1187,9 @@ class Indexer {
 					$readiness_items[ (int) $language_row['id'] ] ?? [],
 					! in_array( (string) ( $language_row['object_type'] ?? '' ), [ self::MISS_OBJECT_TYPE ], true )
 				);
+				// Nothing was sent because another request holds every segment: the row is finished here and counts as translated
+				// only once its segments are proven in the cache.
 				$this->queue->complete( $language_row['id'] );
-				// Nothing was sent: every segment was already translated.
-				$this->queue->mark_translated( [ (int) $language_row['id'] ] );
 				$result['processed']++;
 			}
 			$this->announce_pushed_rows( $language, $store_rows );

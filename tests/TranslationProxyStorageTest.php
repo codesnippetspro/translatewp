@@ -56,10 +56,10 @@ wp_test_reset( [] );
 TranslationProxyStorage::claim_segment( $site_id, $target_lang, $segment );
 $claims_key = TranslationProxyStorage::claims_key( $site_id, $target_lang );
 assert_true(
-	( get_option( $claims_key )[ $segment ] ?? 0 ) === time() + TranslationProxyDedupe::window_seconds(),
+	( (array) json_decode( (string) get_option( $claims_key ), true ) )[ $segment ] === time() + TranslationProxyDedupe::window_seconds(),
 	'Claim TTL must equal the dedupe window'
 );
-update_option( $claims_key, [ $segment => time() - 1 ], false );
+update_option( $claims_key, (string) wp_json_encode( [ $segment => time() - 1 ] ), false );
 assert_true( ! TranslationProxyStorage::segment_claimed( $site_id, $target_lang, $segment ), 'An expired claim is no claim' );
 $after_expiry = TranslationProxyStorage::claim_segment( $site_id, $target_lang, $segment );
 assert_true( true === $after_expiry, 'Expired segment claim must allow a new claim' );
