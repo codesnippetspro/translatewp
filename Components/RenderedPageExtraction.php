@@ -20,6 +20,8 @@ class RenderedPageExtraction {
 		if ( ! class_exists( '\DOMDocument' ) ) {
 			throw new \RuntimeException( 'page_parser_unavailable' );
 		}
+		// Browsers normalise line breaks and read a stray </br> as <br>; libxml does neither.
+		$html     = (string) preg_replace( '~</br\s*>~i', '<br>', str_replace( [ "\r\n", "\r" ], "\n", $html ) );
 		$previous = libxml_use_internal_errors( true );
 		$document = new \DOMDocument();
 		try {
@@ -108,7 +110,17 @@ class RenderedPageExtraction {
 				];
 			}
 		}
-		return $groups;
+		$seen   = [];
+		$unique = [];
+		foreach ( $groups as $group ) {
+			$key = $group['contextKind'] . "\0" . $group['markerPayload'];
+			if ( ! isset( $seen[ $key ] ) ) {
+				$seen[ $key ] = true;
+				$unique[]     = $group;
+			}
+		}
+
+		return $unique;
 	}
 
 	private static function append_groups( array &$groups, array $values, string $context ): void {
@@ -155,7 +167,7 @@ class RenderedPageExtraction {
 		return [
 			'groupId' => 'grp_' . str_pad( (string) ( $index + 1 ), 8, '0', STR_PAD_LEFT ),
 			'markerPayload' => $payload,
-			'contextKey' => mb_substr( $context, 0, self::MAX_CONTEXT_LENGTH ),
+			'contextKey' => mb_substr( (string) preg_replace( '/:nth-of-type\(\d+\)/', '', $context ), 0, self::MAX_CONTEXT_LENGTH ),
 			'contextKind' => $kind,
 		];
 	}
@@ -183,7 +195,7 @@ class RenderedPageExtraction {
 			$tag = strtolower( $element->tagName );
 			$classes = preg_split( '/\s+/', $element->getAttribute( 'class' ) );
 			$id = $element->getAttribute( 'id' );
-			if ( ( $text && in_array( $tag, self::SKIP_TAGS, true ) )
+			if ( ( $text && in_array( $tag, self::SKIP_TAGS, true ) ) || 'template' === $tag
 				|| 'no' === $element->getAttribute( 'translate' ) || $element->hasAttribute( 'data-no-translate' )
 				|| in_array( $id, self::ADMIN_IDS, true ) || array_intersect( self::ADMIN_CLASSES, $classes ) ) {
 				return true;
