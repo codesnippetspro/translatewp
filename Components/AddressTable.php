@@ -115,6 +115,14 @@ class AddressTable implements AddressStore {
 		return is_array( $locales ) ? array_map( 'strval', $locales ) : [];
 	}
 
+	public function swap_suggestion( int $id, string $from, string $to ): bool {
+		global $wpdb;
+
+		$changed = $wpdb->query( $wpdb->prepare( 'UPDATE ' . self::name() . ' SET suggestion = %s, updated = %s WHERE id = %d AND suggestion = %s', $to, gmdate( 'Y-m-d H:i:s' ), $id, $from ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+
+		return 1 === (int) $changed;
+	}
+
 	public function retire_active(): ?int {
 		global $wpdb;
 

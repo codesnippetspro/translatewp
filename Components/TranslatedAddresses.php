@@ -237,29 +237,54 @@ class TranslatedAddresses {
 		return 0 !== $saved;
 	}
 
-	/** One click: the suggestion becomes the address and the old one a permanent redirect. */
-	public static function accept_suggestion( int $object_id, string $locale ): array {
+	/**
+	 * One click: the suggestion the owner was shown becomes the address and the
+	 * old one a permanent redirect. With the shown value given, a suggestion
+	 * that is no longer that one is refused (`suggestion_changed`), and the
+	 * suggestion is taken out of the row in one conditional write, so two
+	 * clicks can never both apply it or apply a different one.
+	 */
+	public static function accept_suggestion( int $object_id, string $locale, ?string $shown = null ): array {
 		$row  = self::active_row( $object_id, $locale );
 		$text = self::suggestion( $object_id, $locale );
 		if ( null === $row || '' === $text ) {
-			return self::error( 'no_suggestion' );
+			return self::error( null !== $shown && '' !== $shown ? 'suggestion_changed' : 'no_suggestion' );
+		}
+		if ( null !== $shown && $shown !== $text ) {
+			return self::error( 'suggestion_changed' );
+		}
+		if ( 'manual' === $row['origin'] ) {
+			return self::error( 'manual_kept' );
+		}
+		if ( null !== $shown && ! self::store()->swap_suggestion( (int) $row['id'], (string) $row['suggestion'], '' ) ) {
+			self::forget();
+
+			return self::error( 'suggestion_changed' );
 		}
 
-		return 'manual' === $row['origin'] ? self::error( 'manual_kept' ) : self::set( $object_id, $locale, $text, (string) $row['origin'] );
+		$result = self::set( $object_id, $locale, $text, (string) $row['origin'] );
+		if ( empty( $result['ok'] ) && null !== $shown ) {
+			self::store()->swap_suggestion( (int) $row['id'], '', $text );
+			self::forget();
+		}
+
+		return $result;
 	}
 
-	/** Keeps the current address; the same suggestion is not offered again. */
-	public static function dismiss_suggestion( int $object_id, string $locale ): bool {
+	/** Keeps the current address; the same suggestion is not offered again. Only the suggestion that was shown, when it is given. */
+	public static function dismiss_suggestion( int $object_id, string $locale, ?string $shown = null ): bool {
 		$row  = self::active_row( $object_id, $locale );
 		$text = self::suggestion( $object_id, $locale );
-		if ( null === $row || '' === $text ) {
+		if ( null === $row || '' === $text || ( null !== $shown && $shown !== $text ) ) {
 			return false;
 		}
 
-		$saved = self::store()->save( [ 'suggestion' => '!' . $text ] + $row );
+		$saved = null === $shown
+			? 0 !== self::store()->save( [ 'suggestion' => '!' . $text ] + $row )
+			: self::store()->swap_suggestion( (int) $row['id'], (string) $row['suggestion'], '!' . $text );
 		self::forget();
 
-		return 0 !== $saved;
+		return $saved;
 	}
 
 	/**

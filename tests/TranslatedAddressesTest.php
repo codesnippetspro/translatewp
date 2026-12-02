@@ -100,6 +100,22 @@ class MemoryAddressStore implements AddressStore {
 		return array_values( array_unique( array_column( array_filter( $this->rows, static fn ( $row ) => 'active' === $row['status'] ), 'locale' ) ) );
 	}
 
+	public $before_swap = null;
+
+	public function swap_suggestion( int $id, string $from, string $to ): bool {
+		++$this->touched;
+		if ( null !== $this->before_swap ) {
+			$hook              = $this->before_swap;
+			$this->before_swap = null;
+			$hook();
+		}
+		if ( ! isset( $this->rows[ $id ] ) || (string) ( $this->rows[ $id ]['suggestion'] ?? '' ) !== $from ) {
+			return false;
+		}
+		$this->rows[ $id ]['suggestion'] = $to;
+		return true;
+	}
+
 	public bool $fail_retire = false;
 
 	public function retire_active(): ?int {
@@ -746,6 +762,34 @@ assert_same( 'no_suggestion', TranslatedAddresses::accept_suggestion( 12, 'it' )
 assert_same( 'altra-via', TranslatedAddresses::suggestion( 10, 'it' ), 'A suggestion is waiting' );
 assert_same( false, TranslatedAddresses::suggest( 10, 'it', 'chi-siamo-noi' ), 'A candidate equal to the current address is no suggestion' );
 assert_same( '', TranslatedAddresses::suggestion( 10, 'it' ), 'and takes back the one that was waiting, since the current address is the best again' );
+
+// --- Only the suggestion the owner was shown is put in place ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'first-auto', 'ai' );
+TranslatedAddresses::suggest( 10, 'it', 'candidate-a' );
+$shown = TranslatedAddresses::overview( 10 )[0]['suggestion'];
+TranslatedAddresses::suggest( 10, 'it', 'candidate-b' );
+$refused = TranslatedAddresses::accept_suggestion( 10, 'it', $shown );
+assert_same( [ false, 'suggestion_changed' ], [ $refused['ok'], $refused['error'] ?? '' ], 'A suggestion that changed since it was shown is not taken' );
+assert_same( [ 'first-auto', 'candidate-b' ], [ TranslatedAddresses::path_of( 10, 'it' ), TranslatedAddresses::suggestion( 10, 'it' ) ], 'the address stays and the new suggestion waits to be shown' );
+assert_same( false, TranslatedAddresses::dismiss_suggestion( 10, 'it', $shown ), 'and keeping the current address for what was shown does not dismiss the new one either' );
+assert_same( 'candidate-b', TranslatedAddresses::suggestion( 10, 'it' ), 'which is still offered' );
+$taken = TranslatedAddresses::accept_suggestion( 10, 'it', 'candidate-b' );
+assert_same( [ true, 'candidate-b', '' ], [ $taken['ok'], TranslatedAddresses::path_of( 10, 'it' ), TranslatedAddresses::suggestion( 10, 'it' ) ], 'The suggestion that is shown is taken' );
+assert_same( 'suggestion_changed', TranslatedAddresses::accept_suggestion( 10, 'it', 'candidate-b' )['error'] ?? '', 'and a second click on the same screen applies nothing' );
+TranslatedAddresses::suggest( 10, 'it', 'candidate-c' );
+assert_same( true, TranslatedAddresses::dismiss_suggestion( 10, 'it', 'candidate-c' ), 'The suggestion that is shown can be kept off' );
+assert_same( false, TranslatedAddresses::suggest( 10, 'it', 'candidate-c' ), 'and is not offered again' );
+// Two clicks that both read the suggestion before either writes: only one applies it.
+TranslatedAddresses::suggest( 10, 'it', 'candidate-d' );
+$store->rows[ array_key_first( array_filter( $store->rows, static fn ( $row ) => 'active' === $row['status'] && 10 === $row['object_id'] ) ) ]['suggestion'] = 'candidate-d';
+$rival = null;
+$store->before_swap = static function () use ( &$rival ): void {
+	$rival = TranslatedAddresses::accept_suggestion( 10, 'it', 'candidate-d' );
+};
+$mine = TranslatedAddresses::accept_suggestion( 10, 'it', 'candidate-d' );
+assert_same( [ true, false ], [ $rival['ok'] ?? null, $mine['ok'] ], 'when two clicks race for the same suggestion exactly one applies it' );
+assert_same( 'candidate-d', TranslatedAddresses::path_of( 10, 'it' ), 'and the address is the one that was shown' );
 
 // --- An edit screen can read every language of a page ---
 $store = seed();

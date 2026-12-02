@@ -23,6 +23,9 @@ interface AddressStore {
 	/** The languages that have at least one active address. */
 	public function active_locales(): array;
 
+	/** Changes a row's suggestion from the value read to a new one, only while it still holds that value; true when it did. */
+	public function swap_suggestion( int $id, string $from, string $to ): bool;
+
 	/** Turns every active address into a redirect; the number of rows changed, null when the write failed. */
 	public function retire_active(): ?int;
 
