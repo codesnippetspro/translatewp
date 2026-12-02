@@ -22,6 +22,8 @@ $failures = 0;
 
 // WordPress's own rewrite rules, in the order core holds them.
 $GLOBALS['wp_rewrite'] = new class() {
+	public array $endpoints = [ [ 0, 'amp', 'amp' ] ];
+
 	public function wp_rewrite_rules(): array {
 		return [
 			'category/(.+?)/feed/(feed|rdf|rss|rss2|atom)/?$' => 'index.php?category_name=$matches[1]&feed=$matches[2]',
@@ -195,6 +197,18 @@ assert_same( [ 'locale' => 'it', 'path' => '/about/feed/' ], LanguageUrl::split_
 assert_same( [ 'locale' => 'it', 'path' => '/xyz/' ], LanguageUrl::split_path( '/it/xyz/' ), 'An unknown path stays as written' );
 assert_same( [ 'locale' => 'it', 'path' => '/about/' ], LanguageUrl::split_path( '/it/about/' ), 'The source path of a page still resolves' );
 assert_same( [ 'locale' => 'de', 'path' => '/chi-siamo/' ], LanguageUrl::split_path( '/de/chi-siamo/' ), 'An address belongs to its own language only' );
+
+// --- Endpoints WordPress and plugins register follow the address ---
+assert_same( [ 'locale' => 'it', 'path' => '/about/amp/' ], LanguageUrl::split_path( '/it/chi-siamo/amp/' ), 'A registered endpoint after the address is kept' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/trackback/' ], LanguageUrl::split_path( '/it/chi-siamo/trackback/' ), 'as is the trackback endpoint' );
+assert_same( 'https://example.com/it/chi-siamo/amp/', LanguageUrl::localize( 'https://example.com/about/amp/', 'it' ), 'and is printed after the translated address' );
+assert_same( [ 'locale' => 'it', 'path' => '/chi-siamo/unknown/' ], LanguageUrl::split_path( '/it/chi-siamo/unknown/' ), 'a path with an unregistered ending is left as written' );
+$GLOBALS['wp_test_is_singular']       = true;
+$GLOBALS['wp_test_queried_object_id'] = 10;
+$routing = routing( '/it/about/amp/' );
+$routing->route( true );
+assert_same( 'https://example.com/it/chi-siamo/amp/', $routing->address_redirect(), 'The source path with an endpoint redirects with its endpoint' );
+$GLOBALS['wp_test_is_singular'] = false;
 
 // --- Every address built for the page follows it ---
 assert_same( 'https://example.com/it/chi-siamo/', LanguageUrl::localize( 'https://example.com/about/', 'it' ), 'The page address in Italian is its translated address' );

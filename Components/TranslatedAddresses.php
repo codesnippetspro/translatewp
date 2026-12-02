@@ -22,7 +22,6 @@ class TranslatedAddresses {
 	private const PRIME_CHUNK   = 500;
 	private const MAX_RESOLVED  = 25;
 	private const ORIGINS       = [ 'ai', 'manual', 'lexicon' ];
-	private const SUFFIX        = '~^(.+?)((?:/(?:page/\d+|feed(?:/[a-z0-9]+)?|embed|comment-page-\d+|\d+))+)$~u';
 	private const RESERVED      = [ 'wp-admin', 'wp-json', 'wp-content', 'wp-includes', 'wp-login.php', 'wp-sitemap', 'sitemap.xml', 'robots.txt', 'feed', 'page', 'embed', 'attachment', 'comments', 'comment-page' ];
 
 	private static ?AddressStore $store = null;
@@ -414,7 +413,7 @@ class TranslatedAddresses {
 
 		$suffix = '';
 		$hit    = self::lookup( $locale, $normal );
-		if ( null === $hit && 1 === preg_match( self::SUFFIX, $normal, $parts ) ) {
+		if ( null === $hit && 1 === preg_match( self::suffix_pattern(), $normal, $parts ) ) {
 			$hit    = self::lookup( $locale, $parts[1] );
 			$suffix = $parts[2];
 		}
@@ -632,9 +631,22 @@ class TranslatedAddresses {
 		return '/' . self::encode( $path ) . $suffix . ( '/' === substr( $source_rest, -1 ) ? '/' : '' );
 	}
 
+	/** What can follow a page address: a page number, a feed, a comment page, or an endpoint WordPress or a plugin registered. */
+	private static function suffix_pattern(): string {
+		global $wp_rewrite;
+		$endpoints = [ 'embed', 'trackback' ];
+		foreach ( is_object( $wp_rewrite ) && is_array( $wp_rewrite->endpoints ?? null ) ? $wp_rewrite->endpoints : [] as $endpoint ) {
+			if ( is_array( $endpoint ) && isset( $endpoint[1] ) && 1 === preg_match( '/^[a-z0-9_-]+$/i', (string) $endpoint[1] ) ) {
+				$endpoints[] = (string) $endpoint[1];
+			}
+		}
+
+		return '~^(.+?)((?:/(?:page/\d+|feed(?:/[a-z0-9]+)?|comment-page-\d+|\d+|' . implode( '|', array_map( 'preg_quote', array_unique( $endpoints ) ) ) . '))+)$~iu';
+	}
+
 	/** A source path as the address of one page and the page number, feed or endpoint after it. */
 	private static function split_suffix( string $source_rest ): array {
-		if ( 1 === preg_match( self::SUFFIX, trim( $source_rest, '/' ), $parts ) ) {
+		if ( 1 === preg_match( self::suffix_pattern(), trim( $source_rest, '/' ), $parts ) ) {
 			return [ '/' . $parts[1] . '/', $parts[2] ];
 		}
 
