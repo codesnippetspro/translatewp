@@ -136,14 +136,14 @@ class LinkLocalizer {
 		$query    = (string) wp_parse_url( $url, PHP_URL_QUERY );
 		$origin   = (string) ( $home['scheme'] ?? 'https' ) . '://' . (string) $home['host'] . ( isset( $home['port'] ) ? ':' . (int) $home['port'] : '' );
 		$absolute = $relative ? $origin . $path : $base;
-		if ( false !== strpos( $url, '%postname%' ) || self::is_protected( $absolute, $path, $query, $post_id ) || LanguageUrl::names_language_folder( $path ) ) {
+		if ( false !== strpos( $url, '%postname%' ) || LanguageUrl::names_language_folder( $path ) || self::is_protected( $absolute, $path, $query, $post_id ) ) {
 			return $url;
 		}
 		if ( $post_id > 0 ? PageExclusion::is_excluded( $post_id ) : ( $lookup && self::is_excluded_address( $path, $query ) ) ) {
 			return $url;
 		}
 
-		$localized = LanguageUrl::localize( $absolute, LanguageUrl::requested_locale() );
+		$localized = LanguageUrl::localize( $absolute, LanguageUrl::requested_locale(), $post_id > 0 ? $post_id : ( $lookup ? 0 : -1 ) );
 		if ( $relative ) {
 			$out       = wp_parse_url( $localized );
 			$localized = is_array( $out ) ? (string) ( $out['path'] ?? '/' ) : $base;

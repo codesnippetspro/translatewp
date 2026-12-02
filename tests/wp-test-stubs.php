@@ -514,6 +514,7 @@ function wp_test_reset( array $options ): void {
 	$GLOBALS['wp_test_subscription_response'] = null;
 	$GLOBALS['wp_test_queried_object_id']    = 0;
 	$GLOBALS['wp_test_is_singular']          = false;
+	$GLOBALS['wp_test_is_preview']           = false;
 	$GLOBALS['wp_test_is_archive']           = false;
 	$GLOBALS['wp_test_is_paged']             = false;
 	unset( $GLOBALS['wp'] );
@@ -816,6 +817,20 @@ function maybe_unserialize( $data ) {
 
 function get_posts( array $args = [] ) {
 	$post_type = $args['post_type'] ?? 'post';
+
+	// A page of the published ids of some types, in id order (the addon's address batches).
+	if ( 'ids' === ( $args['fields'] ?? '' ) && ( isset( $args['offset'] ) || isset( $args['translatewp_after_id'] ) ) && isset( $args['posts_per_page'] ) && 'publish' === ( $args['post_status'] ?? '' ) ) {
+		$GLOBALS['wp_test_id_page_reads'] = (int) ( $GLOBALS['wp_test_id_page_reads'] ?? 0 ) + 1;
+		$after                            = (int) ( $args['translatewp_after_id'] ?? 0 );
+		$ids                              = [];
+		foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+			if ( in_array( (string) ( $post['post_type'] ?? 'post' ), (array) $post_type, true ) && 'publish' === (string) ( $post['post_status'] ?? 'publish' ) && (int) $post['ID'] > $after ) {
+				$ids[] = (int) $post['ID'];
+			}
+		}
+		sort( $ids );
+		return array_slice( $ids, (int) ( $args['offset'] ?? 0 ), (int) $args['posts_per_page'] );
+	}
 
 	if ( 'any' === $post_type && isset( $args['meta_key'] ) ) {
 		$ids = [];
@@ -2229,10 +2244,47 @@ function get_post( $post_id ) {
 				'post_excerpt' => (string) ( $post['post_excerpt'] ?? '' ),
 				'post_content' => (string) ( $post['post_content'] ?? '' ),
 				'post_status'  => (string) ( $post['post_status'] ?? 'publish' ),
+				'post_type'    => (string) ( $post['post_type'] ?? 'post' ),
+				'post_name'    => (string) ( $post['post_name'] ?? '' ),
+				'post_parent'  => (int) ( $post['post_parent'] ?? 0 ),
 			];
 		}
 	}
 	return null;
+}
+
+function get_post_ancestors( $post ): array {
+	$ancestors = [];
+	$parent    = (int) ( is_object( $post ) ? $post->post_parent : ( get_post( $post )->post_parent ?? 0 ) );
+	while ( $parent > 0 && ! in_array( $parent, $ancestors, true ) ) {
+		$ancestors[] = $parent;
+		$parent      = (int) ( get_post( $parent )->post_parent ?? 0 );
+	}
+	return $ancestors;
+}
+
+function is_post_type_hierarchical( $type ): bool {
+	return 'page' === $type;
+}
+
+function get_pages( $args = [] ) {
+	foreach ( (array) ( $args['post_status'] ?? 'publish' ) as $status ) {
+		if ( ! in_array( $status, [ 'publish', 'private', 'draft', 'pending', 'future', 'trash', 'inherit', 'auto-draft' ], true ) ) {
+			return false;
+		}
+	}
+	$found = [];
+	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+		$candidate = get_post( (int) $post['ID'] );
+		if ( null !== $candidate && $candidate->post_type === ( $args['post_type'] ?? 'page' ) && in_array( (int) $args['child_of'], get_post_ancestors( $candidate ), true ) ) {
+			$found[] = $candidate;
+		}
+	}
+	return array() === $found ? false : $found;
+}
+
+function is_preview(): bool {
+	return ! empty( $GLOBALS['wp_test_is_preview'] );
 }
 
 function wp_strip_all_tags( $text, $remove_breaks = false ) {

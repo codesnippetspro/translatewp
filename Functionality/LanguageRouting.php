@@ -4,6 +4,7 @@ namespace TranslateWP\Functionality;
 
 use TranslateWP\Components\Audience;
 use TranslateWP\Components\LanguageUrl;
+use TranslateWP\Components\TranslatedAddresses;
 use TranslateWP\Components\TranslationUrl;
 
 /**
@@ -15,6 +16,8 @@ use TranslateWP\Components\TranslationUrl;
 class LanguageRouting {
 
 	private string $requested_uri = '';
+	private string $address       = 'source';
+	private string $canonical     = '';
 
 	public function __construct( $plugin_name, $plugin_version ) {
 		unset( $plugin_name, $plugin_version );
@@ -23,6 +26,57 @@ class LanguageRouting {
 		add_action( 'template_redirect', [ $this, 'redirect_lang_parameter' ], 0 );
 		add_filter( 'redirect_canonical', [ $this, 'keep_language_on_canonical_redirect' ] );
 		add_filter( 'wp_redirect', [ $this, 'keep_language_on_page_redirect' ] );
+		add_action( 'switch_blog', [ TranslatedAddresses::class, 'forget' ] );
+		if ( TranslatedAddresses::installed() ) {
+			add_action( 'before_delete_post', [ TranslatedAddresses::class, 'forget_object' ] );
+		}
+		if ( TranslatedAddresses::enabled() ) {
+			add_action( 'init', [ TranslatedAddresses::class, 'install' ] );
+			add_filter( 'wp_sitemaps_posts_entry', [ $this, 'know_sitemap_entry' ], 10, 2 );
+			add_filter( 'the_posts', [ $this, 'expect_posts' ], 20 );
+			add_filter( 'wp_nav_menu_objects', [ $this, 'expect_menu_items' ], 5 );
+		}
+	}
+
+	/** The posts a list on a translated page shows have their addresses read together, not one by one as their links print. */
+	public function expect_posts( $posts ) {
+		if ( is_array( $posts ) && '' !== LanguageUrl::requested_locale() ) {
+			TranslatedAddresses::expect( array_map( static fn ( $post ): int => is_object( $post ) ? (int) ( $post->ID ?? 0 ) : 0, $posts ) );
+		}
+
+		return $posts;
+	}
+
+	/** The pages and posts a menu links to, and the addresses of its custom links, read together. */
+	public function expect_menu_items( $items ) {
+		if ( is_array( $items ) && '' !== LanguageUrl::requested_locale() ) {
+			$custom = [];
+			foreach ( $items as $item ) {
+				$type = is_object( $item ) ? (string) ( $item->type ?? '' ) : '';
+				if ( ! in_array( $type, [ 'post_type', 'taxonomy', 'post_type_archive' ], true ) && is_string( $item->url ?? null ) && '' !== $item->url ) {
+					$custom[] = $item->url;
+				}
+			}
+
+			TranslatedAddresses::expect(
+				array_map(
+					static fn ( $item ): int => is_object( $item ) && 'post_type' === ( $item->type ?? '' ) ? (int) ( $item->object_id ?? 0 ) : 0,
+					$items
+				)
+			);
+			TranslatedAddresses::expect_links( $custom, LanguageUrl::requested_locale() );
+		}
+
+		return $items;
+	}
+
+	/** A sitemap entry knows its post, so its translated addresses are found without a lookup by address. */
+	public function know_sitemap_entry( $entry, $post = null ) {
+		if ( is_array( $entry ) && isset( $entry['loc'] ) && is_object( $post ) ) {
+			TranslatedAddresses::know( (string) $entry['loc'], (int) $post->ID );
+		}
+
+		return $entry;
 	}
 
 	/**
@@ -39,10 +93,12 @@ class LanguageRouting {
 		$question = strpos( $uri, '?' );
 		$path     = false === $question ? $uri : substr( $uri, 0, $question );
 		$query    = false === $question ? '' : substr( $uri, $question );
-		$split    = LanguageUrl::split_path( $path );
+		$split    = LanguageUrl::locate( $path );
 		if ( '' === $split['locale'] ) {
 			return $parse;
 		}
+		$this->address   = $split['address'];
+		$this->canonical = $split['canonical'];
 
 		// A visitor the role restriction leaves out gets the page itself, as
 		// written: the address still resolves, but nothing treats it as translated.
@@ -110,10 +166,49 @@ class LanguageRouting {
 			. $home_path . '/' . $slug . substr( $this->requested_uri, strlen( $home_path ) + 1 + strlen( $slug ) );
 	}
 
+	/**
+	 * A translated address has one written form: an old address, another
+	 * case or encoding of it, or the source path of a page that has a
+	 * translated address in this language all redirect to it.
+	 */
+	public function address_redirect(): string {
+		$locale = LanguageUrl::requested_locale();
+		$slug   = LanguageUrl::slug_of( $locale );
+		if ( '' === $slug || ! TranslatedAddresses::enabled() ) {
+			return '';
+		}
+
+		$question = strpos( $this->requested_uri, '?' );
+		$path     = false === $question ? $this->requested_uri : substr( $this->requested_uri, 0, $question );
+		$query    = false === $question ? '' : substr( $this->requested_uri, $question );
+		$home     = wp_parse_url( home_url() );
+		$prefix   = untrailingslashit( (string) ( $home['path'] ?? '' ) ) . '/' . $slug;
+		$origin   = ( $home['scheme'] ?? 'https' ) . '://' . ( $home['host'] ?? '' ) . ( isset( $home['port'] ) ? ':' . (int) $home['port'] : '' );
+
+		if ( '' !== $this->canonical ) {
+			$written = (string) substr( $path, strlen( $prefix ) );
+
+			return 'redirect' === $this->address || untrailingslashit( $written ) !== untrailingslashit( $this->canonical )
+				? $origin . $prefix . $this->canonical . $query
+				: '';
+		}
+
+		if ( ! is_singular() || is_preview() || '' === TranslatedAddresses::path_of( (int) get_queried_object_id(), $locale ) ) {
+			return '';
+		}
+
+		$target = LanguageUrl::localize( $this->requested_url(), $locale, (int) get_queried_object_id() );
+
+		return $target === $this->requested_url() ? '' : $target;
+	}
+
 	public function redirect_lang_parameter(): void {
 		$target = $this->lang_parameter_redirect();
 		if ( '' === $target ) {
 			$target = $this->folder_case_redirect();
+		}
+		if ( '' === $target ) {
+			$target = $this->address_redirect();
 		}
 		if ( '' === $target ) {
 			return;

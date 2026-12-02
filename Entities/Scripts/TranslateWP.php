@@ -162,6 +162,7 @@ class TranslateWP extends Script {
 						'site_name'        => PlainText::decode( (string) get_bloginfo( 'name', 'display' ) ),
 					],
                     $this->setup_notice(),
+                    \TranslateWP\Components\TranslatedAddresses::page_context(),
                     self::opens_edit_mode() ? [
 						'page_object'       => self::page_object(),
 						'settings_revision' => \TranslateWP\Functionality\Endpoints\Admin::settings_revision_value(),

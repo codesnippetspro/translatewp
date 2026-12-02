@@ -354,6 +354,7 @@ class CleanupInventory {
 
 	/** Everything the plugin stored on the current site, for the uninstall. */
 	public static function wipe_site_by_prefix( bool $keep_pro_addon_rows ): void {
+		TranslatedAddresses::uninstall();
 		self::wipe_scheduled_hooks();
 		self::wipe_options_by_prefix( $keep_pro_addon_rows );
 		// With a persistent object cache transients live only in the cache.
