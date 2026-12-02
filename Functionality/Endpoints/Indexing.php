@@ -378,6 +378,17 @@ class Indexing extends BaseApiEndpoints {
 		$canonical      = [];
 		$rows           = $this->indexer->page_rows( true );
 
+		// The visitor addresses are resolved to posts together, the rest one by one as before.
+		$miss_urls = [];
+		foreach ( $rows as $row ) {
+			if ( 'miss' === (string) $row['object_type'] ) {
+				$raw_url             = (string) $row['url'];
+				$canonical[ $raw_url ] ??= TranslationUrl::canonicalize( $raw_url );
+				$miss_urls[]         = '' !== $canonical[ $raw_url ] ? $canonical[ $raw_url ] : $raw_url;
+			}
+		}
+		TranslationStore::prime_post_ids( $miss_urls );
+
 		// The store reads each page's post meta: load it in one batch.
 		$post_ids = [];
 		foreach ( $rows as $row ) {

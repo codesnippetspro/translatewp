@@ -1189,6 +1189,8 @@ function get_posts( array $args = [] ) {
 }
 
 function url_to_postid( $url ) {
+	$GLOBALS['wp_test_url_to_postid_calls'][] = (string) $url;
+
 	return (int) ( $GLOBALS['wp_test_url_to_postid'][ (string) $url ] ?? 0 );
 }
 

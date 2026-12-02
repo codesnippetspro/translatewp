@@ -904,6 +904,109 @@ class TranslationStore {
 		return self::$scoped_reads[ $key ];
 	}
 
+	/**
+	 * Test seam: returns post id => permalink for the published posts that carry
+	 * one of the given slugs, in place of the database lookup.
+	 *
+	 * @var callable|null
+	 */
+	public static $permalink_lookup = null;
+
+	/**
+	 * Resolves many addresses to post ids at once, so a read over thousands of
+	 * visitor addresses does not call url_to_postid() for each. An address is
+	 * resolved here only when exactly one published post has that permalink; every
+	 * other address is left to resolve_post_id(), which answers as it always did.
+	 * Does nothing outside a cached read or when a plugin filters url_to_postid().
+	 *
+	 * @param string[] $urls Addresses as resolve_post_id() will be asked for them.
+	 */
+	public static function prime_post_ids( array $urls ): void {
+		if ( null === self::$scoped_reads || self::$lock_depth > 0 || has_filter( 'url_to_postid' ) ) {
+			return;
+		}
+
+		$home      = wp_parse_url( home_url( '/' ) );
+		$home_host = strtolower( (string) ( $home['host'] ?? '' ) );
+		$home_path = rtrim( (string) ( $home['path'] ?? '' ), '/' );
+		$path_of   = static function ( string $url ) use ( $home_host, $home_path ): ?string {
+			$parts = wp_parse_url( $url );
+			if ( ! is_array( $parts ) || isset( $parts['query'] ) || isset( $parts['fragment'] ) || strtolower( (string) ( $parts['host'] ?? '' ) ) !== $home_host ) {
+				return null;
+			}
+			$path = rawurldecode( (string) ( $parts['path'] ?? '/' ) );
+			if ( '' !== $home_path ) {
+				if ( 0 !== strpos( $path, $home_path . '/' ) && $path !== $home_path ) {
+					return null;
+				}
+				$path = (string) substr( $path, strlen( $home_path ) );
+			}
+
+			return '/' . trim( $path, '/' );
+		};
+
+		$wanted = [];
+		foreach ( array_unique( $urls ) as $url ) {
+			$path = $path_of( (string) $url );
+			if ( null !== $path && '/' !== $path && ! array_key_exists( 'post_id:' . $url, self::$scoped_reads ) ) {
+				$wanted[ $url ] = $path;
+			}
+		}
+		if ( ! $wanted ) {
+			return;
+		}
+
+		$slugs = [];
+		foreach ( $wanted as $path ) {
+			$slugs[ basename( $path ) ] = true;
+		}
+		$by_path = [];
+		foreach ( self::published_permalinks( array_keys( $slugs ) ) as $post_id => $permalink ) {
+			$path = $path_of( $permalink );
+			if ( null !== $path ) {
+				$by_path[ $path ][] = (int) $post_id;
+			}
+		}
+		foreach ( $wanted as $url => $path ) {
+			if ( isset( $by_path[ $path ] ) && 1 === count( $by_path[ $path ] ) ) {
+				self::$scoped_reads[ 'post_id:' . $url ] = $by_path[ $path ][0];
+			}
+		}
+	}
+
+	/**
+	 * The published public posts that carry one of the slugs, with their permalinks.
+	 *
+	 * @return array<int,string>
+	 */
+	private static function published_permalinks( array $slugs ): array {
+		if ( null !== self::$permalink_lookup ) {
+			return (array) call_user_func( self::$permalink_lookup, $slugs );
+		}
+
+		$found = [];
+		foreach ( array_chunk( $slugs, 500 ) as $chunk ) {
+			$ids = get_posts(
+				[
+					'post_type'      => array_values( get_post_types( [ 'public' => true ] ) ),
+					'post_status'    => 'publish',
+					'post_name__in'  => $chunk,
+					'posts_per_page' => -1,
+					'fields'         => 'ids',
+					'no_found_rows'  => true,
+				]
+			);
+			foreach ( $ids as $id ) {
+				$permalink = get_permalink( (int) $id );
+				if ( is_string( $permalink ) && '' !== $permalink ) {
+					$found[ (int) $id ] = $permalink;
+				}
+			}
+		}
+
+		return $found;
+	}
+
 	public static function resolve_post_id( string $url ): int {
 		return self::scoped_read( 'post_id:' . $url, static fn (): int => self::resolve_post_id_uncached( $url ) );
 	}
