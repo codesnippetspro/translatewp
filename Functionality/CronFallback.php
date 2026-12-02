@@ -125,7 +125,8 @@ class CronFallback {
 			do_action( ReadinessReconcile::HOOK );
 		}
 
-		if ( TranslationStore::has_pending_work() ) {
+		// A run of WP-Cron holds the lock for as long as it works, and the back-fill it may be running is off the schedule: not a second one beside it.
+		if ( TranslationStore::has_pending_work() && ! self::cron_is_running() ) {
 			$this->clear_if_late( TranslationStoreSync::BACKFILL_HOOK );
 			do_action( TranslationStoreSync::BACKFILL_HOOK );
 		}

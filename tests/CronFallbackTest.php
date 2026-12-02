@@ -8,6 +8,7 @@ use TranslateWP\Components\TranslationUrl;
 use TranslateWP\Functionality\CronFallback;
 use TranslateWP\Functionality\Endpoints\TranslationJobs;
 use TranslateWP\Functionality\Indexer;
+use TranslateWP\Functionality\ReadinessReconcile;
 use TranslateWP\Functionality\TranslationStoreSync;
 
 require dirname( __DIR__ ) . '/vendor/autoload.php';
@@ -272,6 +273,58 @@ ob_start();
 $cron->render_cron_late_notice();
 assert_true( '' === (string) ob_get_clean(), 'The notice does not render while WP-Cron is running the back-fill' );
 $_GET = [];
+
+// ---------------------------------------------------------------------------
+// A page request does not run a second back-fill beside the one WP-Cron is
+// running, even when something else is overdue and the site reads as late. The
+// lock is checked when the work runs, which for a deferred run is after the
+// request that admitted it.
+// ---------------------------------------------------------------------------
+function backfill_runs(): int {
+	return count( array_filter( $GLOBALS['wp_test_actions_fired'] ?? [], static fn( $event ) => TranslationStoreSync::BACKFILL_HOOK === ( $event['tag'] ?? '' ) ) );
+}
+
+wp_test_reset( connected_options() );
+$sync = new TranslationStoreSync( 'translatewp', TRANSLATEWP_VERSION );
+TranslationStore::record_pending( $page_url, 0, 'es', 'en', [ [ 'hash' => str_repeat( 'e', 64 ), 'markerPayload' => '⟪item_0001⟫Opening hours' ] ] );
+unset( $GLOBALS['wp_test_scheduled'][ TranslationStoreSync::BACKFILL_HOOK ] );
+set_transient( 'doing_cron', microtime( true ) );
+$GLOBALS['wp_test_scheduled'][ ReadinessReconcile::HOOK ] = time() - 120;
+$cron = new CronFallback( 'translatewp', TRANSLATEWP_VERSION, static function ( callable $work ): void { $work(); } );
+assert_true( true === $cron->is_behind(), 'An overdue readiness event reads as late while cron holds its lock' );
+$GLOBALS['wp_test_actions_fired'] = [];
+$cron->maybe_run_on_front_end();
+assert_true( 0 === backfill_runs(), 'A page request does not run the back-fill while cron holds its lock, ran ' . backfill_runs() . ' times' );
+assert_true( [] !== array_filter( $GLOBALS['wp_test_actions_fired'] ?? [], static fn( $event ) => ReadinessReconcile::HOOK === ( $event['tag'] ?? '' ) ), 'while the overdue event it was kicked for is still run' );
+
+// The lock ends: the next page request runs the back-fill.
+delete_transient( 'doing_cron' );
+delete_transient( CRON_FALLBACK_KICK_TRANSIENT );
+$GLOBALS['wp_test_actions_fired'] = [];
+$cron->maybe_run_on_front_end();
+assert_true( 1 === backfill_runs(), 'With no cron running a page request runs the back-fill once, ran ' . backfill_runs() . ' times' );
+
+// A run deferred until after the response checks the lock when it runs.
+$GLOBALS['wp_test_scheduled'][ ReadinessReconcile::HOOK ] = time() - 120;
+delete_transient( CRON_FALLBACK_KICK_TRANSIENT );
+$deferred = [];
+$cron     = new CronFallback( 'translatewp', TRANSLATEWP_VERSION, static function ( callable $work ) use ( &$deferred ): void { $deferred[] = $work; } );
+$cron->maybe_run_on_front_end();
+assert_true( 1 === count( $deferred ), 'The late site defers its run until after the response' );
+set_transient( 'doing_cron', microtime( true ) );
+$GLOBALS['wp_test_actions_fired'] = [];
+foreach ( $deferred as $work ) {
+	$work();
+}
+assert_true( 0 === backfill_runs(), 'A deferred run that finds cron holding its lock leaves the back-fill alone, ran ' . backfill_runs() . ' times' );
+
+// The admin page load takes the same care.
+delete_transient( CRON_FALLBACK_KICK_TRANSIENT );
+$GLOBALS['wp_test_scheduled'][ ReadinessReconcile::HOOK ] = time() - 120;
+$GLOBALS['wp_test_actions_fired'] = [];
+$cron->maybe_run_in_admin();
+assert_true( 0 === backfill_runs(), 'The admin page load does not run the back-fill beside cron either' );
+delete_transient( 'doing_cron' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "CronFallbackTest: {$failures} assertion(s) failed\n" );
