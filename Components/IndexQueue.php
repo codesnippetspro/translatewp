@@ -877,10 +877,10 @@ class IndexQueue {
 		];
 	}
 
-	public function claim_rows( array $ids ): array {
+	public function claim_rows( array $ids, ?string $stage = null ): array {
 		$claimed = [];
 		foreach ( array_map( 'intval', $ids ) as $post_id ) {
-			if ( $this->is_held( $post_id ) || ! $this->take_pending_row( $post_id ) ) {
+			if ( $this->is_held( $post_id ) || ! $this->take_pending_row( $post_id, $stage ) ) {
 				continue;
 			}
 
@@ -956,7 +956,7 @@ class IndexQueue {
 		$claimed = [];
 		foreach ( $candidates as $post_id ) {
 			$post_id = (int) $post_id;
-			if ( ! $this->take_pending_row( $post_id ) ) {
+			if ( ! $this->take_pending_row( $post_id, $stage ) ) {
 				continue;
 			}
 
@@ -1094,65 +1094,83 @@ class IndexQueue {
 		return $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
 	}
 
-	/** Background re-reads not already waiting for a service answer or retry. */
-	public function pending_rereads( string $purpose, array $exclude, int $limit ): array {
-		$meta_query = [
+	private static function engine_extract_meta( string $purpose ): array {
+		return [
 			[
-				'key'   => self::META_LANGUAGE,
-				'value' => self::READ_LANGUAGE,
-			],
-			[
-				'key'   => self::META_STAGE,
+				'key' => self::META_STAGE,
 				'value' => self::STAGE_EXTRACT,
 			],
 			[
-				'key'   => self::META_STATUS,
-				'value' => self::STATUS_PENDING,
+				'relation' => 'OR',
+				[
+					'key' => self::META_TRANSLATE_ON_READ,
+					'value' => $purpose,
+				],
+				[
+					'key' => self::META_PURPOSE,
+					'value' => $purpose,
+				],
 			],
-			[
-				'key'   => self::META_TRANSLATE_ON_READ,
-				'value' => $purpose,
-			],
+		];
+	}
+
+	public function engine_extracts( string $purpose, string|array $status, int $limit, array $exclude = [], ?int $object_id = null, bool $count = false, array $represented = [] ): \WP_Query {
+		$meta_query   = self::engine_extract_meta( $purpose );
+		$meta_query[] = [
+			'key'     => self::META_STATUS,
+			'value'   => (array) $status,
+			'compare' => 'IN',
 		];
 		if ( $exclude ) {
 			$meta_query[] = [
-				'key'     => self::META_OBJECT_ID,
-				'value'   => $exclude,
+				'key' => self::META_OBJECT_ID,
+				'value' => $exclude,
 				'compare' => 'NOT IN',
 			];
 		}
+		if ( null !== $object_id ) {
+			$meta_query[] = [
+				'key' => self::META_OBJECT_ID,
+				'value' => $object_id,
+			];
+		}
+		$oldest_claim = self::STATUS_CLAIMED === $status && null === $object_id;
 
-		$ids = get_posts(
+		return new \WP_Query(
 			[
 				'post_type'      => self::POST_TYPE,
 				'post_status'    => 'private',
 				'posts_per_page' => $limit,
-				'orderby'        => 'ID',
+				'orderby'        => $oldest_claim ? [
+					'meta_value_num' => 'ASC',
+					'ID' => 'ASC',
+				] : 'ID',
 				'order'          => 'ASC',
 				'fields'         => 'ids',
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- only marked source rows, bounded per step.
+				'post__not_in'   => $represented,
+				'no_found_rows'  => ! $count || null !== $object_id,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- narrow private-queue queries; only the oldest live claim is needed.
+				'meta_key'       => $oldest_claim ? self::META_CLAIMED_AT : '',
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
 				'meta_query'     => $meta_query,
 			]
 		);
-		$rows = [];
-		foreach ( $ids as $id ) {
-			$rows[ (int) get_post_meta( $id, self::META_OBJECT_ID, true ) ] = (int) $id;
-		}
-
-		return $rows;
 	}
 
-	public function fail_reread( int $id, array $entry, string $purpose ): void {
-		if ( self::STATUS_PENDING !== $this->row_status( $id )
-			|| self::STAGE_EXTRACT !== (string) get_post_meta( $id, self::META_STAGE, true )
-			|| (string) get_post_meta( $id, self::META_TRANSLATE_ON_READ, true ) !== $purpose ) {
+	public function claim_due( int $id ): int {
+		$claimed_at = (int) get_post_meta( $id, self::META_CLAIMED_AT, true );
+
+		return ( $claimed_at > 0 ? $claimed_at : $this->now() ) + self::STALE_CLAIM_SECONDS;
+	}
+
+	public function fail_engine_extract( int $id, array $entry ): void {
+		if ( ! $this->set_status_if( $id, self::STATUS_PENDING, self::STATUS_DEAD, self::STAGE_EXTRACT ) ) {
 			return;
 		}
 
 		update_post_meta( $id, self::META_ATTEMPTS, $entry['attempts'] );
 		update_post_meta( $id, self::META_FAIL_REASON, $entry['reason'] );
 		update_post_meta( $id, self::META_UPDATED_AT, $this->now() );
-		update_post_meta( $id, self::META_STATUS, self::STATUS_DEAD );
 	}
 
 	/** The finished read row of a page, with its items; null while it is missing or not yet read. */
@@ -2112,8 +2130,8 @@ class IndexQueue {
 	 * database at that moment, so two drains can never both own it whatever each
 	 * has cached about it. True when this call took it.
 	 */
-	private function take_pending_row( int $post_id ): bool {
-		return $this->set_status_if( $post_id, self::STATUS_PENDING, self::STATUS_CLAIMED );
+	private function take_pending_row( int $post_id, ?string $stage = null ): bool {
+		return $this->set_status_if( $post_id, self::STATUS_PENDING, self::STATUS_CLAIMED, $stage );
 	}
 
 	/**
@@ -2121,18 +2139,21 @@ class IndexQueue {
 	 * holds only while the row's first stored status (the one get_post_meta
 	 * returns) is exactly $from, compared byte for byte.
 	 */
-	private function set_status_if( int $post_id, string $from, string $to ): bool {
+	private function set_status_if( int $post_id, string $from, string $to, ?string $stage = null ): bool {
 		global $wpdb;
+		$stage_check = null === $stage ? '' : " AND BINARY (SELECT stage_value FROM (SELECT meta_value AS stage_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ORDER BY meta_id ASC LIMIT 1) first_stage) = %s";
+		$stage_args  = null === $stage ? [] : [ $post_id, self::META_STAGE, $stage ];
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the status change must be a conditional write that no cached read can stand in for.
 		$changed = $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE {$wpdb->postmeta} s SET s.meta_value = %s WHERE s.post_id = %d AND s.meta_key = %s AND s.meta_value = BINARY %s AND s.meta_id = ( SELECT first_id FROM ( SELECT MIN(meta_id) AS first_id FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ) first_status )",
+				"UPDATE {$wpdb->postmeta} s SET s.meta_value = %s WHERE s.post_id = %d AND s.meta_key = %s AND s.meta_value = BINARY %s AND s.meta_id = ( SELECT first_id FROM ( SELECT MIN(meta_id) AS first_id FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ) first_status ){$stage_check}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the optional SQL suffix is fixed; its values are bound below.
 				$to,
 				$post_id,
 				self::META_STATUS,
 				$from,
 				$post_id,
-				self::META_STATUS
+				self::META_STATUS,
+				...$stage_args
 			)
 		);
 		wp_cache_delete( $post_id, 'post_meta' );
@@ -2173,22 +2194,32 @@ class IndexQueue {
 		$this->set_status_if( $post_id, self::STATUS_CLAIMED, self::STATUS_PENDING );
 	}
 
-	public function reclaim_stale(): void {
-		$cutoff = $this->now() - self::STALE_CLAIM_SECONDS;
+	public function reclaim_stale( ?string $extract_purpose = null ): void {
+		$cutoff     = $this->now() - self::STALE_CLAIM_SECONDS;
+		$meta_query = [
+			[
+				'key' => self::META_STATUS,
+				'value' => self::STATUS_CLAIMED,
+			],
+			[
+				'key' => self::META_CLAIMED_AT,
+				'value' => $cutoff + 1,
+				'compare' => '<',
+				'type' => 'NUMERIC',
+			],
+		];
+		if ( null !== $extract_purpose ) {
+			$meta_query = array_merge( $meta_query, self::engine_extract_meta( $extract_purpose ) );
+		}
 
 		$claimed_ids = get_posts(
 			[
 				'post_type'      => self::POST_TYPE,
 				'post_status'    => 'private',
-				'posts_per_page' => -1,
+				'posts_per_page' => null === $extract_purpose ? -1 : 10,
 				'fields'         => 'ids',
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded private queue, admin/cron context.
-				'meta_query'     => [
-					[
-						'key'   => self::META_STATUS,
-						'value' => self::STATUS_CLAIMED,
-					],
-				],
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- only expired private-queue claims.
+				'meta_query'     => $meta_query,
 			]
 		);
 

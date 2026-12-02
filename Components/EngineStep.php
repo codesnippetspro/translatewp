@@ -29,7 +29,7 @@ class EngineStep {
 	 * Runs one step and answers the contract's shape.
 	 *
 	 * @param array         $body      The signed request body: `pages` (the service's answers) and `pause`.
-	 * @param callable|null $handoff   Takes (int $post_id, array $entry, array $items): bool, true when the queue took the page.
+	 * @param callable|null $handoff   Takes (int $post_id, array $entry, array $items): ?bool; null while another extractor holds the claim.
 	 * @param callable|null $pusher    Takes nothing; returns [ rows changed, rows still pending ] for the push work already in the queue.
 	 */
 	public static function run( array $body = [], ?callable $handoff = null, ?callable $pusher = null ): array {
@@ -66,6 +66,8 @@ class EngineStep {
 		$rows   = 0;
 		$want   = [];
 
+		$queue = DemandReads::queue();
+		$queue->reclaim_stale( Indexer::BACKGROUND_PURPOSE );
 		$due_before = self::due( $ledger, $now );
 
 		// 1. The service's answers for what it was asked to read.
@@ -129,12 +131,13 @@ class EngineStep {
 				$rows++;
 				$touched[ $id ] = true;
 				if ( ! empty( $queued[ $id ]['reread_id'] ) ) {
-					if ( ! DemandReads::eligible( $id, false ) ) {
+					$url = DemandReads::extract_url( $id );
+					if ( '' === $url ) {
 						$ledger['entries'][ $id ]['state']  = DemandReads::DEAD;
 						$ledger['entries'][ $id ]['reason'] = 'no_longer_eligible';
 						continue;
 					}
-					$ledger['entries'][ $id ]['url'] = (string) get_permalink( $id );
+					$ledger['entries'][ $id ]['url'] = $url;
 				}
 				$ledger['entries'][ $id ]['state']     = DemandReads::WANTED;
 				$ledger['entries'][ $id ]['wanted_at'] = $now;
@@ -162,7 +165,9 @@ class EngineStep {
 			foreach ( array_keys( $touched ) as $id ) {
 				$entry = $ledger['entries'][ $id ];
 				if ( ! empty( $entry['reread_id'] ) && DemandReads::DEAD === $entry['state'] ) {
-					DemandReads::queue()->fail_reread( $entry['reread_id'], $entry, Indexer::BACKGROUND_PURPOSE );
+					foreach ( self::extract_ids( $id, IndexQueue::STATUS_PENDING ) as $extract_id ) {
+						$queue->fail_engine_extract( $extract_id, $entry );
+					}
 				}
 			}
 			if ( ! self::commit( $ledger, array_keys( $touched ) ) ) {
@@ -171,20 +176,33 @@ class EngineStep {
 		}
 		$ledger = DemandReads::ledger( true );
 
+		$active   = DemandReads::open_entries( $ledger );
+		$exclude  = array_keys( $active );
+		$extracts = $queue->engine_extracts( Indexer::BACKGROUND_PURPOSE, IndexQueue::STATUS_PENDING, 1, $exclude );
+		$claims   = $queue->engine_extracts( Indexer::BACKGROUND_PURPOSE, IndexQueue::STATUS_CLAIMED, 1, $exclude );
 		$pending  = self::pending( $ledger, $push_pending );
-		$due      = self::due( $ledger, $now );
+		$untracked = $queue->engine_extracts( Indexer::BACKGROUND_PURPOSE, [ IndexQueue::STATUS_PENDING, IndexQueue::STATUS_CLAIMED ], 1, count: true, represented: array_column( $active, 'reread_id' ) );
+		$pending['read'] += (int) $untracked->found_posts;
+		$extract_due = $extracts->posts && count( $active ) < DemandReads::MAX_ENTRIES;
+		$due      = self::due( $ledger, $now ) > 0 || $extract_due;
 		$open     = DemandReads::counts( $ledger );
-		$response = self::answer( ( $due > 0 || $push_pending > 0 || $open[ DemandReads::WANTED ] > 0 ) ? 'more' : 'done', $pending );
+		$response = self::answer( ( $due || $push_pending > 0 || $open[ DemandReads::WANTED ] > 0 ) ? 'more' : 'done', $pending );
 		if ( $want ) {
 			$response['want'] = $want;
 		}
 
 		$next = self::next_due( $ledger, $now );
-		if ( null !== $next && 0 === $due && 0 === $push_pending ) {
+		if ( $claims->posts ) {
+			$claim_due = max( $now + 1, $queue->claim_due( (int) $claims->posts[0] ) );
+			$next      = min( $next ?? $claim_due, $claim_due );
+		} elseif ( null === $next && $untracked->found_posts > 0 ) {
+			$next = $now + self::MIN_DEFER_SECONDS;
+		}
+		if ( null !== $next && ! $due && 0 === $push_pending ) {
 			$response['nextDue'] = $next;
 		}
 
-		return self::watch( $response, $due_before > 0 || $push_pending > 0, $rows, $phase, $ledger, $now );
+		return self::watch( $response, $due_before > 0 || $extract_due || $push_pending > 0, $rows, $phase, $ledger, $now );
 	}
 
 	/** Writes this step's changed entries into the freshly read ledger; false when the ledger could not be locked. */
@@ -234,7 +252,7 @@ class EngineStep {
 
 			return $entry;
 		}
-		if ( ! DemandReads::eligible( $id, false ) ) {
+		if ( '' === DemandReads::extract_url( $id ) ) {
 			$entry['state']     = DemandReads::DEAD;
 			$entry['wanted_at'] = 0;
 			$entry['reason']    = 'no_longer_eligible';
@@ -242,7 +260,16 @@ class EngineStep {
 			return $entry;
 		}
 
-		if ( ! $items || ! call_user_func( $handoff, $id, $entry, $items ) ) {
+		$result = $items ? call_user_func( $handoff, $id, $entry, $items ) : false;
+		if ( null === $result ) {
+			$entry['state']     = DemandReads::QUEUED;
+			$entry['wanted_at'] = 0;
+			$entry['reason']    = 'claimed';
+			$entry['not_before'] = EngineLock::now() + self::MIN_DEFER_SECONDS;
+
+			return $entry;
+		}
+		if ( ! $result ) {
 			return DemandReads::charge( $entry, $items ? 'handoff_refused' : 'no_text' );
 		}
 
@@ -378,7 +405,11 @@ class EngineStep {
 	 * extraction is stored only needs its fan-out. True when the page is read
 	 * and has a push row for every target language.
 	 */
-	public static function default_handoff( int $post_id, array $entry, array $items ): bool {
+	public static function default_handoff( int $post_id, array $entry, array $items ): ?bool {
+		if ( ! empty( $entry['reread_id'] ) ) {
+			return self::submit_engine_extracts( $post_id, $items );
+		}
+
 		$type  = (string) get_post_type( $post_id );
 		$queue = DemandReads::queue();
 		$state = $queue->read_state( $type, $post_id );
@@ -405,22 +436,38 @@ class EngineStep {
 
 		if ( 'pending' === $state ) {
 			$id = $queue->read_row_id( $type, $post_id );
-			if ( null === $id || [] === $queue->claim_rows( [ $id ] ) || ! $queue->append_extraction( $id, $items, true ) ) {
+			if ( null !== $id && $queue->claim_rows( [ $id ], IndexQueue::STAGE_EXTRACT ) && ! $queue->append_extraction( $id, $items, true ) ) {
 				return false;
 			}
 			$state = $queue->read_state( $type, $post_id );
 		}
 
-		if ( 'read' !== $state ) {
-			return false;
+		if ( 'claimed' === $state ) {
+			return null;
 		}
 
+		return 'read' === $state && self::indexer()->fan_out_page( $type, $post_id, Indexer::BACKGROUND_PURPOSE );
+	}
+
+	private static function extract_ids( int $object_id, string $status ): array {
+		return array_map( 'intval', DemandReads::queue()->engine_extracts( Indexer::BACKGROUND_PURPOSE, $status, -1, [], $object_id )->posts );
+	}
+
+	private static function submit_engine_extracts( int $object_id, array $items ): ?bool {
+		$queue   = DemandReads::queue();
 		$indexer = self::indexer();
-		if ( ! empty( $entry['reread_id'] ) ) {
-			$indexer->translate_reread_page( (int) $entry['reread_id'] );
+		foreach ( self::extract_ids( $object_id, IndexQueue::STATUS_PENDING ) as $id ) {
+			if ( ! $queue->claim_rows( [ $id ], IndexQueue::STAGE_EXTRACT ) ) {
+				continue;
+			}
+			if ( ! $queue->append_extraction( $id, $items, true ) ) {
+				return false;
+			}
+			$indexer->translate_reread_page( $id );
 		}
 
-		return $indexer->fan_out_page( $type, $post_id, Indexer::BACKGROUND_PURPOSE );
+		// Another extractor can have finished the row between selection and claim.
+		return self::extract_ids( $object_id, IndexQueue::STATUS_CLAIMED ) ? null : true;
 	}
 
 	/** The push work already in the queue: driven by the existing drain under the engine's budget and its background purpose; reported only when counting. */

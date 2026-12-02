@@ -75,7 +75,7 @@ class InMemoryIndexQueue extends IndexQueue {
 		return $inserted;
 	}
 
-	public function claim_rows( array $ids ): array {
+	public function claim_rows( array $ids, ?string $stage = null ): array {
 		$claimed = [];
 		foreach ( array_map( 'intval', $ids ) as $id ) {
 			$key = $this->find( $id );

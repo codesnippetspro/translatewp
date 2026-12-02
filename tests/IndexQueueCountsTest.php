@@ -69,8 +69,8 @@ qc_row( 'xx', 'pending', 'push' );
 qc_row( 'de', '', '' );
 
 $expected = [
-	'de' => [ 'total' => 11, 'done' => 4, 'dead' => 1, 'pending_extract' => 1, 'pending_push' => 5, 'translated' => 2, 'confirming' => 1, 'repairing' => 2, 'retranslating' => 2 ],
-	'it' => [ 'total' => 3, 'done' => 1, 'dead' => 1, 'pending_extract' => 1, 'pending_push' => 0, 'translated' => 1, 'confirming' => 0, 'repairing' => 0, 'retranslating' => 0 ],
+	'de' => [ 'total' => 11, 'done' => 4, 'dead' => 1, 'pending_extract' => 1, 'pending_push' => 5, 'waiting_push' => 0, 'translated' => 2, 'confirming' => 1, 'repairing' => 2, 'retranslating' => 2 ],
+	'it' => [ 'total' => 3, 'done' => 1, 'dead' => 1, 'pending_extract' => 1, 'pending_push' => 0, 'waiting_push' => 0, 'translated' => 1, 'confirming' => 0, 'repairing' => 0, 'retranslating' => 0 ],
 ];
 
 $queue                                  = new IndexQueue();

@@ -442,7 +442,7 @@ check( (int)$first_accepted + (int)$second_accepted <= 1, 'only one concurrent r
 
 // Real queue row created, but claim lost: has_read_row is existence, not completed extraction.
 class GraderClaimLostQueue extends IndexQueue {
-    public function claim_rows( array $ids ): array { return []; }
+    public function claim_rows( array $ids, ?string $stage = null ): array { return []; }
 }
 $w = new World( 30 );
 $q = new GraderClaimLostQueue();

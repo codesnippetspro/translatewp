@@ -326,10 +326,11 @@ class WP_Testwpdb {
 
 		// A conditional status change (IndexQueue::set_status_if): only while the first stored status is exactly the one expected.
 		if ( 0 === strpos( $this->last_query, 'UPDATE wp_postmeta s SET s.meta_value' ) ) {
-			[ $to, $post_id, $status_key, $from ] = $this->prepared_args;
+			$args = $this->prepared_args;
+			[ $to, $post_id, $status_key, $from ] = $args;
 			$this->meta_write_seam( 'pending' === $from ? 'take' : 'reset', (int) $post_id );
 			$status = $this->find_meta( (int) $post_id, (string) $status_key, (string) $from );
-			if ( null === $status ) {
+			if ( null === $status || ( isset( $args[8] ) && null === $this->find_meta( (int) $args[6], $args[7], $args[8] ) ) ) {
 				return 0;
 			}
 			$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $status ]['meta_input'][ (string) $status_key ] = $to;
@@ -500,6 +501,7 @@ class WP_Testwpdb {
 					'language'      => (string) ( $meta['_twp_language'] ?? '' ),
 					'status'        => (string) ( $meta['_twp_status'] ?? '' ),
 					'stage'         => (string) ( $meta['_twp_stage'] ?? '' ),
+					'purpose'       => (string) ( $meta['_twp_purpose'] ?? '' ),
 					'translated'    => (int) $number( $meta['_twp_translated_at'] ?? '' ),
 					'retranslating' => (int) $number( $meta['_twp_retranslating'] ?? '' ),
 					'cold'          => (int) $number( $meta['_twp_cold_retries'] ?? '' ),
@@ -986,6 +988,24 @@ function maybe_unserialize( $data ) {
 	return $data;
 }
 
+class WP_Query {
+	public array $posts;
+	public int $found_posts;
+
+	public function __construct( array $args ) {
+		$ids = get_posts( [ 'posts_per_page' => -1 ] + $args );
+		$ids = array_values( array_diff( $ids, $args['post__not_in'] ?? [] ) );
+		$key = (string) ( $args['meta_key'] ?? '' );
+		if ( '' !== $key ) {
+			$ids = array_values( array_filter( $ids, static fn ( int $id ): bool => '' !== (string) get_post_meta( $id, $key, true ) ) );
+			usort( $ids, static fn ( int $a, int $b ): int => [ (int) get_post_meta( $a, $key, true ), $a ] <=> [ (int) get_post_meta( $b, $key, true ), $b ] );
+		}
+		$this->found_posts = empty( $args['no_found_rows'] ) ? count( $ids ) : 0;
+		$limit = (int) ( $args['posts_per_page'] ?? -1 );
+		$this->posts = $limit > 0 ? array_slice( $ids, 0, $limit ) : $ids;
+	}
+}
+
 function get_posts( array $args = [] ) {
 	$post_type = $args['post_type'] ?? 'post';
 
@@ -1163,6 +1183,13 @@ function get_posts( array $args = [] ) {
 							}
 
 							foreach ( $meta_query as $clause ) {
+								if ( 'OR' === ( $clause['relation'] ?? '' ) ) {
+									unset( $clause['relation'] );
+									if ( ! array_filter( $clause, static fn ( array $alt ): bool => (string) ( $post['meta_input'][ $alt['key'] ] ?? '' ) === (string) $alt['value'] ) ) {
+										return false;
+									}
+									continue;
+								}
 								$key   = (string) ( $clause['key'] ?? '' );
 								$value = $clause['value'] ?? null;
 								if ( 'EXISTS' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {

@@ -102,6 +102,11 @@ $check( true === $call( 'take_pending_row', $id ) && false === $call( 'take_pend
 $id = $row( [ [ '_twp_status', 'pending' ], [ '_twp_status', 'pending' ] ] );
 $check( true === $call( 'take_pending_row', $id ), 'two identical pending statuses: the row is taken' );
 
+$id = $row( [ [ '_twp_status', 'pending' ], [ '_twp_stage', 'push' ], [ '_twp_stage', 'extract' ] ] );
+$check( false === $call( 'take_pending_row', $id, 'extract' ) && [ 'pending' ] === $status( $id ), 'a stale extract selection cannot claim a pending push row' );
+$id = $row( [ [ '_twp_status', 'pending' ], [ '_twp_stage', 'extract' ] ] );
+$check( true === $call( 'take_pending_row', $id, 'extract' ) && [ 'claimed' ] === $status( $id ), 'an extraction can still take a pending extract row' );
+
 // --- A claim with no time yet is not stale; an old time is ---
 $id = $row( [ [ '_twp_status', 'claimed' ] ] );
 $call( 'reclaim_if_stale', $id, time() );

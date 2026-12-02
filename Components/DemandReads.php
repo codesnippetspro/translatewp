@@ -97,7 +97,7 @@ class DemandReads {
 
 	private static function queued_entry( int $post_id ): array {
 		return [
-			'url'        => (string) get_permalink( $post_id ),
+			'url'        => $post_id > 0 ? (string) get_permalink( $post_id ) : '',
 			'state'      => self::QUEUED,
 			'attempts'   => 0,
 			'not_before' => 0,
@@ -110,21 +110,23 @@ class DemandReads {
 	/** Returns null if the ledger lock stayed busy. Re-reads do not spend crawler slots. */
 	public static function admit_rereads( array $ledger, int $limit ): ?bool {
 		$active = static fn ( array $entry ): bool => in_array( $entry['state'], [ self::QUEUED, self::WANTED ], true );
-		$open   = array_filter( $ledger['entries'], $active );
+		$open   = self::open_entries( $ledger );
 		$limit  = min( $limit, self::MAX_ENTRIES - count( $open ) );
 		if ( $limit < 1 ) {
 			return false;
 		}
 
-		$rows = self::queue()->pending_rereads( Indexer::BACKGROUND_PURPOSE, array_keys( $open ), $limit );
-		if ( ! $rows ) {
+		$queue = self::queue();
+		$ids   = $queue->engine_extracts( Indexer::BACKGROUND_PURPOSE, IndexQueue::STATUS_PENDING, $limit, array_keys( $open ) )->posts;
+		if ( ! $ids ) {
 			return false;
 		}
 
 		$updated = self::update(
-			static function ( array &$fresh ) use ( $active, $rows ): void {
+			static function ( array &$fresh ) use ( $active, $ids, $queue ): void {
 				$finished = array_keys( array_filter( $fresh['entries'], static fn ( array $entry ): bool => ! $active( $entry ) ) );
-				foreach ( $rows as $post_id => $read_id ) {
+				foreach ( $ids as $read_id ) {
+					$post_id = $queue->row_identity( (int) $read_id )['object_id'];
 					if ( isset( $fresh['entries'][ $post_id ] ) && $active( $fresh['entries'][ $post_id ] ) ) {
 						continue;
 					}
@@ -143,6 +145,18 @@ class DemandReads {
 		);
 
 		return $updated ? true : null;
+	}
+
+	public static function extract_url( int $id ): string {
+		if ( 0 === $id || Indexer::NOT_FOUND_OBJECT_ID === $id ) {
+			return (string) Indexer::object_url( $id, 0 === $id ? 'home' : Indexer::NOT_FOUND_OBJECT_TYPE );
+		}
+
+		return self::eligible( $id, false ) ? (string) get_permalink( $id ) : '';
+	}
+
+	public static function open_entries( array $ledger ): array {
+		return array_filter( $ledger['entries'], static fn ( array $entry ): bool => in_array( $entry['state'], [ self::QUEUED, self::WANTED ], true ) );
 	}
 
 	/** Reads the ledger fresh under the lock, lets the callback change it, and saves it when it changed. False when the lock stayed busy. */
@@ -229,7 +243,7 @@ class DemandReads {
 
 		$entries = [];
 		foreach ( (array) ( $stored['entries'] ?? [] ) as $id => $entry ) {
-			if ( ! is_array( $entry ) || (int) $id <= 0 ) {
+			if ( ! is_array( $entry ) || ( (int) $id <= 0 && ( empty( $entry['reread_id'] ) || (int) $id < Indexer::NOT_FOUND_OBJECT_ID ) ) ) {
 				continue;
 			}
 			$state = (string) ( $entry['state'] ?? '' );
