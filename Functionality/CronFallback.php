@@ -222,13 +222,7 @@ class CronFallback {
 	}
 
 	private static function queue_has_push_work(): bool {
-		foreach ( ( new IndexQueue() )->counts() as $count ) {
-			if ( (int) ( $count['pending_push'] ?? 0 ) > 0 ) {
-				return true;
-			}
-		}
-
-		return false;
+		return ( new IndexQueue() )->has_pending_push();
 	}
 
 	private function should_kick(): bool {
