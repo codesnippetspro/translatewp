@@ -1058,6 +1058,64 @@ class IndexQueue {
 	}
 
 	/**
+	 * The next finished read pages after a row id, in id order, with their
+	 * items: a cursor over the pages the site has read, so a walk of any size
+	 * is done in bounded slices and nothing is skipped when rows come and go.
+	 *
+	 * @return array<int, array{id:int,object_type:string,object_id:int,url:string,page_title:string,priority:int,items:array}>
+	 */
+	public function finished_read_rows_after( int $cursor, int $limit ): array {
+		$after = static function ( $where, $query = null ) use ( $cursor ): string {
+			global $wpdb;
+
+			return (string) $where . $wpdb->prepare( " AND {$wpdb->posts}.ID > %d", max( 0, $cursor ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the table name; the id is a placeholder.
+		};
+
+		add_filter( 'posts_where', $after, 10, 2 );
+		try {
+			$ids = array_map(
+				'intval',
+				get_posts(
+					[
+						'post_type'            => self::POST_TYPE,
+						'post_status'          => self::row_statuses( false ),
+						'posts_per_page'       => max( 1, $limit ),
+						'orderby'              => 'ID',
+						'order'                => 'ASC',
+						'fields'               => 'ids',
+						'no_found_rows'        => true,
+						'suppress_filters'     => false,
+						'translatewp_after_id' => max( 0, $cursor ),
+						// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- picks the finished read rows out of the private queue.
+						'meta_query'           => [
+							[
+								'key'   => self::META_LANGUAGE,
+								'value' => self::READ_LANGUAGE,
+							],
+							[
+								'key'   => self::META_STAGE,
+								'value' => self::STAGE_READ,
+							],
+							[
+								'key'   => self::META_STATUS,
+								'value' => self::STATUS_DONE,
+							],
+						],
+					]
+				)
+			);
+		} finally {
+			remove_filter( 'posts_where', $after, 10 );
+		}
+
+		if ( $ids && function_exists( 'update_meta_cache' ) ) {
+			update_meta_cache( 'post', $ids );
+		}
+
+		return array_map( fn ( int $post_id ): array => $this->read_row( $post_id ), $ids );
+	}
+
+	/**
 	 * The rows to look through for finished read rows. With a limit, only the
 	 * finished read rows are selected, that many of them, so the rest of the
 	 * queue is neither loaded nor decoded.

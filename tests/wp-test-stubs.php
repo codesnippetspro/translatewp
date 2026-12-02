@@ -936,6 +936,9 @@ function get_posts( array $args = [] ) {
 
 	if ( 'twp_index_item' === $post_type ) {
 		$inserted = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
+		if ( isset( $args['translatewp_after_id'] ) ) {
+			$ids = array_values( array_filter( $ids, static fn ( int $post_id ): bool => $post_id > (int) $args['translatewp_after_id'] ) );
+		}
 		$ids      = array_values(
 			array_filter(
 				$ids,
@@ -2143,6 +2146,12 @@ function esc_attr__( $text, $domain = 'default' ): string {
 
 function esc_attr_e( $text, $domain = 'default' ): void {
 	echo esc_attr__( $text, $domain ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+}
+
+if ( ! function_exists( 'number_format_i18n' ) ) {
+	function number_format_i18n( $number, $decimals = 0 ): string {
+		return number_format( (float) $number, (int) $decimals );
+	}
 }
 
 function _n( $single, $plural, $number, $domain = 'default' ): string {
