@@ -18,6 +18,9 @@ class IndexQueue {
 	private ?array $snapshot = null;
 	private array $snapshot_payloads = [];
 
+	public const ROW_KEY_PREFIX     = 'twpq-';
+	public const ROW_KEYS_OPTION    = 'translatewp_queue_keys_named';
+	public const NAMING_BATCH_SIZE  = 500;
 	public const POST_TYPE = 'twp_index_item';
 
 	public const STAGE_EXTRACT = 'extract';
@@ -236,6 +239,7 @@ class IndexQueue {
 						'post_type'   => self::POST_TYPE,
 						'post_status' => 'private',
 						'post_title'  => $object_type . ':' . $object_id . ':' . $language,
+						'post_name'   => self::row_key( $object_type, $object_id, $language ),
 						'meta_input'  => [
 							self::META_OBJECT_TYPE => $object_type,
 							self::META_OBJECT_ID   => $object_id,
@@ -359,6 +363,7 @@ class IndexQueue {
 						'post_type'   => self::POST_TYPE,
 						'post_status' => 'private',
 						'post_title'  => $object_type . ':' . $object_id . ':' . $language,
+						'post_name'   => self::row_key( $object_type, $object_id, $language ),
 						'meta_input'  => [
 							self::META_OBJECT_TYPE => $object_type,
 							self::META_OBJECT_ID   => $object_id,
@@ -663,6 +668,7 @@ class IndexQueue {
 					'post_type'    => self::POST_TYPE,
 					'post_status'  => 'private',
 					'post_title'   => $object_type . ':' . $object_id . ':' . $language,
+					'post_name'    => self::row_key( $object_type, $object_id, $language ),
 					'post_content' => wp_slash( self::encode_payload( $payload ) ),
 					'meta_input'   => [
 						self::META_OBJECT_TYPE => $object_type,
@@ -1846,14 +1852,55 @@ class IndexQueue {
 		}
 	}
 
+	/** The name every queue row carries: one indexed value per page, language and kind of row. */
+	public static function row_key( string $object_type, int $object_id, string $language ): string {
+		return self::ROW_KEY_PREFIX . md5( $object_type . '|' . $object_id . '|' . $language );
+	}
+
 	private function find_row( string $object_type, int $object_id, string $language, bool $revive = false ): ?int {
+		$key = self::row_key( $object_type, $object_id, $language );
 		$ids = get_posts(
 			[
 				'post_type'      => self::POST_TYPE,
 				'post_status'    => self::row_statuses( true ),
 				'posts_per_page' => 1,
 				'fields'         => 'ids',
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded private queue, admin/cron context.
+				'no_found_rows'  => true,
+				'name'           => $key,
+			]
+		);
+
+		// Rows made by an earlier version carry no name until the back-fill has named them all; until then a page without a named row is looked for by its meta.
+		if ( ! $ids && ! self::row_keys_complete() ) {
+			$ids = $this->find_row_by_meta( $object_type, $object_id, $language );
+			if ( $ids ) {
+				$this->name_row( (int) $ids[0], $key );
+			}
+		}
+
+		if ( ! $ids ) {
+			return null;
+		}
+		if ( $revive && self::POST_STATUS_ARCHIVED === get_post_field( 'post_status', (int) $ids[0] ) ) {
+			wp_update_post(
+				[
+					'ID'          => (int) $ids[0],
+					'post_status' => 'private',
+				]
+			);
+		}
+
+		return (int) $ids[0];
+	}
+
+	private function find_row_by_meta( string $object_type, int $object_id, string $language ): array {
+		return get_posts(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => self::row_statuses( true ),
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- only until the rows made by an earlier version are named.
 				'meta_query'     => [
 					[
 						'key'   => self::META_OBJECT_TYPE,
@@ -1870,20 +1917,123 @@ class IndexQueue {
 				],
 			]
 		);
+	}
 
-		if ( ! $ids ) {
-			return null;
+	private function name_row( int $post_id, string $key ): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- sets the lookup name without the edit hooks of wp_update_post.
+		$wpdb->update( $wpdb->posts, [ 'post_name' => $key ], [ 'ID' => $post_id ] );
+		clean_post_cache( $post_id );
+	}
+
+	public static function row_keys_complete(): bool {
+		return '1' === (string) get_option( self::ROW_KEYS_OPTION, '' );
+	}
+
+	/**
+	 * Names the rows made by an earlier version, a batch at a time within a time
+	 * budget; once none is left, a page without a named row is known to have none.
+	 * Returns how many rows it named.
+	 */
+	public function name_unnamed_rows( int $budget_seconds ): int {
+		if ( self::row_keys_complete() ) {
+			return 0;
 		}
-		if ( $revive && self::POST_STATUS_ARCHIVED === get_post_field( 'post_status', (int) $ids[0] ) ) {
-			wp_update_post(
-				[
-					'ID'          => (int) $ids[0],
-					'post_status' => 'private',
-				]
+
+		global $wpdb;
+		$deadline = microtime( true ) + $budget_seconds;
+		$named    = 0;
+
+		do {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one bounded batch of the private queue, posts table only.
+			$ids = array_map(
+				'intval',
+				(array) $wpdb->get_col(
+					$wpdb->prepare(
+						"SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_name NOT LIKE %s LIMIT %d",
+						self::POST_TYPE,
+						$wpdb->esc_like( self::ROW_KEY_PREFIX ) . '%',
+						self::NAMING_BATCH_SIZE
+					)
+				)
 			);
+			// A failed read looks like an empty one: only a clean, empty answer proves no unnamed row is left.
+			if ( '' !== (string) $wpdb->last_error ) {
+				return $named;
+			}
+			if ( ! $ids ) {
+				update_option( self::ROW_KEYS_OPTION, '1', true );
+
+				return $named;
+			}
+			if ( function_exists( 'update_meta_cache' ) ) {
+				update_meta_cache( 'post', $ids );
+			}
+			foreach ( $ids as $post_id ) {
+				$type     = (string) get_post_meta( $post_id, self::META_OBJECT_TYPE, true );
+				$language = (string) get_post_meta( $post_id, self::META_LANGUAGE, true );
+				$key      = '' === $type || '' === $language
+					? self::ROW_KEY_PREFIX . 'unmatched-' . $post_id
+					: self::row_key( $type, (int) get_post_meta( $post_id, self::META_OBJECT_ID, true ), $language );
+				$this->name_row( $post_id, $key );
+				++$named;
+			}
+		} while ( microtime( true ) < $deadline );
+
+		return $named;
+	}
+
+	/** Whether any row of a language the site translates waits to be pushed, without counting the queue. */
+	public function has_pending_push(): bool {
+		$language_clause = $this->target_language_clause();
+		if ( null === $language_clause ) {
+			return false;
 		}
 
-		return (int) $ids[0];
+		return [] !== get_posts(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => self::row_statuses( false ),
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- stops at the first match.
+				'meta_query'     => [
+					[
+						'key'   => self::META_STATUS,
+						'value' => self::STATUS_PENDING,
+					],
+					[
+						'key'   => self::META_STAGE,
+						'value' => self::STAGE_PUSH,
+					],
+					$language_clause,
+				],
+			]
+		);
+	}
+
+	/**
+	 * The meta clause that keeps the rows is_target_row_language() accepts: any
+	 * named language until setup names them, the configured translation
+	 * languages after. Null when no language qualifies.
+	 */
+	private function target_language_clause(): ?array {
+		if ( ! TranslationProxySettings::active_lookup_languages() && 'done' !== (string) Options::get( 'setup.step', '' ) ) {
+			return [
+				'key'     => self::META_LANGUAGE,
+				'value'   => self::READ_LANGUAGE,
+				'compare' => '!=',
+			];
+		}
+
+		$languages = array_values( array_filter( TranslationProxySettings::active_lookup_languages(), static fn ( string $language ): bool => self::is_target_row_language( $language ) ) );
+
+		return $languages ? [
+			'key'     => self::META_LANGUAGE,
+			'value'   => $languages,
+			'compare' => 'IN',
+		] : null;
 	}
 
 	public function archive_old_visitor_rows( int $budget_seconds ): int {

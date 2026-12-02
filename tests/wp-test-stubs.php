@@ -151,6 +151,23 @@ class WP_Testwpdb {
 	private array $prepared_args = [];
 	private string $last_query = '';
 
+	/** Updates the stored test posts the way a posts-table update by ID does. */
+	public function update( string $table, array $data, array $where ): int {
+		if ( $table !== $this->posts || ! isset( $where['ID'] ) ) {
+			return 0;
+		}
+		$key = wp_test_blog_store( 'wp_test_inserted_posts' );
+		foreach ( $GLOBALS[ $key ] ?? [] as $index => $post ) {
+			if ( (int) $post['ID'] === (int) $where['ID'] ) {
+				$GLOBALS[ $key ][ $index ] = array_merge( $post, $data );
+
+				return 1;
+			}
+		}
+
+		return 0;
+	}
+
 	public function get_charset_collate(): string {
 		return 'DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 	}
@@ -349,6 +366,18 @@ class WP_Testwpdb {
 					}
 				)
 			);
+		}
+		if ( false !== strpos( $this->last_query, 'post_name NOT LIKE' ) ) {
+			$prefix = rtrim( (string) ( $this->prepared_args[1] ?? '' ), '%' );
+			$limit  = (int) ( $this->prepared_args[2] ?? 500 );
+			$ids    = [];
+			foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+				if ( 'twp_index_item' === (string) ( $post['post_type'] ?? '' ) && 0 !== strpos( (string) ( $post['post_name'] ?? '' ), $prefix ) ) {
+					$ids[] = (int) $post['ID'];
+				}
+			}
+
+			return array_slice( $ids, 0, $limit );
 		}
 		// Batched CPT deletes (CleanupInventory::delete_posts_of_type) are covered by
 		// UninstallBatchTest against its own table double; here the tables are empty.
@@ -965,8 +994,27 @@ function get_posts( array $args = [] ) {
 			);
 		}
 
+		if ( isset( $args['name'] ) ) {
+			$wanted = (string) $args['name'];
+			$ids    = array_values(
+				array_filter(
+					$ids,
+					static function ( int $post_id ) use ( $inserted, $wanted ): bool {
+						foreach ( $inserted as $post ) {
+							if ( (int) $post['ID'] === $post_id ) {
+								return $wanted === (string) ( $post['post_name'] ?? '' );
+							}
+						}
+
+						return false;
+					}
+				)
+			);
+		}
+
 		$meta_query = (array) ( $args['meta_query'] ?? [] );
 		if ( $meta_query ) {
+			$GLOBALS['wp_test_queue_meta_queries'] = (int) ( $GLOBALS['wp_test_queue_meta_queries'] ?? 0 ) + 1;
 			$ids = array_values(
 				array_filter(
 					$ids,
@@ -993,6 +1041,18 @@ function get_posts( array $args = [] ) {
 								$stored = is_array( $raw ) ? serialize( $raw ) : (string) $raw;
 								if ( 'NOT LIKE' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
 									if ( ! array_key_exists( $key, (array) $post['meta_input'] ) || false !== stripos( $stored, (string) $value ) ) {
+										return false;
+									}
+									continue;
+								}
+								if ( 'IN' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
+									if ( ! in_array( $stored, array_map( 'strval', (array) $value ), true ) ) {
+										return false;
+									}
+									continue;
+								}
+								if ( '!=' === (string) ( $clause['compare'] ?? '=' ) ) {
+									if ( $stored === (string) $value ) {
 										return false;
 									}
 									continue;
@@ -2481,5 +2541,11 @@ if ( ! function_exists( 'wp_styles' ) ) {
 			$GLOBALS['wp_test_styles'] = (object) [ 'registered' => [] ];
 		}
 		return $GLOBALS['wp_test_styles'];
+	}
+}
+
+if ( ! function_exists( 'clean_post_cache' ) ) {
+	function clean_post_cache( $post_id ) {
+		unset( $post_id );
 	}
 }
