@@ -730,7 +730,12 @@ class TranslatedAddresses {
 		return [ $source_rest, '' ];
 	}
 
-	/** Reads, ahead of printing them, the posts that the addresses written in a page's content lead to; a bounded number of them are looked up. */
+	/**
+	 * Reads, ahead of printing them, the posts that the addresses written in a
+	 * page's content lead to; a bounded number of them are looked up. Addresses
+	 * that already name a language folder are left out: they are printed as
+	 * they are.
+	 */
 	public static function expect_links( array $hrefs, string $locale ): void {
 		if ( ! self::has_any( $locale ) ) {
 			return;
@@ -745,8 +750,8 @@ class TranslatedAddresses {
 				continue;
 			}
 
-			$path = LanguageUrl::split_path( (string) ( $parts['path'] ?? '/' ) )['path'];
-			if ( '' !== $home_path && 0 !== strpos( $path . '/', $home_path . '/' ) ) {
+			$path = (string) ( $parts['path'] ?? '/' );
+			if ( ( '' !== $home_path && 0 !== strpos( $path . '/', $home_path . '/' ) ) || LanguageUrl::names_language_folder( $path ) ) {
 				continue;
 			}
 

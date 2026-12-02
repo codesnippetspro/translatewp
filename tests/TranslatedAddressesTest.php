@@ -496,6 +496,52 @@ assert_same( true, $resolver->reads <= 25, "100 distinct content links look up a
 assert_same( true, $store->touched <= 6, "and read the table in a few queries, got $store->touched" );
 assert_same( true, false !== strpos( $out, 'href="https://example.com/it/indirizzo-0/"' ), 'the links that were looked up lead to the address' );
 assert_same( true, false !== strpos( $out, 'href="https://example.com/it/p98/"' ), 'the others keep folder plus source path, which redirects to the address' );
+
+// Links WordPress already printed in the language are not looked at again: no read of the table, no lookup by address.
+$counter = new class() extends ArrayObject {
+	public int $asked = 0;
+
+	public function offsetExists( mixed $key ): bool {
+		++$this->asked;
+		return parent::offsetExists( $key );
+	}
+};
+foreach ( $resolver as $url => $id ) {
+	$counter[ $url ] = $id;
+}
+$GLOBALS['wp_test_url_to_postid'] = $counter;
+TranslatedAddresses::forget();
+LinkLocalizer::reset();
+LanguageUrl::set_requested_locale( 'it' );
+$store->touched = 0;
+$html           = '';
+foreach ( range( 0, 99 ) as $n ) {
+	$html .= '<a href="https://example.com/it/' . ( 0 === $n % 2 ? "indirizzo-$n" : "p$n" ) . '/">Menu ' . $n . '</a>';
+}
+assert_same( $html, PageLinks::localize( $html ), '100 links already in the language stay as they are' );
+assert_same( [ 0, true ], [ $counter->asked, $store->touched <= 2 ], '100 links already in the language cost no lookup by address and at most 2 reads of the table, got ' . $counter->asked . ' lookups and ' . $store->touched . ' reads' );
+
+$mixed = '';
+foreach ( range( 0, 99 ) as $n ) {
+	$mixed .= '<a href="' . ( 0 === $n % 2 ? "https://example.com/it/indirizzo-$n/" : "https://example.com/p$n/" ) . '">x</a>';
+}
+$counter->asked = 0;
+TranslatedAddresses::forget();
+LinkLocalizer::reset();
+$store->touched = 0;
+$out            = PageLinks::localize( $mixed );
+assert_same( true, false !== strpos( $out, 'href="https://example.com/it/p99/"' ) && false !== strpos( $out, 'href="https://example.com/it/indirizzo-0/"' ), 'Links in the language and links not yet in it are told apart' );
+assert_same( true, $counter->asked <= 25 && $store->touched <= 6, "50 links in the language and 50 not: at most 25 lookups and a few reads, got $counter->asked lookups and $store->touched reads" );
+
+// An address already in another language folder is left as written, with no read either.
+TranslatedAddresses::forget();
+LinkLocalizer::reset();
+$store->touched = 0;
+$counter->asked = 0;
+$other          = '<a href="https://example.com/de/indirizzo-0/">x</a><a href="https://example.com/ru/p1/">x</a>';
+assert_same( $other, PageLinks::localize( $other ), 'Links in another language are left alone' );
+assert_same( [ 0, true ], [ $counter->asked, $store->touched <= 2 ], 'and cost no lookup' );
+
 LanguageUrl::set_requested_locale( '' );
 $GLOBALS['wp_test_url_to_postid'] = [];
 
