@@ -18,6 +18,9 @@ class IndexQueue {
 	private ?array $snapshot = null;
 	private array $snapshot_payloads = [];
 
+	public const ROW_KEY_PREFIX     = 'twpq-';
+	public const ROW_KEYS_OPTION    = 'translatewp_queue_keys_named';
+	public const NAMING_BATCH_SIZE  = 500;
 	public const POST_TYPE = 'twp_index_item';
 
 	public const STAGE_EXTRACT = 'extract';
@@ -241,6 +244,7 @@ class IndexQueue {
 						'post_type'   => self::POST_TYPE,
 						'post_status' => 'private',
 						'post_title'  => $object_type . ':' . $object_id . ':' . $language,
+						'post_name'   => self::row_key( $object_type, $object_id, $language ),
 						'meta_input'  => [
 							self::META_OBJECT_TYPE => $object_type,
 							self::META_OBJECT_ID   => $object_id,
@@ -377,6 +381,7 @@ class IndexQueue {
 						'post_type'   => self::POST_TYPE,
 						'post_status' => 'private',
 						'post_title'  => $object_type . ':' . $object_id . ':' . $language,
+						'post_name'   => self::row_key( $object_type, $object_id, $language ),
 						'meta_input'  => [
 							self::META_OBJECT_TYPE => $object_type,
 							self::META_OBJECT_ID   => $object_id,
@@ -682,6 +687,7 @@ class IndexQueue {
 					'post_type'    => self::POST_TYPE,
 					'post_status'  => 'private',
 					'post_title'   => $object_type . ':' . $object_id . ':' . $language,
+					'post_name'    => self::row_key( $object_type, $object_id, $language ),
 					'post_content' => wp_slash( self::encode_payload( $payload ) ),
 					'meta_input'   => [
 						self::META_OBJECT_TYPE => $object_type,
@@ -874,11 +880,10 @@ class IndexQueue {
 	public function claim_rows( array $ids ): array {
 		$claimed = [];
 		foreach ( array_map( 'intval', $ids ) as $post_id ) {
-			if ( self::STATUS_PENDING !== $this->row_status( $post_id ) || $this->is_held( $post_id ) ) {
+			if ( $this->is_held( $post_id ) || ! $this->take_pending_row( $post_id ) ) {
 				continue;
 			}
 
-			update_post_meta( $post_id, self::META_STATUS, self::STATUS_CLAIMED );
 			update_post_meta( $post_id, self::META_CLAIMED_AT, $this->now() );
 			$this->mark_started( (int) $post_id );
 
@@ -951,11 +956,10 @@ class IndexQueue {
 		$claimed = [];
 		foreach ( $candidates as $post_id ) {
 			$post_id = (int) $post_id;
-			if ( self::STATUS_PENDING !== $this->row_status( $post_id ) ) {
+			if ( ! $this->take_pending_row( $post_id ) ) {
 				continue;
 			}
 
-			update_post_meta( $post_id, self::META_STATUS, self::STATUS_CLAIMED );
 			update_post_meta( $post_id, self::META_CLAIMED_AT, $this->now() );
 			$this->mark_started( (int) $post_id );
 
@@ -1940,54 +1944,51 @@ class IndexQueue {
 		$targets = [];
 		$held    = $this->background_held();
 
-		foreach ( $this->row_ids() as $post_id ) {
-			$language = (string) $this->meta( $post_id, self::META_LANGUAGE );
+		foreach ( $this->count_groups() as $group ) {
+			[ $language, $status, $stage, $purpose, $translated, $retranslating, $cold, $retranslate, $rows ] = $group;
 			$targets[ $language ] ??= self::is_target_row_language( $language );
 			if ( ! $targets[ $language ] ) {
 				continue;
 			}
-			if ( ! isset( $counts[ $language ] ) ) {
-				$counts[ $language ] = [
-					'total'           => 0,
-					'done'            => 0,
-					'dead'            => 0,
-					'pending_extract' => 0,
-					'pending_push'    => 0,
-					'waiting_push'    => 0,
-					'translated'      => 0,
-					'confirming'      => 0,
-					'repairing'       => 0,
-					'retranslating'   => 0,
-				];
-			}
+			$counts[ $language ] ??= [
+				'total'           => 0,
+				'done'            => 0,
+				'dead'            => 0,
+				'pending_extract' => 0,
+				'pending_push'    => 0,
+				'waiting_push'    => 0,
+				'translated'      => 0,
+				'confirming'      => 0,
+				'repairing'       => 0,
+				'retranslating'   => 0,
+			];
 
-			$counts[ $language ]['total']++;
+			$counts[ $language ]['total'] += $rows;
 
-			$status = $this->row_status( $post_id );
 			if ( self::STATUS_DONE === $status ) {
-				$counts[ $language ]['done']++;
-				if ( (int) $this->meta( $post_id, self::META_TRANSLATED_AT ) > 0 ) {
-					$counts[ $language ]['translated']++;
-				} elseif ( (int) $this->meta( $post_id, self::META_RETRANSLATING ) > 0 ) {
+				$counts[ $language ]['done'] += $rows;
+				if ( $translated ) {
+					$counts[ $language ]['translated'] += $rows;
+				} elseif ( $retranslating ) {
 					// Pushed again but not yet confirmed: still the retranslation.
-					$counts[ $language ]['retranslating']++;
+					$counts[ $language ]['retranslating'] += $rows;
 				} else {
-					$counts[ $language ]['confirming']++;
+					$counts[ $language ]['confirming'] += $rows;
 				}
 			} elseif ( self::STATUS_DEAD === $status ) {
-				$counts[ $language ]['dead']++;
+				$counts[ $language ]['dead'] += $rows;
 			} else {
-				if ( self::STAGE_EXTRACT === (string) $this->meta( $post_id, self::META_STAGE ) ) {
-					$counts[ $language ]['pending_extract']++;
-				} elseif ( $held && '' !== (string) $this->meta( $post_id, self::META_PURPOSE ) ) {
-					$counts[ $language ]['waiting_push']++;
+				if ( self::STAGE_EXTRACT === $stage ) {
+					$counts[ $language ]['pending_extract'] += $rows;
+				} elseif ( $held && '' !== $purpose ) {
+					$counts[ $language ]['waiting_push'] += $rows;
 				} else {
-					$counts[ $language ]['pending_push']++;
+					$counts[ $language ]['pending_push'] += $rows;
 				}
-				if ( (int) $this->meta( $post_id, self::META_COLD_RETRIES ) > 0 ) {
-					$counts[ $language ]['repairing']++;
-				} elseif ( (int) $this->meta( $post_id, self::META_RETRANSLATE ) > 0 ) {
-					$counts[ $language ]['retranslating']++;
+				if ( $cold ) {
+					$counts[ $language ]['repairing'] += $rows;
+				} elseif ( $retranslate ) {
+					$counts[ $language ]['retranslating'] += $rows;
 				}
 			}
 		}
@@ -1995,7 +1996,183 @@ class IndexQueue {
 		return $counts;
 	}
 
-	/** Puts claims that nobody finished (a closed tab, a crashed worker) back to pending once they are old enough. */
+	/**
+	 * The queue grouped by what counts() reads of a row: language, status, stage
+	 * and whether translated, retranslating, repairing and forced. Outside a
+	 * snapshot the database does the grouping and no row is loaded; inside one,
+	 * the rows it already holds are grouped.
+	 *
+	 * @return array<int, array{0:string,1:string,2:string,3:string,4:bool,5:bool,6:bool,7:bool,8:int}>
+	 */
+	private function count_groups(): array {
+		if ( null === $this->snapshot ) {
+			$grouped = $this->count_groups_in_database();
+			if ( null !== $grouped ) {
+				return $grouped;
+			}
+		}
+
+		$groups = [];
+		foreach ( $this->row_ids() as $post_id ) {
+			$tuple = [
+				(string) $this->meta( $post_id, self::META_LANGUAGE ),
+				$this->row_status( $post_id ),
+				(string) $this->meta( $post_id, self::META_STAGE ),
+				(string) $this->meta( $post_id, self::META_PURPOSE ),
+				(int) $this->meta( $post_id, self::META_TRANSLATED_AT ) > 0,
+				(int) $this->meta( $post_id, self::META_RETRANSLATING ) > 0,
+				(int) $this->meta( $post_id, self::META_COLD_RETRIES ) > 0,
+				(int) $this->meta( $post_id, self::META_RETRANSLATE ) > 0,
+			];
+			$key            = wp_json_encode( $tuple );
+			$groups[ $key ] = isset( $groups[ $key ] ) ? [ ...$tuple, $groups[ $key ][8] + 1 ] : [ ...$tuple, 1 ];
+		}
+
+		return array_values( $groups );
+	}
+
+	/**
+	 * A query that reduces each live queue row to the first stored value of each
+	 * key, the one get_post_meta() returns, so a row with the same key stored
+	 * twice reads as it does everywhere else. A number is true when it is above
+	 * zero, as (int) $value > 0 is.
+	 *
+	 * @param array<string,string> $texts   Column name => meta key, kept as stored.
+	 * @param array<string,string> $numbers Column name => meta key, true when above zero.
+	 */
+	private static function first_values_sql( array $texts, array $numbers ): string {
+		global $wpdb;
+		$keys    = array_merge( array_values( $texts ), array_values( $numbers ) );
+		$in      = implode( ', ', array_map( static fn ( string $key ): string => $wpdb->prepare( '%s', $key ), $keys ) );
+		$columns = [];
+		foreach ( $texts as $alias => $key ) {
+			$columns[] = $wpdb->prepare( "COALESCE(MAX(CASE WHEN x.meta_key = %s THEN x.meta_value END), '') AS {$alias}", $key ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+		foreach ( $numbers as $alias => $key ) {
+			$columns[] = $wpdb->prepare( "(COALESCE(MAX(CASE WHEN x.meta_key = %s THEN CAST(COALESCE(NULLIF(x.meta_value, ''), '0') AS SIGNED) END), 0) > 0) AS {$alias}", $key ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+
+		return 'SELECT p.ID, ' . implode( ', ', $columns )
+			. " FROM {$wpdb->posts} p INNER JOIN ("  // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			. " SELECT m.post_id, m.meta_key, m.meta_value FROM {$wpdb->postmeta} m INNER JOIN ("
+			. " SELECT post_id, meta_key, MIN(meta_id) AS first_id FROM {$wpdb->postmeta} WHERE meta_key IN ({$in}) GROUP BY post_id, meta_key"
+			. ' ) f ON f.first_id = m.meta_id'
+			. ' ) x ON x.post_id = p.ID'
+			. $wpdb->prepare( ' WHERE p.post_type = %s AND p.post_status = %s GROUP BY p.ID', self::POST_TYPE, 'private' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+	}
+
+	/** Null when the database cannot answer, so the caller walks the rows instead. */
+	private function count_groups_in_database(): ?array {
+		global $wpdb;
+		if ( ! is_object( $wpdb ) || ! method_exists( $wpdb, 'get_results' ) ) {
+			return null;
+		}
+
+		$inner = self::first_values_sql(
+			[
+				'language' => self::META_LANGUAGE,
+				'status'   => self::META_STATUS,
+				'stage'    => self::META_STAGE,
+				'purpose'  => self::META_PURPOSE,
+			],
+			[
+				'translated'    => self::META_TRANSLATED_AT,
+				'retranslating' => self::META_RETRANSLATING,
+				'cold'          => self::META_COLD_RETRIES,
+				'forced'        => self::META_RETRANSLATE,
+			]
+		);
+		// Grouped by the exact bytes, as the PHP counts are: a differently cased or space-padded value is a group of its own.
+		$sql = "SELECT BINARY language AS language, BINARY status AS status, BINARY stage AS stage, BINARY purpose AS purpose, translated, retranslating, cold, forced, COUNT(*) AS total FROM ({$inner}) rows_ GROUP BY BINARY language, BINARY status, BINARY stage, BINARY purpose, translated, retranslating, cold, forced"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- a read-only aggregate over the private queue, built from prepared parts.
+		$rows = $wpdb->get_results( $sql, ARRAY_A );
+		if ( ! is_array( $rows ) || '' !== (string) $wpdb->last_error ) {
+			return null;
+		}
+
+		return array_map(
+			static fn ( array $row ): array => [
+				(string) $row['language'],
+				(string) $row['status'],
+				(string) $row['stage'],
+				(string) $row['purpose'],
+				(bool) (int) $row['translated'],
+				(bool) (int) $row['retranslating'],
+				(bool) (int) $row['cold'],
+				(bool) (int) $row['forced'],
+				(int) $row['total'],
+			],
+			$rows
+		);
+	}
+
+	/**
+	 * Moves a row from pending to claimed only if its status is pending in the
+	 * database at that moment, so two drains can never both own it whatever each
+	 * has cached about it. True when this call took it.
+	 */
+	private function take_pending_row( int $post_id ): bool {
+		return $this->set_status_if( $post_id, self::STATUS_PENDING, self::STATUS_CLAIMED );
+	}
+
+	/**
+	 * Changes a row's status from $from to $to in one conditional write that
+	 * holds only while the row's first stored status (the one get_post_meta
+	 * returns) is exactly $from, compared byte for byte.
+	 */
+	private function set_status_if( int $post_id, string $from, string $to ): bool {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the status change must be a conditional write that no cached read can stand in for.
+		$changed = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->postmeta} s SET s.meta_value = %s WHERE s.post_id = %d AND s.meta_key = %s AND s.meta_value = BINARY %s AND s.meta_id = ( SELECT first_id FROM ( SELECT MIN(meta_id) AS first_id FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ) first_status )",
+				$to,
+				$post_id,
+				self::META_STATUS,
+				$from,
+				$post_id,
+				self::META_STATUS
+			)
+		);
+		wp_cache_delete( $post_id, 'post_meta' );
+
+		return is_int( $changed ) && $changed > 0;
+	}
+
+	/**
+	 * Puts a claimed row back to pending when its claim is older than the cutoff.
+	 * The claim time is read from the database and deleted first, exactly as read:
+	 * only one reclaimer can delete it, and once it is gone the row counts as
+	 * freshly claimed to everyone else. Only that reclaimer then sets the status
+	 * back, so the claim a later drain takes is never reset by a reclaimer that
+	 * read the old time. A claim with no time yet is a claim just made.
+	 */
+	private function reclaim_if_stale( int $post_id, int $cutoff ): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- an uncached read of the claim time, the authority for the writes below.
+		$stamp = $wpdb->get_var( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ORDER BY meta_id ASC LIMIT 1", $post_id, self::META_CLAIMED_AT ) );
+		if ( null === $stamp || (int) $stamp <= 0 || (int) $stamp > $cutoff ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- removes that claim time only, not a newer one; whoever removes it owns the reset.
+		$removed = $wpdb->delete(
+			$wpdb->postmeta,
+			[
+				'post_id'    => $post_id,
+				'meta_key'   => self::META_CLAIMED_AT, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value' => (string) $stamp, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			]
+		);
+		wp_cache_delete( $post_id, 'post_meta' );
+		if ( ! is_int( $removed ) || $removed < 1 ) {
+			return;
+		}
+
+		$this->set_status_if( $post_id, self::STATUS_CLAIMED, self::STATUS_PENDING );
+	}
+
 	public function reclaim_stale(): void {
 		$cutoff = $this->now() - self::STALE_CLAIM_SECONDS;
 
@@ -2016,23 +2193,59 @@ class IndexQueue {
 		);
 
 		foreach ( $claimed_ids as $post_id ) {
-			$post_id    = (int) $post_id;
-			$claimed_at = (int) get_post_meta( $post_id, self::META_CLAIMED_AT, true );
-			if ( $claimed_at > 0 && $claimed_at <= $cutoff ) {
-				update_post_meta( $post_id, self::META_STATUS, self::STATUS_PENDING );
-				delete_post_meta( $post_id, self::META_CLAIMED_AT );
-			}
+			$this->reclaim_if_stale( (int) $post_id, $cutoff );
 		}
 	}
 
+	/** The name every queue row carries: one indexed value per page, language and kind of row. */
+	public static function row_key( string $object_type, int $object_id, string $language ): string {
+		return self::ROW_KEY_PREFIX . md5( $object_type . '|' . $object_id . '|' . $language );
+	}
+
 	private function find_row( string $object_type, int $object_id, string $language, bool $revive = false ): ?int {
+		$key = self::row_key( $object_type, $object_id, $language );
 		$ids = get_posts(
 			[
 				'post_type'      => self::POST_TYPE,
 				'post_status'    => self::row_statuses( true ),
 				'posts_per_page' => 1,
 				'fields'         => 'ids',
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded private queue, admin/cron context.
+				'no_found_rows'  => true,
+				'name'           => $key,
+			]
+		);
+
+		// Rows made by an earlier version carry no name until the back-fill has named them all; until then a page without a named row is looked for by its meta.
+		if ( ! $ids && ! self::row_keys_complete() ) {
+			$ids = $this->find_row_by_meta( $object_type, $object_id, $language );
+			if ( $ids ) {
+				$this->name_row( (int) $ids[0], $key );
+			}
+		}
+
+		if ( ! $ids ) {
+			return null;
+		}
+		if ( $revive && self::POST_STATUS_ARCHIVED === get_post_field( 'post_status', (int) $ids[0] ) ) {
+			wp_update_post(
+				[
+					'ID'          => (int) $ids[0],
+					'post_status' => 'private',
+				]
+			);
+		}
+
+		return (int) $ids[0];
+	}
+
+	private function find_row_by_meta( string $object_type, int $object_id, string $language ): array {
+		return get_posts(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => self::row_statuses( true ),
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- only until the rows made by an earlier version are named.
 				'meta_query'     => [
 					[
 						'key'   => self::META_OBJECT_TYPE,
@@ -2049,20 +2262,123 @@ class IndexQueue {
 				],
 			]
 		);
+	}
 
-		if ( ! $ids ) {
-			return null;
+	private function name_row( int $post_id, string $key ): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- sets the lookup name without the edit hooks of wp_update_post.
+		$wpdb->update( $wpdb->posts, [ 'post_name' => $key ], [ 'ID' => $post_id ] );
+		clean_post_cache( $post_id );
+	}
+
+	public static function row_keys_complete(): bool {
+		return '1' === (string) get_option( self::ROW_KEYS_OPTION, '' );
+	}
+
+	/**
+	 * Names the rows made by an earlier version, a batch at a time within a time
+	 * budget; once none is left, a page without a named row is known to have none.
+	 * Returns how many rows it named.
+	 */
+	public function name_unnamed_rows( int $budget_seconds ): int {
+		if ( self::row_keys_complete() ) {
+			return 0;
 		}
-		if ( $revive && self::POST_STATUS_ARCHIVED === get_post_field( 'post_status', (int) $ids[0] ) ) {
-			wp_update_post(
-				[
-					'ID'          => (int) $ids[0],
-					'post_status' => 'private',
-				]
+
+		global $wpdb;
+		$deadline = microtime( true ) + $budget_seconds;
+		$named    = 0;
+
+		do {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one bounded batch of the private queue, posts table only.
+			$ids = array_map(
+				'intval',
+				(array) $wpdb->get_col(
+					$wpdb->prepare(
+						"SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_name NOT LIKE %s LIMIT %d",
+						self::POST_TYPE,
+						$wpdb->esc_like( self::ROW_KEY_PREFIX ) . '%',
+						self::NAMING_BATCH_SIZE
+					)
+				)
 			);
+			// A failed read looks like an empty one: only a clean, empty answer proves no unnamed row is left.
+			if ( '' !== (string) $wpdb->last_error ) {
+				return $named;
+			}
+			if ( ! $ids ) {
+				update_option( self::ROW_KEYS_OPTION, '1', true );
+
+				return $named;
+			}
+			if ( function_exists( 'update_meta_cache' ) ) {
+				update_meta_cache( 'post', $ids );
+			}
+			foreach ( $ids as $post_id ) {
+				$type     = (string) get_post_meta( $post_id, self::META_OBJECT_TYPE, true );
+				$language = (string) get_post_meta( $post_id, self::META_LANGUAGE, true );
+				$key      = '' === $type || '' === $language
+					? self::ROW_KEY_PREFIX . 'unmatched-' . $post_id
+					: self::row_key( $type, (int) get_post_meta( $post_id, self::META_OBJECT_ID, true ), $language );
+				$this->name_row( $post_id, $key );
+				++$named;
+			}
+		} while ( microtime( true ) < $deadline );
+
+		return $named;
+	}
+
+	/** Whether any row of a language the site translates waits to be pushed, without counting the queue. */
+	public function has_pending_push(): bool {
+		$language_clause = $this->target_language_clause();
+		if ( null === $language_clause ) {
+			return false;
 		}
 
-		return (int) $ids[0];
+		return [] !== get_posts(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => self::row_statuses( false ),
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- stops at the first match.
+				'meta_query'     => [
+					[
+						'key'   => self::META_STATUS,
+						'value' => self::STATUS_PENDING,
+					],
+					[
+						'key'   => self::META_STAGE,
+						'value' => self::STAGE_PUSH,
+					],
+					$language_clause,
+				],
+			]
+		);
+	}
+
+	/**
+	 * The meta clause that keeps the rows is_target_row_language() accepts: any
+	 * named language until setup names them, the configured translation
+	 * languages after. Null when no language qualifies.
+	 */
+	private function target_language_clause(): ?array {
+		if ( ! TranslationProxySettings::active_lookup_languages() && 'done' !== (string) Options::get( 'setup.step', '' ) ) {
+			return [
+				'key'     => self::META_LANGUAGE,
+				'value'   => self::READ_LANGUAGE,
+				'compare' => '!=',
+			];
+		}
+
+		$languages = array_values( array_filter( TranslationProxySettings::active_lookup_languages(), static fn ( string $language ): bool => self::is_target_row_language( $language ) ) );
+
+		return $languages ? [
+			'key'     => self::META_LANGUAGE,
+			'value'   => $languages,
+			'compare' => 'IN',
+		] : null;
 	}
 
 	public function archive_old_visitor_rows( int $budget_seconds ): int {

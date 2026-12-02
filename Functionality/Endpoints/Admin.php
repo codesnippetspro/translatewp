@@ -1195,7 +1195,7 @@ class Admin extends BaseApiEndpoints {
 		$profiles = [];
 		foreach ( \TranslateWP\Components\TranslationProxySettings::target_languages() as $language ) {
 			$profiles[ $language ] = \TranslateWP\Components\TranslationFingerprint::stable_stringify(
-				\TranslateWP\Components\TranslationFingerprint::model_profile( \TranslateWP\Components\TranslationProxySettings::ai_settings( $language ) )
+				\TranslateWP\Components\TranslationFingerprint::model_profile( \TranslateWP\Components\TranslationAiSettings::build( $language, false ) )
 			);
 		}
 		return $profiles;
