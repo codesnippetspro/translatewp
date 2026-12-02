@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+if ( ! defined( 'ARRAY_A' ) ) {
+	define( 'ARRAY_A', 'ARRAY_A' );
+}
+
 class WP_REST_Server {
 	const READABLE = 'GET';
 	public const CREATABLE = 'POST';
@@ -385,7 +389,33 @@ class WP_Testwpdb {
 	}
 
 	public function get_results( string $query, $output = 'OBJECT' ) {
-		unset( $query, $output );
+		unset( $output );
+
+		// The queue's grouped count (IndexQueue::count_groups_in_database): the same grouping in PHP over the stored test posts.
+		if ( false !== strpos( $query, 'GROUP BY language, status, stage' ) ) {
+			$GLOBALS['wp_test_queue_count_queries'] = (int) ( $GLOBALS['wp_test_queue_count_queries'] ?? 0 ) + 1;
+			$number = static fn ( $value ): bool => (int) ( '' === (string) $value ? 0 : $value ) > 0;
+			$groups = [];
+			foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+				if ( 'twp_index_item' !== (string) ( $post['post_type'] ?? '' ) || 'private' !== (string) ( $post['post_status'] ?? 'private' ) ) {
+					continue;
+				}
+				$meta  = (array) ( $post['meta_input'] ?? [] );
+				$tuple = [
+					'language'      => (string) ( $meta['_twp_language'] ?? '' ),
+					'status'        => (string) ( $meta['_twp_status'] ?? '' ),
+					'stage'         => (string) ( $meta['_twp_stage'] ?? '' ),
+					'translated'    => (int) $number( $meta['_twp_translated_at'] ?? '' ),
+					'retranslating' => (int) $number( $meta['_twp_retranslating'] ?? '' ),
+					'cold'          => (int) $number( $meta['_twp_cold_retries'] ?? '' ),
+					'forced'        => (int) $number( $meta['_twp_retranslate'] ?? '' ),
+				];
+				$key            = implode( '|', $tuple );
+				$groups[ $key ] = isset( $groups[ $key ] ) ? array_merge( $tuple, [ 'total' => $groups[ $key ]['total'] + 1 ] ) : array_merge( $tuple, [ 'total' => 1 ] );
+			}
+
+			return array_values( $groups );
+		}
 
 		// The queue snapshot read (IndexQueue::load_snapshot): post ids, then meta keys.
 		if ( 0 === strpos( $this->last_query, 'SELECT post_id, meta_key, meta_value FROM wp_postmeta' ) ) {
@@ -1252,7 +1282,7 @@ function delete_post_meta( $post_id, $key, $value = '' ) {
 }
 
 function update_meta_cache( $type, $ids ) {
-	unset( $type, $ids );
+	$GLOBALS['wp_test_meta_cache_primed'][] = [ (string) $type, array_values( (array) $ids ) ];
 	return true;
 }
 

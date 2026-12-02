@@ -817,7 +817,12 @@ class IndexQueue {
 	 */
 	public function claim_rows( array $ids ): array {
 		$claimed = [];
-		foreach ( array_map( 'intval', $ids ) as $post_id ) {
+		$ids     = array_map( 'intval', $ids );
+		// One read of the rows' meta instead of one per row.
+		if ( $ids && function_exists( 'update_meta_cache' ) ) {
+			update_meta_cache( 'post', $ids );
+		}
+		foreach ( $ids as $post_id ) {
 			if ( self::STATUS_PENDING !== $this->row_status( $post_id ) ) {
 				continue;
 			}
@@ -877,6 +882,9 @@ class IndexQueue {
 		);
 
 		$claimed = [];
+		if ( $candidates && function_exists( 'update_meta_cache' ) ) {
+			update_meta_cache( 'post', array_map( 'intval', $candidates ) );
+		}
 		foreach ( $candidates as $post_id ) {
 			$post_id = (int) $post_id;
 			if ( self::STATUS_PENDING !== $this->row_status( $post_id ) ) {
@@ -1771,56 +1779,127 @@ class IndexQueue {
 		$counts  = [];
 		$targets = [];
 
-		foreach ( $this->row_ids() as $post_id ) {
-			$language = (string) $this->meta( $post_id, self::META_LANGUAGE );
+		foreach ( $this->count_groups() as $group ) {
+			[ $language, $status, $stage, $translated, $retranslating, $cold, $retranslate, $rows ] = $group;
 			$targets[ $language ] ??= self::is_target_row_language( $language );
 			if ( ! $targets[ $language ] ) {
 				continue;
 			}
-			if ( ! isset( $counts[ $language ] ) ) {
-				$counts[ $language ] = [
-					'total'           => 0,
-					'done'            => 0,
-					'dead'            => 0,
-					'pending_extract' => 0,
-					'pending_push'    => 0,
-					'translated'      => 0,
-					'confirming'      => 0,
-					'repairing'       => 0,
-					'retranslating'   => 0,
-				];
-			}
+			$counts[ $language ] ??= [
+				'total'           => 0,
+				'done'            => 0,
+				'dead'            => 0,
+				'pending_extract' => 0,
+				'pending_push'    => 0,
+				'translated'      => 0,
+				'confirming'      => 0,
+				'repairing'       => 0,
+				'retranslating'   => 0,
+			];
 
-			$counts[ $language ]['total']++;
+			$counts[ $language ]['total'] += $rows;
 
-			$status = $this->row_status( $post_id );
 			if ( self::STATUS_DONE === $status ) {
-				$counts[ $language ]['done']++;
-				if ( (int) $this->meta( $post_id, self::META_TRANSLATED_AT ) > 0 ) {
-					$counts[ $language ]['translated']++;
-				} elseif ( (int) $this->meta( $post_id, self::META_RETRANSLATING ) > 0 ) {
+				$counts[ $language ]['done'] += $rows;
+				if ( $translated ) {
+					$counts[ $language ]['translated'] += $rows;
+				} elseif ( $retranslating ) {
 					// Pushed again but not yet confirmed: still the retranslation.
-					$counts[ $language ]['retranslating']++;
+					$counts[ $language ]['retranslating'] += $rows;
 				} else {
-					$counts[ $language ]['confirming']++;
+					$counts[ $language ]['confirming'] += $rows;
 				}
 			} elseif ( self::STATUS_DEAD === $status ) {
-				$counts[ $language ]['dead']++;
+				$counts[ $language ]['dead'] += $rows;
 			} else {
-				if ( self::STAGE_EXTRACT === (string) $this->meta( $post_id, self::META_STAGE ) ) {
-					$counts[ $language ]['pending_extract']++;
+				if ( self::STAGE_EXTRACT === $stage ) {
+					$counts[ $language ]['pending_extract'] += $rows;
 				} else {
-					$counts[ $language ]['pending_push']++;
+					$counts[ $language ]['pending_push'] += $rows;
 				}
-				if ( (int) $this->meta( $post_id, self::META_COLD_RETRIES ) > 0 ) {
-					$counts[ $language ]['repairing']++;
-				} elseif ( (int) $this->meta( $post_id, self::META_RETRANSLATE ) > 0 ) {
-					$counts[ $language ]['retranslating']++;
+				if ( $cold ) {
+					$counts[ $language ]['repairing'] += $rows;
+				} elseif ( $retranslate ) {
+					$counts[ $language ]['retranslating'] += $rows;
 				}
 			}
 		}
 
 		return $counts;
+	}
+
+	/**
+	 * The queue grouped by what counts() reads of a row: language, status, stage
+	 * and whether translated, retranslating, repairing and forced. Outside a
+	 * snapshot the database does the grouping and no row is loaded; inside one,
+	 * the rows it already holds are grouped.
+	 *
+	 * @return array<int, array{0:string,1:string,2:string,3:bool,4:bool,5:bool,6:bool,7:int}>
+	 */
+	private function count_groups(): array {
+		if ( null === $this->snapshot ) {
+			$grouped = $this->count_groups_in_database();
+			if ( null !== $grouped ) {
+				return $grouped;
+			}
+		}
+
+		$groups = [];
+		foreach ( $this->row_ids() as $post_id ) {
+			$tuple = [
+				(string) $this->meta( $post_id, self::META_LANGUAGE ),
+				$this->row_status( $post_id ),
+				(string) $this->meta( $post_id, self::META_STAGE ),
+				(int) $this->meta( $post_id, self::META_TRANSLATED_AT ) > 0,
+				(int) $this->meta( $post_id, self::META_RETRANSLATING ) > 0,
+				(int) $this->meta( $post_id, self::META_COLD_RETRIES ) > 0,
+				(int) $this->meta( $post_id, self::META_RETRANSLATE ) > 0,
+			];
+			$key            = implode( '|', array_map( 'intval', [ $tuple[3], $tuple[4], $tuple[5], $tuple[6] ] ) ) . '|' . $tuple[0] . '|' . $tuple[1] . '|' . $tuple[2];
+			$groups[ $key ] = isset( $groups[ $key ] ) ? [ ...$tuple, $groups[ $key ][7] + 1 ] : [ ...$tuple, 1 ];
+		}
+
+		return array_values( $groups );
+	}
+
+	/** Null when the database cannot answer, so the caller walks the rows instead. */
+	private function count_groups_in_database(): ?array {
+		global $wpdb;
+		if ( ! is_object( $wpdb ) || ! method_exists( $wpdb, 'get_results' ) ) {
+			return null;
+		}
+
+		$keys  = [ self::META_LANGUAGE, self::META_STATUS, self::META_STAGE, self::META_TRANSLATED_AT, self::META_RETRANSLATING, self::META_COLD_RETRIES, self::META_RETRANSLATE ];
+		$joins = '';
+		foreach ( $keys as $index => $key ) {
+			$joins .= $wpdb->prepare( " LEFT JOIN {$wpdb->postmeta} m{$index} ON m{$index}.post_id = p.ID AND m{$index}.meta_key = %s", $key ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+		$number = static fn ( int $index ): string => "CAST(COALESCE(NULLIF(m{$index}.meta_value, ''), '0') AS UNSIGNED) > 0";
+		$sql    = "SELECT COALESCE(m0.meta_value, '') AS language, COALESCE(m1.meta_value, '') AS status, COALESCE(m2.meta_value, '') AS stage,"
+			. " ({$number( 3 )}) AS translated, ({$number( 4 )}) AS retranslating, ({$number( 5 )}) AS cold, ({$number( 6 )}) AS forced, COUNT(*) AS total"
+			. " FROM {$wpdb->posts} p{$joins}"
+			. $wpdb->prepare( ' WHERE p.post_type = %s AND p.post_status = %s', self::POST_TYPE, 'private' ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			. ' GROUP BY language, status, stage, translated, retranslating, cold, forced';
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- a read-only aggregate over the private queue, built from prepared parts.
+		$rows = $wpdb->get_results( $sql, ARRAY_A );
+		if ( ! is_array( $rows ) || '' !== (string) $wpdb->last_error ) {
+			return null;
+		}
+
+		return array_map(
+			static fn ( array $row ): array => [
+				(string) $row['language'],
+				(string) $row['status'],
+				(string) $row['stage'],
+				(bool) (int) $row['translated'],
+				(bool) (int) $row['retranslating'],
+				(bool) (int) $row['cold'],
+				(bool) (int) $row['forced'],
+				(int) $row['total'],
+			],
+			$rows
+		);
 	}
 
 	private function reclaim_stale(): void {
