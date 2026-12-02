@@ -22,6 +22,10 @@ class IndexQueue {
 
 	public const STAGE_EXTRACT = 'extract';
 	public const STAGE_PUSH    = 'push';
+	// A push row for work the service held back, resting until the hold ends.
+	public const STAGE_PUSH_WAIT = 'push_wait';
+	// The time background work is held until, set when the service answers with a deferral.
+	public const HOLD_OPTION = 'translatewp_background_hold';
 	// A page read from the site and held until languages are chosen.
 	public const STAGE_READ    = 'read';
 	public const READ_LANGUAGE = '';
@@ -500,7 +504,7 @@ class IndexQueue {
 			'url'         => TranslationUrl::rebase_to_home( (string) $this->meta( $post_id, self::META_URL ) ),
 			'page_title'  => $this->stored_title( $post_id ),
 			'language'    => (string) $this->meta( $post_id, self::META_LANGUAGE ),
-			'stage'       => (string) $this->meta( $post_id, self::META_STAGE ),
+			'stage'       => self::STAGE_PUSH_WAIT === (string) $this->meta( $post_id, self::META_STAGE ) ? self::STAGE_PUSH : (string) $this->meta( $post_id, self::META_STAGE ),
 			'status'      => $this->row_status( $post_id ),
 			'retranslate' => (int) $this->meta( $post_id, self::META_RETRANSLATE ) > 0,
 			'reason'      => (string) $this->meta( $post_id, self::META_FAIL_REASON ),
@@ -833,6 +837,97 @@ class IndexQueue {
 	 * Claim exactly the given pending rows (D61 inline fast-path: only the
 	 * requesting visitor's own segments, never a full tick).
 	 */
+	/**
+	 * Holds the work the site makes for itself (the rows that carry a purpose)
+	 * until $until, after the service said it will not take it before then:
+	 * those rows rest as they are, counted as waiting, and nothing is charged
+	 * to them. Work somebody asked for is not held.
+	 */
+	public function hold_background( int $until ): void {
+		update_option( self::HOLD_OPTION, max( $until, (int) get_option( self::HOLD_OPTION, 0 ) ), false );
+		$this->park_background_rows();
+	}
+
+	/** Whether background work is held now. */
+	public function background_held(): bool {
+		return (int) get_option( self::HOLD_OPTION, 0 ) > $this->now();
+	}
+
+	/** The time the hold ends, 0 when there is none. */
+	public function background_hold_until(): int {
+		$until = (int) get_option( self::HOLD_OPTION, 0 );
+
+		return $until > $this->now() ? $until : 0;
+	}
+
+	/** Parks the pending purposed push rows while the hold lasts; sends them back to the push stage once it is over. */
+	private function apply_background_hold(): void {
+		$until = (int) get_option( self::HOLD_OPTION, 0 );
+		if ( 0 === $until ) {
+			return;
+		}
+		if ( $until > $this->now() ) {
+			$this->park_background_rows();
+
+			return;
+		}
+
+		delete_option( self::HOLD_OPTION );
+		foreach ( $this->push_rows_in_stage( self::STAGE_PUSH_WAIT ) as $post_id ) {
+			update_post_meta( $post_id, self::META_STAGE, self::STAGE_PUSH );
+		}
+	}
+
+	private function park_background_rows(): void {
+		foreach ( $this->push_rows_in_stage( self::STAGE_PUSH, true ) as $post_id ) {
+			update_post_meta( $post_id, self::META_STAGE, self::STAGE_PUSH_WAIT );
+		}
+	}
+
+	/** Pending queue rows in a stage, optionally only those that carry a purpose. */
+	private function push_rows_in_stage( string $stage, bool $purposed_only = false ): array {
+		$meta_query = [
+			[
+				'key'   => self::META_STATUS,
+				'value' => self::STATUS_PENDING,
+			],
+			[
+				'key'   => self::META_STAGE,
+				'value' => $stage,
+			],
+		];
+		if ( $purposed_only ) {
+			$meta_query[] = [
+				'key'     => self::META_PURPOSE,
+				'compare' => 'EXISTS',
+			];
+		}
+
+		return array_map(
+			'intval',
+			get_posts(
+				[
+					'post_type'      => self::POST_TYPE,
+					'post_status'    => 'private',
+					'posts_per_page' => -1,
+					'fields'         => 'ids',
+					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded private queue, admin/cron context.
+					'meta_query'     => $meta_query,
+				]
+			)
+		);
+	}
+
+	/** Where a row is: its page, its language, its page title. */
+	public function row_identity( int $id ): array {
+		return [
+			'id'          => $id,
+			'object_type' => (string) get_post_meta( $id, self::META_OBJECT_TYPE, true ),
+			'object_id'   => (int) get_post_meta( $id, self::META_OBJECT_ID, true ),
+			'language'    => (string) get_post_meta( $id, self::META_LANGUAGE, true ),
+		];
+	}
+
 	public function claim_rows( array $ids ): array {
 		$claimed = [];
 		foreach ( array_map( 'intval', $ids ) as $post_id ) {
@@ -869,6 +964,9 @@ class IndexQueue {
 	 */
 	public function claim_batch( string $stage, int $limit ): array {
 		$this->reclaim_stale();
+		if ( self::STAGE_PUSH === $stage ) {
+			$this->apply_background_hold();
+		}
 
 		$candidates = get_posts(
 			[
@@ -1824,6 +1922,7 @@ class IndexQueue {
 	public function counts(): array {
 		$counts  = [];
 		$targets = [];
+		$held    = $this->background_held();
 
 		foreach ( $this->row_ids() as $post_id ) {
 			$language = (string) $this->meta( $post_id, self::META_LANGUAGE );
@@ -1838,6 +1937,7 @@ class IndexQueue {
 					'dead'            => 0,
 					'pending_extract' => 0,
 					'pending_push'    => 0,
+					'waiting_push'    => 0,
 					'translated'      => 0,
 					'confirming'      => 0,
 					'repairing'       => 0,
@@ -1863,6 +1963,8 @@ class IndexQueue {
 			} else {
 				if ( self::STAGE_EXTRACT === (string) $this->meta( $post_id, self::META_STAGE ) ) {
 					$counts[ $language ]['pending_extract']++;
+				} elseif ( $held && '' !== (string) $this->meta( $post_id, self::META_PURPOSE ) ) {
+					$counts[ $language ]['waiting_push']++;
 				} else {
 					$counts[ $language ]['pending_push']++;
 				}

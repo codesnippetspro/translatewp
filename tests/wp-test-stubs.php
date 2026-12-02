@@ -989,6 +989,12 @@ function get_posts( array $args = [] ) {
 							foreach ( $meta_query as $clause ) {
 								$key   = (string) ( $clause['key'] ?? '' );
 								$value = $clause['value'] ?? null;
+								if ( 'EXISTS' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
+									if ( ! array_key_exists( $key, (array) $post['meta_input'] ) ) {
+										return false;
+									}
+									continue;
+								}
 								if ( '<' === (string) ( $clause['compare'] ?? '=' ) ) {
 									if ( ! array_key_exists( $key, (array) $post['meta_input'] ) || (float) $post['meta_input'][ $key ] >= (float) $value ) {
 										return false;
@@ -1764,7 +1770,7 @@ function wp_remote_get( string $url, array $args = [] ) {
 				[
 					'state'     => $GLOBALS['wp_test_job_states'][ $job_match[1] ] ?? 'open',
 					'createdAt' => '2026-08-15T00:00:00Z',
-				]
+				] + ( isset( $GLOBALS['wp_test_job_failures'][ $job_match[1] ] ) ? [ 'failure' => $GLOBALS['wp_test_job_failures'][ $job_match[1] ] ] : [] )
 			),
 		];
 	}
