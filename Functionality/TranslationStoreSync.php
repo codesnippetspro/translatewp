@@ -42,6 +42,7 @@ class TranslationStoreSync {
 		add_action( self::BACKFILL_HOOK, [ $this, 'run_backfill' ] );
 		add_action( 'admin_init', [ $this, 'maybe_schedule_backfill' ] );
 		add_action( 'save_post', [ $this, 'on_save_post' ], 20, 2 );
+		TranslationStore::register_post_id_cache_invalidation();
 	}
 
 	/**

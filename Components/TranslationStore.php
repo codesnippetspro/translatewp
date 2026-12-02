@@ -890,6 +890,7 @@ class TranslationStore {
 			return $read();
 		} finally {
 			self::$scoped_reads = null;
+			self::save_post_id_cache();
 		}
 	}
 
@@ -904,107 +905,86 @@ class TranslationStore {
 		return self::$scoped_reads[ $key ];
 	}
 
-	/**
-	 * Test seam: returns post id => permalink for the published posts that carry
-	 * one of the given slugs, in place of the database lookup.
-	 *
-	 * @var callable|null
-	 */
-	public static $permalink_lookup = null;
+	/** Remembered url_to_postid() answers: address => post id, per reader kind. */
+	public const POST_ID_CACHE_OPTION = 'translatewp_post_id_cache';
+
+	private const POST_ID_CACHE_MAX = 20000;
+
+	private static ?array $post_id_cache = null;
+
+	private static bool $post_id_cache_dirty = false;
 
 	/**
-	 * Resolves many addresses to post ids at once, so a read over thousands of
-	 * visitor addresses does not call url_to_postid() for each. An address is
-	 * resolved here only when exactly one published post has that permalink; every
-	 * other address is left to resolve_post_id(), which answers as it always did.
-	 * Does nothing outside a cached read or when a plugin filters url_to_postid().
-	 *
-	 * @param string[] $urls Addresses as resolve_post_id() will be asked for them.
+	 * Drops every remembered url_to_postid() answer. Hooked to whatever can
+	 * change which post an address resolves to.
 	 */
-	public static function prime_post_ids( array $urls ): void {
-		if ( null === self::$scoped_reads || self::$lock_depth > 0 || has_filter( 'url_to_postid' ) ) {
+	public static function forget_post_ids( $arg = null ): void {
+		if ( is_int( $arg ) && IndexQueue::POST_TYPE === get_post_type( $arg ) ) {
 			return;
 		}
+		if ( $arg instanceof \WP_Post && IndexQueue::POST_TYPE === $arg->post_type ) {
+			return;
+		}
+		self::$post_id_cache       = null;
+		self::$post_id_cache_dirty = false;
+		delete_option( self::POST_ID_CACHE_OPTION );
+	}
 
-		$home      = wp_parse_url( home_url( '/' ) );
-		$home_host = strtolower( (string) ( $home['host'] ?? '' ) );
-		$home_path = rtrim( (string) ( $home['path'] ?? '' ), '/' );
-		$path_of   = static function ( string $url ) use ( $home_host, $home_path ): ?string {
-			$parts = wp_parse_url( $url );
-			if ( ! is_array( $parts ) || isset( $parts['query'] ) || isset( $parts['fragment'] ) || strtolower( (string) ( $parts['host'] ?? '' ) ) !== $home_host ) {
-				return null;
-			}
-			$path = rawurldecode( (string) ( $parts['path'] ?? '/' ) );
-			if ( '' !== $home_path ) {
-				if ( 0 !== strpos( $path, $home_path . '/' ) && $path !== $home_path ) {
-					return null;
+	public static function register_post_id_cache_invalidation(): void {
+		foreach ( [ 'save_post', 'before_delete_post', 'wp_trash_post', 'untrashed_post', 'add_attachment', 'edit_attachment' ] as $hook ) {
+			add_action( $hook, [ self::class, 'forget_post_ids' ] );
+		}
+		add_action(
+			'transition_post_status',
+			static function ( $new, $old, $post ): void {
+				if ( $new !== $old ) {
+					self::forget_post_ids( $post );
 				}
-				$path = (string) substr( $path, strlen( $home_path ) );
-			}
-
-			return '/' . trim( $path, '/' );
-		};
-
-		$wanted = [];
-		foreach ( array_unique( $urls ) as $url ) {
-			$path = $path_of( (string) $url );
-			if ( null !== $path && '/' !== $path && ! array_key_exists( 'post_id:' . $url, self::$scoped_reads ) ) {
-				$wanted[ $url ] = $path;
-			}
+			},
+			10,
+			3
+		);
+		foreach ( [ 'created_term', 'edited_term', 'delete_term', 'switch_theme', 'activated_plugin', 'deactivated_plugin' ] as $hook ) {
+			add_action( $hook, [ self::class, 'forget_post_ids' ] );
 		}
-		if ( ! $wanted ) {
-			return;
-		}
-
-		$slugs = [];
-		foreach ( $wanted as $path ) {
-			$slugs[ basename( $path ) ] = true;
-		}
-		$by_path = [];
-		foreach ( self::published_permalinks( array_keys( $slugs ) ) as $post_id => $permalink ) {
-			$path = $path_of( $permalink );
-			if ( null !== $path ) {
-				$by_path[ $path ][] = (int) $post_id;
-			}
-		}
-		foreach ( $wanted as $url => $path ) {
-			if ( isset( $by_path[ $path ] ) && 1 === count( $by_path[ $path ] ) ) {
-				self::$scoped_reads[ 'post_id:' . $url ] = $by_path[ $path ][0];
-			}
+		foreach ( [ 'permalink_structure', 'category_base', 'tag_base', 'rewrite_rules', 'page_on_front', 'page_for_posts', 'show_on_front', 'home', 'siteurl' ] as $option ) {
+			add_action( 'update_option_' . $option, [ self::class, 'forget_post_ids' ] );
 		}
 	}
 
-	/**
-	 * The published public posts that carry one of the slugs, with their permalinks.
-	 *
-	 * @return array<int,string>
-	 */
-	private static function published_permalinks( array $slugs ): array {
-		if ( null !== self::$permalink_lookup ) {
-			return (array) call_user_func( self::$permalink_lookup, $slugs );
-		}
+	private static function post_id_cache_signature(): string {
+		return md5( (string) get_option( 'permalink_structure', '' ) . '|' . home_url( '/' ) . '|' . (int) get_option( 'page_on_front', 0 ) . '|' . (int) get_option( 'page_for_posts', 0 ) );
+	}
 
-		$found = [];
-		foreach ( array_chunk( $slugs, 500 ) as $chunk ) {
-			$ids = get_posts(
-				[
-					'post_type'      => array_values( get_post_types( [ 'public' => true ] ) ),
-					'post_status'    => 'publish',
-					'post_name__in'  => $chunk,
-					'posts_per_page' => -1,
-					'fields'         => 'ids',
-					'no_found_rows'  => true,
-				]
-			);
-			foreach ( $ids as $id ) {
-				$permalink = get_permalink( (int) $id );
-				if ( is_string( $permalink ) && '' !== $permalink ) {
-					$found[ (int) $id ] = $permalink;
-				}
-			}
-		}
+	private static function post_id_cache_bucket(): string {
+		return function_exists( 'current_user_can' ) && current_user_can( 'read_private_posts' ) ? 'private' : 'public';
+	}
 
-		return $found;
+	private static function remembered_post_id( string $url ): ?int {
+		if ( null === self::$post_id_cache ) {
+			$stored = get_option( self::POST_ID_CACHE_OPTION, [] );
+			self::$post_id_cache = is_array( $stored ) && ( $stored['sig'] ?? '' ) === self::post_id_cache_signature() ? $stored : [ 'sig' => self::post_id_cache_signature() ];
+		}
+		$id = self::$post_id_cache[ self::post_id_cache_bucket() ][ $url ] ?? null;
+
+		return null === $id ? null : (int) $id;
+	}
+
+	private static function remember_post_id( string $url, int $post_id ): void {
+		$bucket = self::post_id_cache_bucket();
+		self::$post_id_cache[ $bucket ][ $url ] = $post_id;
+		if ( count( self::$post_id_cache[ $bucket ] ) > self::POST_ID_CACHE_MAX ) {
+			self::$post_id_cache[ $bucket ] = array_slice( self::$post_id_cache[ $bucket ], -self::POST_ID_CACHE_MAX, null, true );
+		}
+		self::$post_id_cache_dirty = true;
+	}
+
+	private static function save_post_id_cache(): void {
+		if ( self::$post_id_cache_dirty && is_array( self::$post_id_cache ) ) {
+			update_option( self::POST_ID_CACHE_OPTION, self::$post_id_cache, false );
+		}
+		self::$post_id_cache       = null;
+		self::$post_id_cache_dirty = false;
 	}
 
 	public static function resolve_post_id( string $url ): int {
@@ -1057,6 +1037,21 @@ class TranslationStore {
 		if ( null === self::$scoped_reads ) {
 			return (int) url_to_postid( $url );
 		}
+		if ( has_filter( 'url_to_postid' ) ) {
+			return self::lean_url_to_postid( $url );
+		}
+
+		$remembered = self::remembered_post_id( $url );
+		if ( null !== $remembered ) {
+			return $remembered;
+		}
+		$post_id = self::lean_url_to_postid( $url );
+		self::remember_post_id( $url, $post_id );
+
+		return $post_id;
+	}
+
+	private static function lean_url_to_postid( string $url ): int {
 
 		$lean = static function ( $query ): void {
 			$query->set( 'update_post_meta_cache', false );
