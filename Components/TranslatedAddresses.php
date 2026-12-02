@@ -65,14 +65,18 @@ class TranslatedAddresses {
 		PageCachePurge::purge_all( 'translated addresses ' . ( $on ? 'on' : 'off' ) );
 	}
 
-	/** Creates the table once; runs again only when the schema changes. */
-	public static function install(): void {
-		if ( self::SCHEMA === (string) get_option( self::SCHEMA_OPTION, '' ) ) {
-			return;
+	/** Creates the table once; runs again only when the schema changes. The marker is kept only when the table exists. */
+	public static function install(): bool {
+		if ( self::installed() ) {
+			return true;
+		}
+		if ( ! self::store()->create() ) {
+			return false;
 		}
 
-		self::store()->create();
 		update_option( self::SCHEMA_OPTION, self::SCHEMA, true );
+
+		return true;
 	}
 
 	/** Whether the table has been created for this site. */
@@ -200,11 +204,7 @@ class TranslatedAddresses {
 			];
 		}
 
-		if ( null !== $active ) {
-			$active['status'] = 'redirect';
-			$store->save( $active );
-		}
-		$store->save(
+		$saved = $store->save(
 			[
 				'slug'   => $slug,
 				'path'   => $path,
@@ -216,6 +216,18 @@ class TranslatedAddresses {
 				'path_hash' => $hash,
 			]
 		);
+		if ( 0 === $saved ) {
+			return self::error( 'write_failed' );
+		}
+
+		if ( null !== $active ) {
+			$active['status'] = 'redirect';
+			if ( 0 === $store->save( $active ) ) {
+				null === $existing ? $store->delete( $saved ) : $store->save( $existing );
+
+				return self::error( 'write_failed' );
+			}
+		}
 
 		self::trim_redirects( $id, $locale );
 

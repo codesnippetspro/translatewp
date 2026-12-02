@@ -13,14 +13,14 @@ class AddressTable implements AddressStore {
 		return $wpdb->prefix . 'translatewp_slugs';
 	}
 
-	public function create(): void {
+	public function create(): bool {
 		global $wpdb;
 
 		if ( ! function_exists( 'dbDelta' ) && defined( 'ABSPATH' ) && file_exists( ABSPATH . 'wp-admin/includes/upgrade.php' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 		}
 		if ( ! function_exists( 'dbDelta' ) ) {
-			return;
+			return false;
 		}
 
 		dbDelta(
@@ -41,6 +41,8 @@ class AddressTable implements AddressStore {
 			KEY object_locale (object_type,object_id,locale)
 		) " . $wpdb->get_charset_collate() . ';'
 		);
+
+		return self::name() === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( self::name() ) ) );
 	}
 
 	public function drop(): void {
@@ -129,14 +131,10 @@ class AddressTable implements AddressStore {
 		];
 
 		if ( ! empty( $row['id'] ) ) {
-			$wpdb->update( self::name(), $data, [ 'id' => (int) $row['id'] ] );
-
-			return (int) $row['id'];
+			return false === $wpdb->update( self::name(), $data, [ 'id' => (int) $row['id'] ] ) ? 0 : (int) $row['id'];
 		}
 
-		$wpdb->insert( self::name(), $data + [ 'created' => $now ] );
-
-		return (int) $wpdb->insert_id;
+		return false === $wpdb->insert( self::name(), $data + [ 'created' => $now ] ) ? 0 : (int) $wpdb->insert_id;
 	}
 
 	public function delete( int $id ): void {

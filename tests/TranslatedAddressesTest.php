@@ -54,6 +54,8 @@ class MemoryAddressStore implements AddressStore {
 	public array $rows   = [];
 	public int $touched  = 0;
 	public bool $created = false;
+	public bool $table_ok = true;
+	public int $fail_in = 0;
 	public bool $dropped = false;
 	private int $next    = 1;
 
@@ -102,6 +104,9 @@ class MemoryAddressStore implements AddressStore {
 
 	public function save( array $row ): int {
 		++$this->touched;
+		if ( $this->fail_in > 0 && 0 === --$this->fail_in ) {
+			return 0;
+		}
 		$row['updated']   = sprintf( '%08d', ++$this->clock );
 		$row['object_id'] = (int) $row['object_id'];
 		if ( empty( $row['id'] ) ) {
@@ -119,8 +124,9 @@ class MemoryAddressStore implements AddressStore {
 		$this->rows = array_filter( $this->rows, static fn ( $row ) => $row['object_id'] !== $object_id );
 	}
 
-	public function create(): void {
-		$this->created = true;
+	public function create(): bool {
+		$this->created = $this->table_ok;
+		return $this->table_ok;
 	}
 
 	public function drop(): void {
@@ -302,6 +308,16 @@ foreach ( [ 'a', 'b', 'c', 'd', 'e', 'f', 'a', 'g' ] as $word ) {
 $kept = array_map( static fn ( $row ) => $row['slug'], array_filter( $store->rows, static fn ( $row ) => 'redirect' === $row['status'] ) );
 sort( $kept );
 assert_same( [ 'nome-a', 'nome-c', 'nome-d', 'nome-e', 'nome-f' ], $kept, 'The address retired longest ago is dropped, not the one retired last' );
+
+// --- A failed write keeps the address the page had ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'prima' );
+$store->fail_in = 1;
+assert_same( 'write_failed', TranslatedAddresses::set( 10, 'it', 'dopo' )['error'] ?? '', 'A new address that cannot be stored is reported' );
+assert_same( [ 'prima' ], array_values( array_map( static fn ( $row ) => $row['slug'], array_filter( $store->rows, static fn ( $row ) => 'active' === $row['status'] ) ) ), 'and the page keeps the one it had' );
+$store->fail_in = 2;
+assert_same( 'write_failed', TranslatedAddresses::set( 10, 'it', 'dopo' )['error'] ?? '', 'An old address that cannot be retired is reported' );
+assert_same( [ 'prima' ], array_values( array_map( static fn ( $row ) => $row['slug'], $store->rows ) ), 'and the new one is taken back, leaving the page as it was' );
 
 // --- Setting an address ---
 $store = seed();
@@ -522,6 +538,13 @@ $store = seed();
 delete_option( TranslatedAddresses::SCHEMA_OPTION );
 assert_same( [], TranslatedAddresses::locales_with_addresses(), 'No language has addresses before the table is created' );
 assert_same( 0, $store->touched, 'and the table is not read' );
+
+// --- A table that was not created is not marked as created ---
+$store           = seed();
+$store->table_ok = false;
+delete_option( TranslatedAddresses::SCHEMA_OPTION );
+assert_same( false, TranslatedAddresses::install(), 'A failed creation is reported' );
+assert_same( false, TranslatedAddresses::installed(), 'and the table is not marked as created' );
 
 // --- The table is created once and dropped on uninstall ---
 $store = seed();

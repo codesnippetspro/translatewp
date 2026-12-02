@@ -23,14 +23,15 @@ interface AddressStore {
 	/** The languages that have at least one active address. */
 	public function active_locales(): array;
 
-	/** Inserts a row without an id, updates one with an id; returns the id. */
+	/** Inserts a row without an id, updates one with an id; returns the id, 0 when the write failed. */
 	public function save( array $row ): int;
 
 	public function delete( int $id ): void;
 
 	public function delete_object( int $object_id ): void;
 
-	public function create(): void;
+	/** Creates the table; false when it does not exist afterwards. */
+	public function create(): bool;
 
 	public function drop(): void;
 }
