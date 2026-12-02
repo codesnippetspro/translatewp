@@ -9,10 +9,10 @@ namespace TranslateWP\Components;
  * Segment claims are one option per site and language holding every live
  * claim with its expiry, never one row per segment: a push claims hundreds
  * of segments and a row each (two with the timeout) filled the options table
- * until core's daily cleanup. Claim/increment operations are read-modify-write:
- * the rare concurrent double-claim is harmless because the remote API dedupes
- * pushed segments, and a lost counter increment only makes a rate limit
- * marginally more permissive.
+ * until core's daily cleanup. The map is changed only by replacing the exact
+ * value that was read, and read again from the table when that fails, so two
+ * requests claiming or releasing different segments never undo each other.
+ * A lost counter increment only makes a rate limit marginally more permissive.
  */
 class TranslationProxyStorage {
 
@@ -21,7 +21,9 @@ class TranslationProxyStorage {
 	// The claims of one site and language: [ segment hash => time its claim ends ], never autoloaded, pruned at every write.
 	private const CLAIMS_PREFIX = 'twp_px_claims_';
 	// More live claims than this means the oldest give way: the window is a couple of minutes, so this is far above any real push rate.
-	private const CLAIMS_MAX = 20000;
+	private const CLAIMS_MAX = 5000;
+	// A change that keeps meeting another request's change gives up after this many reads of the map.
+	private const CLAIMS_TRIES = 8;
 
 	public static function purge_expired(): void {
 		// Core purges expired transients (on access + daily cleanup).
@@ -52,9 +54,9 @@ class TranslationProxyStorage {
 	}
 
 	/**
-	 * Claims many segments with one read and one write. Returns the hashes
-	 * that were free (the first of a hash repeated in the list wins), in the
-	 * order given, or null when the claims could not be stored.
+	 * Claims many segments in one change of the map. Returns the hashes that
+	 * were free (the first of a hash repeated in the list wins), in the order
+	 * given, or null when the claims could not be stored.
 	 */
 	public static function claim_segments( string $site_id, string $target_lang, array $segment_hashes ): ?array {
 		$ttl = TranslationProxyDedupe::window_seconds();
@@ -74,19 +76,26 @@ class TranslationProxyStorage {
 			return $owned;
 		}
 
-		$key    = self::claims_key( $site_id, $target_lang );
-		$claims = self::live_claims( $key, $now );
 		$owned  = [];
-		foreach ( $segment_hashes as $hash ) {
-			$hash = (string) $hash;
-			if ( isset( $claims[ $hash ] ) ) {
-				continue;
-			}
-			$claims[ $hash ] = $now + $ttl;
-			$owned[]         = $hash;
-		}
+		$stored = self::change_claims(
+			self::claims_key( $site_id, $target_lang ),
+			static function ( array $claims ) use ( $segment_hashes, $ttl, $now, &$owned ): array {
+				$owned = [];
+				foreach ( $segment_hashes as $hash ) {
+					$hash = (string) $hash;
+					if ( isset( $claims[ $hash ] ) ) {
+						continue;
+					}
+					$claims[ $hash ] = $now + $ttl;
+					$owned[]         = $hash;
+				}
 
-		return $owned && ! self::store_claims( $key, $claims ) ? null : $owned;
+				return $claims;
+			},
+			$now
+		);
+
+		return $stored ? $owned : null;
 	}
 
 	/** Whether a segment is claimed right now. */
@@ -95,7 +104,7 @@ class TranslationProxyStorage {
 			return false !== wp_cache_get( self::segment_claim_key( $site_id, $target_lang, $segment_hash ), self::CACHE_GROUP );
 		}
 
-		return isset( self::live_claims( self::claims_key( $site_id, $target_lang ), time() )[ $segment_hash ] );
+		return isset( self::live_claims( self::stored_claims( self::claims_key( $site_id, $target_lang ) ), time() )[ $segment_hash ] );
 	}
 
 	public static function release_segment( string $site_id, string $target_lang, string $segment_hash ): void {
@@ -116,12 +125,11 @@ class TranslationProxyStorage {
 			return;
 		}
 
-		$key    = self::claims_key( $site_id, $target_lang );
-		$claims = self::live_claims( $key, time() );
-		$kept   = array_diff_key( $claims, array_flip( $segment_hashes ) );
-		if ( count( $kept ) !== count( $claims ) ) {
-			self::store_claims( $key, $kept );
-		}
+		self::change_claims(
+			self::claims_key( $site_id, $target_lang ),
+			static fn( array $claims ): array => array_diff_key( $claims, array_flip( $segment_hashes ) ),
+			time()
+		);
 	}
 
 	public static function claims_key( string $site_id, string $target_lang ): string {
@@ -129,24 +137,64 @@ class TranslationProxyStorage {
 	}
 
 	/** The claims that have not ended. */
-	private static function live_claims( string $key, int $now ): array {
-		$claims = get_option( $key, [] );
+	private static function live_claims( ?string $stored, int $now ): array {
+		$claims = null === $stored ? [] : json_decode( $stored, true );
 
 		return is_array( $claims ) ? array_filter( $claims, static fn( $ends ): bool => (int) $ends > $now ) : [];
 	}
 
-	private static function store_claims( string $key, array $claims ): bool {
-		if ( ! $claims ) {
-			delete_option( $key );
+	/** The stored map exactly as the table holds it, past every cache; null when there is none. */
+	private static function stored_claims( string $key ): ?string {
+		global $wpdb;
 
-			return true;
-		}
-		if ( count( $claims ) > self::CLAIMS_MAX ) {
-			asort( $claims );
-			$claims = array_slice( $claims, -self::CLAIMS_MAX, null, true );
+		// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+		$value = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $key ) );
+
+		return null === $value ? null : (string) $value;
+	}
+
+	/**
+	 * Changes the map of claims: the callback gets the live claims as they are
+	 * in the table now and returns what they should become. The new map
+	 * replaces the value that was read, and only while the table still holds
+	 * it; when another request changed the map in between, the change is made
+	 * again from what that request left. A change that alters nothing writes
+	 * nothing. False when the map could not be stored.
+	 */
+	private static function change_claims( string $key, callable $change, int $now ): bool {
+		global $wpdb;
+
+		for ( $try = 0; $try < self::CLAIMS_TRIES; $try++ ) {
+			$read   = self::stored_claims( $key );
+			$claims = self::live_claims( $read, $now );
+			$next   = $change( $claims );
+			if ( $next === $claims ) {
+				return true;
+			}
+			if ( count( $next ) > self::CLAIMS_MAX ) {
+				asort( $next );
+				$next = array_slice( $next, -self::CLAIMS_MAX, null, true );
+			}
+			$value = (string) wp_json_encode( $next );
+
+			// The statements hold only placeholders.
+			// phpcs:disable WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+			$written = null === $read
+				? $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} ( option_name, option_value, autoload ) VALUES ( %s, %s, 'no' )", $key, $value ) )
+				: $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $value, $key, $read ) );
+			// phpcs:enable
+			wp_cache_delete( $key, 'options' );
+			wp_cache_delete( 'notoptions', 'options' );
+			wp_cache_delete( 'alloptions', 'options' );
+			if ( 1 === (int) $written ) {
+				return true;
+			}
+			if ( false === $written ) {
+				return false;
+			}
 		}
 
-		return update_option( $key, $claims, false ) || get_option( $key, [] ) === $claims;
+		return false;
 	}
 
 	public static function increment_rate_limit( string $bucket, string $site_id, string $client_ip, int $max, int $window_seconds, int $amount = 1, bool $allow_partial = false ) {

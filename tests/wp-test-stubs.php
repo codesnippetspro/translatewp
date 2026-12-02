@@ -252,6 +252,9 @@ class WP_Testwpdb {
 		}
 
 		// The one-row lock statements: create only when absent, replace only the value read.
+		if ( ! empty( $GLOBALS['wp_test_option_update_fail'] ) && 1 === preg_match( '/^(INSERT IGNORE INTO|UPDATE) wp_options/', $this->last_query ) ) {
+			return false;
+		}
 		if ( 0 === strpos( $this->last_query, 'INSERT IGNORE INTO wp_options' ) ) {
 			[ $name, $value ] = $this->prepared_args;
 			$before = $GLOBALS['wp_test_before_lock_insert'] ?? null;
@@ -262,7 +265,7 @@ class WP_Testwpdb {
 			if ( false !== get_option( $name, false ) ) {
 				return 0;
 			}
-			update_option( $name, $value );
+			update_option( $name, $value, false );
 			return 1;
 		}
 		if ( 0 === strpos( $this->last_query, 'UPDATE wp_options SET option_value' ) ) {
@@ -991,6 +994,12 @@ function get_posts( array $args = [] ) {
 								$value = $clause['value'] ?? null;
 								if ( 'EXISTS' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
 									if ( ! array_key_exists( $key, (array) $post['meta_input'] ) ) {
+										return false;
+									}
+									continue;
+								}
+								if ( 'NOT EXISTS' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
+									if ( array_key_exists( $key, (array) $post['meta_input'] ) ) {
 										return false;
 									}
 									continue;

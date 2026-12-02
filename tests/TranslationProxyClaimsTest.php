@@ -29,6 +29,13 @@ function pc_rows(): int {
 		+ count( array_filter( array_keys( $GLOBALS['wp_test_transients'] ?? [] ), static fn( string $name ): bool => 0 === strpos( $name, 'twp_px_seg_' ) ) );
 }
 
+/** The claims of one site and language as the options table holds them: [ hash => time the claim ends ]. */
+function pc_claims( string $site, string $language ): array {
+	$stored = get_option( TranslationProxyStorage::claims_key( $site, $language ), '' );
+
+	return is_string( $stored ) && '' !== $stored ? (array) json_decode( $stored, true ) : [];
+}
+
 function pc_hashes( int $count, string $salt = 'a' ): array {
 	$hashes = [];
 	for ( $i = 0; $i < $count; $i++ ) {
@@ -68,33 +75,83 @@ pc_check( TranslationProxyDedupe::claim_segments( $site, 'fr', [ $h[2] ] ) === [
 // --- Expired claims are gone at the next write; the option holds only live ones ---
 wp_test_reset( [] );
 $key = TranslationProxyStorage::claims_key( $site, 'fr' );
-update_option( $key, array_fill_keys( pc_hashes( 500, 'old' ), time() - 1 ), false );
+update_option( $key, (string) wp_json_encode( array_fill_keys( pc_hashes( 500, 'old' ), time() - 1 ) ), false );
 TranslationProxyStorage::claim_segments( $site, 'fr', [ pc_hashes( 1, 'new' )[0] ] );
-pc_check( 1 === count( get_option( $key ) ), 'the 500 ended claims were dropped, one live claim is kept, got ' . count( get_option( $key ) ) );
+pc_check( 1 === count( pc_claims( $site, 'fr' ) ), 'the 500 ended claims were dropped, one live claim is kept, got ' . count( pc_claims( $site, 'fr' ) ) );
 pc_check( [ pc_hashes( 1, 'old' )[0] ] === TranslationProxyStorage::claim_segments( $site, 'fr', [ pc_hashes( 1, 'old' )[0] ] ), 'an ended claim can be claimed again' );
 
 // --- The option is bounded ---
 wp_test_reset( [] );
-$flood = pc_hashes( 20500, 'flood' );
+$flood = pc_hashes( 5500, 'flood' );
 TranslationProxyStorage::claim_segments( $site, 'fr', $flood );
-$held = count( get_option( TranslationProxyStorage::claims_key( $site, 'fr' ) ) );
-pc_check( $held <= 20000, "the claims option holds at most 20,000, got $held" );
-pc_check( TranslationProxyStorage::segment_claimed( $site, 'fr', $flood[20499] ), 'the newest claim is kept' );
+$held = count( pc_claims( $site, 'fr' ) );
+pc_check( $held <= 5000, "the claims option holds at most 5,000, got $held" );
+pc_check( TranslationProxyStorage::segment_claimed( $site, 'fr', $flood[5499] ), 'the newest claim is kept' );
 
-// --- Release: many at once, the row goes with the last ---
+// --- Release: many at once ---
 wp_test_reset( [] );
 $h = pc_hashes( 5 );
 TranslationProxyStorage::claim_segments( $site, 'fr', $h );
 TranslationProxyStorage::release_segments( $site, 'fr', [ $h[0], $h[1], $h[2] ] );
 pc_check( ! TranslationProxyStorage::segment_claimed( $site, 'fr', $h[0] ) && TranslationProxyStorage::segment_claimed( $site, 'fr', $h[4] ), 'released segments are free, the others still held' );
 TranslationProxyStorage::release_segments( $site, 'fr', [ $h[3], $h[4] ] );
-pc_check( 0 === pc_rows(), 'the option is deleted with its last claim' );
+pc_check( [] === pc_claims( $site, 'fr' ) && 1 === pc_rows(), 'with the last claim released the one option holds no claim' );
 
 // --- A claim that cannot be stored is reported, not owned ---
 wp_test_reset( [] );
 $GLOBALS['wp_test_option_update_fail'] = true;
 pc_check( null === TranslationProxyStorage::claim_segments( $site, 'fr', pc_hashes( 2 ) ), 'a claim that cannot be stored is null' );
 $GLOBALS['wp_test_option_update_fail'] = false;
+
+// --- Two requests changing the map at the same time never undo each other ---
+// The hook runs another request between this request's read of the map and its write.
+wp_test_reset( [] );
+$key = TranslationProxyStorage::claims_key( $site, 'fr' );
+TranslationProxyStorage::claim_segments( $site, 'fr', [ 'seed' ] );
+$b_claimed = null;
+$GLOBALS['wp_test_after_option_read'][ $key ] = static function () use ( $site, &$b_claimed ): void {
+	$b_claimed = TranslationProxyStorage::claim_segments( $site, 'fr', [ 'b' ] );
+};
+$a_claimed = TranslationProxyStorage::claim_segments( $site, 'fr', [ 'a' ] );
+pc_check( [ 'a' ] === $a_claimed && [ 'b' ] === $b_claimed, 'both requests own what they asked for: ' . wp_json_encode( [ $a_claimed, $b_claimed ] ) );
+pc_check( TranslationProxyStorage::segment_claimed( $site, 'fr', 'a' ) && TranslationProxyStorage::segment_claimed( $site, 'fr', 'b' ) && TranslationProxyStorage::segment_claimed( $site, 'fr', 'seed' ), 'and every claim is still held' );
+pc_check( [] === TranslationProxyStorage::claim_segments( $site, 'fr', [ 'b' ] ), 'so a third request cannot take the segment the second owns' );
+
+// A claim released after a failed push is not brought back by a request that read the map before the release.
+wp_test_reset( [] );
+TranslationProxyStorage::claim_segments( $site, 'fr', [ 'held' ] );
+$GLOBALS['wp_test_after_option_read'][ $key ] = static function () use ( $site ): void {
+	TranslationProxyStorage::release_segments( $site, 'fr', [ 'held' ] );
+};
+pc_check( [ 'other' ] === TranslationProxyStorage::claim_segments( $site, 'fr', [ 'other' ] ), 'the claim made during the release is owned' );
+pc_check( ! TranslationProxyStorage::segment_claimed( $site, 'fr', 'held' ) && TranslationProxyStorage::segment_claimed( $site, 'fr', 'other' ), 'the released claim stays released' );
+pc_check( [ 'held' ] === TranslationProxyStorage::claim_segments( $site, 'fr', [ 'held' ] ), 'and can be claimed again' );
+
+// A release that meets another request's claim keeps it.
+wp_test_reset( [] );
+TranslationProxyStorage::claim_segments( $site, 'fr', [ 'x', 'y' ] );
+$GLOBALS['wp_test_after_option_read'][ $key ] = static function () use ( $site ): void {
+	TranslationProxyStorage::claim_segments( $site, 'fr', [ 'z' ] );
+};
+TranslationProxyStorage::release_segments( $site, 'fr', [ 'x' ] );
+pc_check( ! TranslationProxyStorage::segment_claimed( $site, 'fr', 'x' ) && TranslationProxyStorage::segment_claimed( $site, 'fr', 'y' ) && TranslationProxyStorage::segment_claimed( $site, 'fr', 'z' ), 'a release keeps the claim another request made while it was reading' );
+
+// A request that keeps meeting other changes gives up with a report: it neither loops for good nor claims without storing.
+wp_test_reset( [] );
+TranslationProxyStorage::claim_segments( $site, 'fr', [ 'seed' ] );
+$rivals = 0;
+$rival  = static function () use ( &$rival, &$rivals, $key ): void {
+	++$rivals;
+	$map                   = (array) json_decode( (string) get_option( $key, '' ), true );
+	$map[ 'rival' . $rivals ] = time() + 100;
+	update_option( $key, (string) wp_json_encode( $map ), false );
+	$GLOBALS['wp_test_before_lock_update'] = $rival;
+};
+$GLOBALS['wp_test_before_lock_update'] = $rival;
+$result = TranslationProxyStorage::claim_segments( $site, 'fr', [ 'late' ] );
+unset( $GLOBALS['wp_test_before_lock_update'] );
+pc_check( null === $result && $rivals >= 2 && $rivals <= 20, 'a request met again and again reports that it could not store its claim, after ' . $rivals . ' tries' );
+pc_check( ! TranslationProxyStorage::segment_claimed( $site, 'fr', 'late' ) && TranslationProxyStorage::segment_claimed( $site, 'fr', 'seed' ), 'and nothing of it is stored while every claim already there is kept' );
 
 // --- A persistent object cache keeps the claims out of the database altogether ---
 wp_test_reset( [] );

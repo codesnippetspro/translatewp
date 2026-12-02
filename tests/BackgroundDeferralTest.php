@@ -11,6 +11,7 @@ use TranslateWP\Components\EngineLock;
 use TranslateWP\Components\EngineStep;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\Options;
+use TranslateWP\Components\TranslationProxyStorage;
 use TranslateWP\Functionality\Indexer;
 
 define( 'TRANSLATEWP_ENGINE_TRACE', true );
@@ -118,7 +119,7 @@ for ( $tick = 0; $tick < 4 && $pushed < 28; $tick++ ) {
 }
 $counts = bd_counts( $queue );
 bd_check( 28 === $pushed && 29 === $counts['done'] && 0 === $counts['waiting_push'] && 0 === $counts['pending_push'], 'all 28 background rows are pushed, with the ordinary one all 29 are done, got ' . wp_json_encode( [ $pushed, $counts ] ) );
-bd_check( false === get_option( IndexQueue::HOLD_OPTION, false ), 'the hold is cleared' );
+bd_check( ! $queue->background_held() && 0 === $queue->background_hold_until(), 'the hold is over' );
 bd_check( 0 === bd_attempts( $ids ), 'still no attempt was charged' );
 $jobs = array_values( array_filter( $GLOBALS['wp_test_remote_posts'], static fn( array $r ): bool => '/v1/translation/jobs' === $r['path'] ) );
 bd_check( count( $jobs ) > 0 && 'background_refresh' === ( $jobs[0]['body']['purpose'] ?? '' ), 'and they go as background work' );
@@ -192,6 +193,132 @@ bd_check( $queue->background_hold_until() > time() + 39000, 'and the hold is the
 bd_check( 'push' === $rows[0]['stage'], 'the admin list still shows them in the push stage' );
 $cold = array_values( array_filter( $queue->list_rows(), static fn( array $r ): bool => IndexQueue::STATUS_DONE === $r['status'] ) );
 bd_check( [] === $cold, 'nothing reads as done, so nothing reads as cold to the repair pass' );
+
+// --- A page the site has no saved reading of (a rewarm that read the page into its own row) is read again, not left done ---
+$queue = bd_site();
+$id    = (int) $queue->enqueue_push( bd_row( 7, '' ) );
+$queue->claim_rows( [ $id ] );
+$queue->complete( $id );
+( new \TranslateWP\Functionality\KeepWarm( 'translatewp', '1.0' ) )->rewarm_saved_object( 7, 'post' );
+$claimed = $queue->claim_batch( IndexQueue::STAGE_EXTRACT, 1 );
+$queue->append_extraction( (int) $claimed[0]['id'], json_decode( bd_row( 7 )['payload'], true ), true );
+bd_check( 'background_refresh' === get_post_meta( $id, '_twp_purpose', true ) && null === $queue->finished_read_row( 'post', 7 ), 'the refill carries the background purpose and has no saved reading' );
+$indexer = new Indexer( '', '', $queue, null, false );
+$indexer->drain_tick( 8.0 );
+bd_check( 'done' === get_post_meta( $id, '_twp_status', true ), 'the refill is pushed and done' );
+$job = '00000000-0000-4000-8000-000000000099';
+$GLOBALS['wp_test_job_states'][ $job ]   = 'done';
+$GLOBALS['wp_test_job_failures'][ $job ] = [ 'code' => 'background_deferred', 'retryAfterSeconds' => 3600 ];
+$indexer->poll_remembered_jobs( new \TranslateWP\Components\ReadinessBudget() );
+bd_check( 'pending' === get_post_meta( $id, '_twp_status', true ) && IndexQueue::STAGE_EXTRACT === get_post_meta( $id, '_twp_stage', true ), 'the handed-back page is waiting to be read again, not done: ' . wp_json_encode( bd_counts( $queue ) ) );
+bd_check( 'background_refresh' === get_post_meta( $id, '_twp_purpose', true ), 'as background work' );
+bd_check( 0 === (int) get_post_meta( $id, '_twp_cold_retries', true ) && 0 === (int) get_post_meta( $id, '_twp_dead_retries', true ) && 0 === bd_attempts( [ $id ] ), 'no repair counter or attempt is spent' );
+$claimed = $queue->claim_batch( IndexQueue::STAGE_EXTRACT, 1 );
+bd_check( 1 === count( $claimed ), 'reading the page again is not held back' );
+$queue->append_extraction( (int) $claimed[0]['id'], json_decode( bd_row( 7 )['payload'], true ), true );
+$GLOBALS['wp_test_remote_posts'] = [];
+bd_check( 0 === $indexer->drain_tick( 8.0 )['processed'] && [] === $GLOBALS['wp_test_remote_posts'], 'its translation waits for the hold' );
+update_option( IndexQueue::HOLD_OPTION, time() - 5, false );
+bd_check( 1 === $indexer->drain_tick( 8.0 )['processed'] && 'done' === get_post_meta( $id, '_twp_status', true ), 'and goes when the hold is over' );
+
+// --- Visitor work that takes over a held background row is not held with it, on the cron path or the inline one ---
+$queue = bd_site();
+$row   = bd_row( 22, '' );
+$row['object_type'] = 'miss';
+$id    = (int) $queue->enqueue_push( $row );
+for ( $i = 0; $i < IndexQueue::MAX_ATTEMPTS; $i++ ) {
+	$queue->claim_rows( [ $id ] );
+	$queue->fail( $id, 'job_create_failed' );
+}
+( new Indexer( '', '', $queue, null, false ) )->retry_dead_automatically( 3, 0, time() + 3600 );
+bd_check( 'background_refresh' === get_post_meta( $id, '_twp_purpose', true ), 'the dead visitor row is revived as background work' );
+$GLOBALS['wp_test_translation_job_responses'] = [ bd_deferral( 3600 ) ];
+( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
+$GLOBALS['wp_test_remote_posts'] = [];
+bd_check( [] === $queue->claim_rows( [ $id ] ), 'a held background row is not taken by an inline drain' );
+$visitor = $row;
+unset( $visitor['purpose'] );
+$queue->enqueue_miss_page( $visitor, json_decode( $row['payload'], true ) );
+bd_check( '' === get_post_meta( $id, '_twp_purpose', true ), 'the visitor makes it ordinary work' );
+$result = ( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
+bd_check( 1 === $result['processed'] && 'done' === get_post_meta( $id, '_twp_status', true ), 'and the cron drain pushes it during the hold: ' . wp_json_encode( $result ) );
+$queue = bd_site();
+$row   = bd_row( 23 );
+$row['object_type'] = 'miss';
+$id    = (int) $queue->enqueue_push( $row );
+$queue->hold_background( time() + 3600 );
+bd_check( [] === $queue->claim_rows( [ $id ] ), 'a held background row is not taken inline' );
+$visitor = $row;
+unset( $visitor['purpose'] );
+$queue->enqueue_miss_page( $visitor, json_decode( $row['payload'], true ) );
+$claimed = $queue->claim_rows( [ $id ] );
+bd_check( 1 === count( $claimed ), 'the inline drain takes the row a visitor made ordinary during the hold' );
+
+// --- A hold that ends, or is interrupted in the middle of ending, strands no row: the rows were never moved ---
+$queue = bd_site();
+$ids   = bd_rows( $queue, 3 );
+$queue->hold_background( time() + 3600 );
+update_option( IndexQueue::HOLD_OPTION, time() - 1, false );
+$GLOBALS['wp_test_before_post_meta'] = static function ( int $id, string $key, $value ) {
+	if ( '_twp_stage' === $key ) {
+		throw new RuntimeException( 'a worker interrupted while the hold ended' );
+	}
+};
+$interrupted = false;
+try {
+	( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
+} catch ( RuntimeException $e ) {
+	$interrupted = true;
+}
+unset( $GLOBALS['wp_test_before_post_meta'] );
+bd_check( ! $interrupted, 'ending a hold changes no row, so there is nothing to interrupt' );
+bd_check( array_fill( 0, 3, 'done' ) === array_map( static fn( int $id ): string => (string) get_post_meta( $id, '_twp_status', true ), $ids ), 'the first drain after the hold pushes all three rows' );
+$queue = bd_site();
+$ids   = bd_rows( $queue, 3 );
+$queue->hold_background( time() + 3600 );
+$queue->hold_background( time() + 60 );
+bd_check( $queue->background_hold_until() > time() + 3000, 'a shorter hold does not shorten a hold that is running' );
+bd_check( 3 === bd_counts( $queue )['waiting_push'] && [] === $queue->claim_batch( IndexQueue::STAGE_PUSH, 10 ), 'and the rows stay held' );
+update_option( IndexQueue::HOLD_OPTION, time() - 1, false );
+$queue->hold_background( time() + 7200 );
+bd_check( $queue->background_hold_until() > time() + 7000 && [] === $queue->claim_batch( IndexQueue::STAGE_PUSH, 10 ), 'a hold renewed after it ended holds the rows again' );
+
+// --- A claim released after a failed push is not brought back by another request, so no row is finished for work nobody sent ---
+$queue    = bd_site();
+$site     = '00000000-0000-4000-8000-000000000001';
+$row      = bd_row( 81 );
+$row['page_title'] = '';
+$stamp    = new ReflectionMethod( Indexer::class, 'stamp_hashes' );
+$stamp->setAccessible( true );
+$stamped  = $stamp->invoke( new Indexer( '', '', $queue, null, false ), 'fr', json_decode( $row['payload'], true ) );
+$hash     = $stamped[0]['cache']['hash'];
+$id       = (int) $queue->enqueue_push( $row );
+$queue->claim_rows( [ $id ] );
+TranslationProxyStorage::claim_segments( $site, 'fr', [ $hash ] );
+$key = TranslationProxyStorage::claims_key( $site, 'fr' );
+$GLOBALS['wp_test_after_option_read'][ $key ] = static function () use ( $site, $queue, $id, $hash ): void {
+	TranslationProxyStorage::release_segments( $site, 'fr', [ $hash ] );
+	$queue->fail( $id, 'job_create_failed' );
+};
+TranslationProxyStorage::claim_segments( $site, 'fr', [ 'unrelated' ] );
+$GLOBALS['wp_test_remote_posts'] = [];
+( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
+$paths = array_column( $GLOBALS['wp_test_remote_posts'], 'path' );
+bd_check( 0 === bd_counts( $queue )['translated'], 'the failed row is not translated' );
+bd_check( in_array( '/v1/translation/jobs', $paths, true ), 'it is sent to the service again: ' . wp_json_encode( $paths ) );
+
+// --- A row whose every segment another request holds is finished, but only proven translations make it translated ---
+$queue   = bd_site();
+$row     = bd_row( 82 );
+$row['page_title'] = '';
+$stamped = $stamp->invoke( new Indexer( '', '', $queue, null, false ), 'fr', json_decode( $row['payload'], true ) );
+$id      = (int) $queue->enqueue_push( $row );
+TranslationProxyStorage::claim_segments( $site, 'fr', [ $stamped[0]['cache']['hash'] ] );
+$GLOBALS['wp_test_remote_posts'] = [];
+$result = ( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
+$counts = bd_counts( $queue );
+bd_check( 1 === $result['processed'] && 1 === $counts['done'] && 0 === $counts['translated'] && 1 === $counts['confirming'], 'a row waiting on another request is done and still confirming, not translated: ' . wp_json_encode( $counts ) );
+bd_check( [] === array_filter( array_column( $GLOBALS['wp_test_remote_posts'], 'path' ), static fn( string $path ): bool => false !== strpos( $path, '/translation/jobs' ) ), 'and no job is opened for it' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "BackgroundDeferralTest: {$failures} assertion(s) failed\n" );
