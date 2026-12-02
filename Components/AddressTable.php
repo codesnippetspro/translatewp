@@ -5,7 +5,7 @@ namespace TranslateWP\Components;
 /** The translated page addresses in their own table, one indexed lookup per request. */
 class AddressTable implements AddressStore {
 
-	private const COLUMNS = 'id, locale, object_type, object_id, slug, path_hash, path, status, origin';
+	private const COLUMNS = 'id, locale, object_type, object_id, slug, path_hash, path, status, origin, updated';
 
 	public static function name(): string {
 		global $wpdb;

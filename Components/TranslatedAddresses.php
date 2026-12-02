@@ -286,12 +286,17 @@ class TranslatedAddresses {
 		}
 	}
 
+	/** Keeps the most recently retired old addresses; the one retired longest ago goes first. */
 	private static function trim_redirects( int $object_id, string $locale ): void {
 		$redirects = array_values(
 			array_filter(
 				self::store()->for_object( $object_id, $locale ),
 				static fn ( array $row ): bool => 'redirect' === $row['status']
 			)
+		);
+		usort(
+			$redirects,
+			static fn ( array $a, array $b ): int => [ (string) ( $a['updated'] ?? '' ), (int) $a['id'] ] <=> [ (string) ( $b['updated'] ?? '' ), (int) $b['id'] ]
 		);
 		foreach ( array_slice( $redirects, 0, max( 0, count( $redirects ) - self::MAX_REDIRECTS ) ) as $row ) {
 			self::store()->delete( (int) $row['id'] );

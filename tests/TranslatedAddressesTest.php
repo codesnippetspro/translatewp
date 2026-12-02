@@ -96,8 +96,11 @@ class MemoryAddressStore implements AddressStore {
 		return array_values( array_unique( array_column( array_filter( $this->rows, static fn ( $row ) => 'active' === $row['status'] ), 'locale' ) ) );
 	}
 
+	private int $clock = 0;
+
 	public function save( array $row ): int {
 		++$this->touched;
+		$row['updated']   = sprintf( '%08d', ++$this->clock );
 		$row['object_id'] = (int) $row['object_id'];
 		if ( empty( $row['id'] ) ) {
 			$row['id'] = $this->next++;
@@ -276,6 +279,15 @@ for ( $n = 1; $n <= 7; $n++ ) {
 }
 $redirects = array_filter( $store->rows, static fn ( $row ) => 10 === $row['object_id'] && 'redirect' === $row['status'] );
 assert_same( 5, count( $redirects ), 'At most five old addresses are kept per page and language' );
+
+// --- The old addresses kept are the most recently retired ---
+$store = seed();
+foreach ( [ 'a', 'b', 'c', 'd', 'e', 'f', 'a', 'g' ] as $word ) {
+	TranslatedAddresses::set( 10, 'it', "nome-$word" );
+}
+$kept = array_map( static fn ( $row ) => $row['slug'], array_filter( $store->rows, static fn ( $row ) => 'redirect' === $row['status'] ) );
+sort( $kept );
+assert_same( [ 'nome-a', 'nome-c', 'nome-d', 'nome-e', 'nome-f' ], $kept, 'The address retired longest ago is dropped, not the one retired last' );
 
 // --- Setting an address ---
 $store = seed();
