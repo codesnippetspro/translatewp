@@ -2,6 +2,7 @@
 
 namespace TranslateWP\Functionality;
 
+use TranslateWP\Components\AfterResponse;
 use TranslateWP\Components\PlainText;
 use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\PageCachePurge;
@@ -1350,11 +1351,16 @@ class Indexer {
 
 	/**
 	 * D61: run the inline fast-path for the given rows after the response is
-	 * flushed. FPM-only (fastcgi_finish_request); everywhere else the already
-	 * fired spawn_cron owns the work. Returns the chosen mode for tests.
+	 * flushed, on a server that can flush first (PHP-FPM, LiteSpeed);
+	 * everywhere else the already fired spawn_cron owns the work. Returns the
+	 * chosen mode for tests.
+	 *
+	 * @param int[]         $ids            Queue rows to drain.
+	 * @param callable|null $after_response fn( callable $work ): void; the server's own when null.
 	 */
-	public static function schedule_inline_drain( array $ids ): string {
-		if ( ! function_exists( 'fastcgi_finish_request' ) ) {
+	public static function schedule_inline_drain( array $ids, ?callable $after_response = null ): string {
+		$after_response ??= AfterResponse::runner();
+		if ( null === $after_response ) {
 			return 'cron';
 		}
 
@@ -1362,10 +1368,9 @@ class Indexer {
 			return 'capped';
 		}
 
-		register_shutdown_function(
+		$after_response(
 			static function () use ( $ids ): void {
 				try {
-					fastcgi_finish_request();
 					( new self() )->drain_rows( array_map( 'intval', $ids ) );
 				} finally {
 					self::release_inline_slot();
