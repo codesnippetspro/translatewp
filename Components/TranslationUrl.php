@@ -99,6 +99,36 @@ class TranslationUrl {
 	}
 
 	/**
+	 * The form two addresses of the same page share, whichever side wrote
+	 * them: canonical, default port dropped, percent-escapes decoded and
+	 * Unicode composed (NFC), so a Cyrillic or accented slug written raw,
+	 * percent-encoded or decomposed compares equal.
+	 *
+	 * @param string $url An address.
+	 */
+	public static function match_key( string $url ): string {
+		// Raw Unicode is escaped first so the address parser sees plain ASCII, whichever side wrote it.
+		$escaped   = (string) preg_replace_callback( '/[^\x00-\x7F]+/', static fn( array $match ): string => rawurlencode( $match[0] ), $url );
+		$canonical = self::canonicalize( $escaped );
+		if ( '' === $canonical ) {
+			return '';
+		}
+
+		$canonical = (string) preg_replace( '#^https://([^/:]+):(?:80|443)(?=/|$)#', 'https://$1', $canonical );
+		$decoded   = rawurldecode( $canonical );
+		if ( class_exists( '\Normalizer' ) ) {
+			$composed = \Normalizer::normalize( $decoded, \Normalizer::FORM_C );
+
+			return false === $composed ? $decoded : $composed;
+		}
+
+		// Without the intl extension: compare the letters without their accents, decomposed or not.
+		$bare = (string) preg_replace( '/\p{Mn}+/u', '', $decoded );
+
+		return function_exists( 'remove_accents' ) ? remove_accents( $bare ) : $bare;
+	}
+
+	/**
 	 * A browser also fetches scripts, data, media and robots files from the
 	 * site; a path ending in a file name with an extension (up to 16 letters
 	 * and digits, at least one letter) is never a page,

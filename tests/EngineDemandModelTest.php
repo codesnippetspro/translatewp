@@ -124,7 +124,11 @@ class World {
 		$pages = [];
 		foreach ( $want as $item ) {
 			$this->service_calls++;
-			$effective = 'mixed' === $mode ? [ 'ok', 'ok', 'err500', 'timeout', 'noecho' ][ mt_rand( 0, 4 ) ] : $mode;
+			$effective = 'mixed' === $mode ? [ 'ok', 'ok', 'err500', 'timeout', 'noecho', 'busy' ][ mt_rand( 0, 5 ) ] : $mode;
+			if ( 'busy' === $effective ) {
+				$pages[] = [ 'url' => $item['url'], 'status' => 0, 'error' => 'deferred', 'retryAfter' => 600 ];
+				continue;
+			}
 			if ( 'ok' === $effective ) {
 				$pages[] = [ 'url' => $item['url'], 'status' => 200, 'html' => '<html><body><main><h1>Post title</h1><p>Some words of the post that need translating.</p></main></body></html>' ];
 			} elseif ( 'err500' === $effective ) {
@@ -145,10 +149,13 @@ function options_dump(): string {
  * Runs steps until the ledger and push work are quiet, checking the laws on
  * every step. Returns [ steps, max steps one entry stayed non-terminal ].
  */
-function drive( World $w, string $mode, int $max_steps, ?callable $arrivals = null ): array {
+function drive( World $w, string $mode, int $max_steps, ?callable $arrivals = null, ?int $until = null ): array {
 	$last_want = [];
 	$steps     = 0;
 	for ( $i = 1; $i <= $max_steps; $i++ ) {
+		if ( null !== $until && $w->now >= $until ) {
+			break;
+		}
 		if ( $arrivals ) {
 			$arrivals( $i );
 		}
@@ -195,6 +202,9 @@ function drive( World $w, string $mode, int $max_steps, ?callable $arrivals = nu
 
 function due_work( World $w ): bool {
 	foreach ( DemandReads::ledger()['entries'] as $e ) {
+		if ( in_array( $e['state'], [ DemandReads::QUEUED, DemandReads::WANTED ], true ) && $e['added'] + EngineStep::QUEUE_TTL_SECONDS <= $w->now ) {
+			return true;
+		}
 		if ( ( DemandReads::WANTED === $e['state'] && $e['wanted_at'] + DemandReads::WANT_TIMEOUT_SECONDS <= $w->now ) || ( DemandReads::QUEUED === $e['state'] && $e['not_before'] <= $w->now ) ) {
 			return true;
 		}
@@ -313,6 +323,50 @@ check( [] === DemandReads::ledger()['entries'] && false === get_option( EngineSw
 $before = options_dump();
 $response = EngineStep::run( [ 'pages' => [] ], $w->handoff(), $w->pusher() );
 check( 'done' === $response['state'] && options_dump() === $before, 'an empty engine answers done and writes nothing' );
+
+// --- A service that is busy for an hour: nothing dies, everything is read afterwards ---
+$w = new World( 300 );
+foreach ( [ 7, 8, 9, 17, 18, 19, 27, 28 ] as $id ) {
+	DemandReads::note( $id );
+}
+$started = $w->now;
+[ $busy_steps ] = drive( $w, 'busy', 5000, null, $started + 3700 );
+$ledger = DemandReads::ledger();
+check( 0 === count( array_filter( $ledger['entries'], static fn( array $e ): bool => DemandReads::DEAD === $e['state'] ) ), 'a service busy for an hour kills no entry' );
+check( 0 === count( array_filter( $ledger['entries'], static fn( array $e ): bool => $e['attempts'] > 0 ) ), 'a deferral charges no attempt' );
+check( 0 === $w->handoff_calls, 'nothing is read while the service is busy' );
+drive( $w, 'ok', 3000 );
+check( count( $w->handed ) === 8, 'once the service is free every wanted page is read (' . count( $w->handed ) . ' of 8)' );
+fixed_point( $w, 'busy for an hour' );
+$report[] = "busy for an hour: $busy_steps steps, nothing died, all 8 read afterwards";
+
+// --- A service that stays busy for good: the ledger still ends, with a reason ---
+$w = new World( 300 );
+DemandReads::note( 7 );
+DemandReads::note( 17 );
+drive( $w, 'busy', 20000 );
+$ledger = DemandReads::ledger();
+check( 2 === count( array_filter( $ledger['entries'], static fn( array $e ): bool => DemandReads::DEAD === $e['state'] && 'expired' === $e['reason'] ) ), 'a page the service never gets to expires after three days with a reason' );
+fixed_point( $w, 'busy for good' );
+
+// --- A Cyrillic and an accented slug match the service's percent-encoded answer ---
+$w = new World( 300 );
+$GLOBALS['wp_test_permalinks'][7]  = 'https://example.com/блог/тест/';
+$GLOBALS['wp_test_permalinks'][17] = "https://example.com/cafe\u{0301}/";
+$GLOBALS['wp_test_permalinks'][27] = 'https://example.com/caf%C3%A9/';
+foreach ( [ 7, 17, 27 ] as $id ) {
+	DemandReads::note( $id );
+}
+$response = EngineStep::run( [ 'pages' => [] ], $w->handoff(), $w->pusher() );
+check( 3 === count( $response['want'] ?? [] ), 'three wanted' );
+$echo = [
+	'https://example.com/%D0%B1%D0%BB%D0%BE%D0%B3/%D1%82%D0%B5%D1%81%D1%82/',
+	'https://example.com/cafe%CC%81/',
+	'https://example.com/caf%C3%A9/',
+];
+$pages = array_map( static fn( string $url ): array => [ 'url' => $url, 'status' => 200, 'html' => '<html><body><p>Some words of the post that need translating.</p></body></html>' ], $echo );
+EngineStep::run( [ 'pages' => $pages ], $w->handoff(), $w->pusher() );
+check( isset( $w->handed[7], $w->handed[17], $w->handed[27] ), 'raw, decomposed and percent-encoded slugs all match the service answer' );
 
 // --- Lock busy, pause, kill mid-step ---
 $w = new World( 300 );

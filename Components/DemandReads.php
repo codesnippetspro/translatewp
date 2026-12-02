@@ -144,7 +144,7 @@ class DemandReads {
 				'attempts'   => max( 0, (int) ( $entry['attempts'] ?? 0 ) ),
 				'not_before' => max( 0, (int) ( $entry['not_before'] ?? 0 ) ),
 				'wanted_at'  => max( 0, (int) ( $entry['wanted_at'] ?? 0 ) ),
-				'added'      => max( 0, (int) ( $entry['added'] ?? 0 ) ),
+				'added'      => (int) ( $entry['added'] ?? 0 ) > 0 ? (int) $entry['added'] : EngineLock::now(),
 				'reason'     => (string) ( $entry['reason'] ?? '' ),
 			];
 		}

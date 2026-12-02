@@ -20,6 +20,9 @@ class EngineStep {
 	public const LOCK_SECONDS    = 30;
 	public const STALL_OPTION    = 'translatewp_engine_stall_count';
 	public const STALL_THRESHOLD = 3;
+	public const QUEUE_TTL_SECONDS = 259200;
+	public const MIN_DEFER_SECONDS = 60;
+	public const MAX_DEFER_SECONDS = 3600;
 
 	/**
 	 * Runs one step and answers the contract's shape.
@@ -76,7 +79,19 @@ class EngineStep {
 			}
 		}
 
-		// 2. Wanted entries the service never answered.
+		// 2. Entries that waited too long to ever be read, and wanted entries the service never answered.
+		if ( 0 === $rows ) {
+			foreach ( $ledger['entries'] as $id => $entry ) {
+				if ( self::expired( $entry, $now ) ) {
+					$phase = 'expired';
+					$rows++;
+					$ledger['entries'][ $id ]['state']      = DemandReads::DEAD;
+					$ledger['entries'][ $id ]['wanted_at']  = 0;
+					$ledger['entries'][ $id ]['not_before'] = 0;
+					$ledger['entries'][ $id ]['reason']     = 'expired';
+				}
+			}
+		}
 		if ( 0 === $rows ) {
 			foreach ( $ledger['entries'] as $id => $entry ) {
 				if ( DemandReads::WANTED === $entry['state'] && $entry['wanted_at'] + DemandReads::WANT_TIMEOUT_SECONDS <= $now ) {
@@ -137,6 +152,16 @@ class EngineStep {
 
 	/** An answer for one wanted entry: handed to the queue, or charged. */
 	private static function accept( int $id, array $entry, $page, callable $handoff, int &$handed ): array {
+		if ( is_array( $page ) && 'deferred' === (string) ( $page['error'] ?? '' ) ) {
+			// The service is busy, not the page failing: wait as long as it said, charge nothing.
+			$entry['state']      = DemandReads::QUEUED;
+			$entry['wanted_at']  = 0;
+			$entry['not_before'] = EngineLock::now() + max( self::MIN_DEFER_SECONDS, min( self::MAX_DEFER_SECONDS, (int) ( $page['retry_after'] ?? 0 ) ) );
+			$entry['reason']     = 'deferred';
+
+			return $entry;
+		}
+
 		$html = is_array( $page ) && is_string( $page['html'] ?? null ) ? $page['html'] : '';
 		if ( ! is_array( $page ) || '' === $html || '' !== (string) ( $page['error'] ?? '' ) ) {
 			$reason = is_array( $page ) && '' !== (string) ( $page['error'] ?? '' ) ? sanitize_key( (string) $page['error'] ) : 'empty';
@@ -185,9 +210,9 @@ class EngineStep {
 	}
 
 	private static function wanted_id( array $ledger, string $url ): ?int {
-		$url = self::normalize( $url );
+		$url = TranslationUrl::match_key( $url );
 		foreach ( $ledger['entries'] as $id => $entry ) {
-			if ( DemandReads::WANTED === $entry['state'] && self::normalize( $entry['url'] ) === $url ) {
+			if ( DemandReads::WANTED === $entry['state'] && TranslationUrl::match_key( $entry['url'] ) === $url ) {
 				return (int) $id;
 			}
 		}
@@ -195,13 +220,18 @@ class EngineStep {
 		return null;
 	}
 
-	private static function normalize( string $url ): string {
-		return rtrim( (string) strtok( strtolower( trim( $url ) ), '#' ), '/' );
+
+	private static function expired( array $entry, int $now ): bool {
+		return in_array( $entry['state'], [ DemandReads::QUEUED, DemandReads::WANTED ], true ) && $entry['added'] + self::QUEUE_TTL_SECONDS <= $now;
 	}
 
 	private static function due( array $ledger, int $now ): int {
 		$due = 0;
 		foreach ( $ledger['entries'] as $entry ) {
+			if ( self::expired( $entry, $now ) ) {
+				++$due;
+				continue;
+			}
 			if ( DemandReads::QUEUED === $entry['state'] && $entry['not_before'] <= $now ) {
 				$due++;
 			}

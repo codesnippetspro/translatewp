@@ -66,6 +66,7 @@ class Background extends BaseApiEndpoints {
 				$pages[] = [
 					'url'   => esc_url_raw( $page['url'] ),
 					'error' => sanitize_key( (string) ( $page['error'] ?? '' ) ),
+					'retry_after' => absint( $page['retryAfter'] ?? 0 ),
 					'html'  => strlen( $html ) > self::MAX_PAGE_BYTES ? '' : wp_check_invalid_utf8( $html ),
 				];
 			}
