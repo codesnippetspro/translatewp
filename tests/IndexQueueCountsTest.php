@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 // The queue's counts come from one grouped query instead of loading every row, and are the numbers the row walk gives,
-// set-aside rows left out. Claiming rows reads their meta once.
+// set-aside rows left out.
 
 use TranslateWP\Components\IndexQueue;
 
@@ -90,21 +90,6 @@ qc_check( ! isset( $grouped['xx'] ), 'a language the site does not translate and
 $GLOBALS['wpdb']->last_error = 'forced';
 qc_check( $expected === ( new IndexQueue() )->counts(), 'when the grouped query fails the row walk gives the same counts' );
 $GLOBALS['wpdb']->last_error = '';
-
-// --- Claiming reads the rows' meta once ---
-$ids = [];
-foreach ( [ 'de', 'it', 'de' ] as $language ) {
-	$ids[] = qc_row( $language, 'pending', 'push' );
-}
-$GLOBALS['wp_test_meta_cache_primed'] = [];
-$claimed                              = $queue->claim_rows( $ids );
-qc_check( 3 === count( $claimed ) && $ids === array_column( $claimed, 'id' ), 'the three rows are claimed in order' );
-qc_check( [ [ 'post', $ids ] ] === $GLOBALS['wp_test_meta_cache_primed'], 'their meta is read in one go before the first row is claimed' );
-$GLOBALS['wp_test_meta_cache_primed'] = [];
-$batch                                = $queue->claim_batch( 'push', 5 );
-$batch_ids = array_column( $batch, 'id' );
-qc_check( count( $batch ) > 0 && in_array( [ 'post', $batch_ids ], $GLOBALS['wp_test_meta_cache_primed'], true ), 'a claimed batch reads its rows meta once' );
-qc_check( 2 >= count( $GLOBALS['wp_test_meta_cache_primed'] ), 'and the claimed rows checked for staleness are read once, not one by one' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "IndexQueueCountsTest failed with $failures assertion(s)\n" );

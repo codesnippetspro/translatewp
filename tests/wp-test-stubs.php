@@ -155,8 +155,61 @@ class WP_Testwpdb {
 	private array $prepared_args = [];
 	private string $last_query = '';
 
-	/** Updates the stored test posts the way a posts-table update by ID does. */
+	/** Runs the test's seam, if any, just before a conditional meta write: it can change the row, as another request would. */
+	private function meta_write_seam( string $kind, int $post_id ): void {
+		$seam = $GLOBALS['wp_test_before_meta_write'] ?? null;
+		if ( null !== $seam ) {
+			unset( $GLOBALS['wp_test_before_meta_write'] );
+			$seam( $kind, $post_id );
+		}
+	}
+
+	/** The index of the first stored meta entry of a test post that has this key and, when given, this value. */
+	private function find_meta( int $post_id, string $key, ?string $value ): ?int {
+		$store = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
+		foreach ( $store as $index => $post ) {
+			if ( (int) $post['ID'] !== $post_id ) {
+				continue;
+			}
+			if ( ! array_key_exists( $key, (array) ( $post['meta_input'] ?? [] ) ) ) {
+				return null;
+			}
+			if ( null !== $value && (string) $post['meta_input'][ $key ] !== $value ) {
+				return null;
+			}
+
+			return $index;
+		}
+
+		return null;
+	}
+
+	/** Deletes a stored test meta entry only while it has the value given, as a delete by key and value does. */
+	public function delete( string $table, array $where ): int {
+		if ( $table !== $this->postmeta || ! isset( $where['post_id'], $where['meta_key'], $where['meta_value'] ) ) {
+			return 0;
+		}
+		$index = $this->find_meta( (int) $where['post_id'], (string) $where['meta_key'], (string) $where['meta_value'] );
+		if ( null === $index ) {
+			return 0;
+		}
+		unset( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $index ]['meta_input'][ (string) $where['meta_key'] ] );
+
+		return 1;
+	}
+
+	/** Updates the stored test posts the way a posts-table update by ID does, and a meta entry only while it has the value given. */
 	public function update( string $table, array $data, array $where ): int {
+		if ( $table === $this->postmeta && isset( $where['post_id'], $where['meta_key'], $where['meta_value'] ) ) {
+			$this->meta_write_seam( 'update', (int) $where['post_id'] );
+			$index = $this->find_meta( (int) $where['post_id'], (string) $where['meta_key'], (string) $where['meta_value'] );
+			if ( null === $index ) {
+				return 0;
+			}
+			$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $index ]['meta_input'][ (string) $where['meta_key'] ] = $data['meta_value'];
+
+			return 1;
+		}
 		if ( $table !== $this->posts || ! isset( $where['ID'] ) ) {
 			return 0;
 		}
@@ -248,6 +301,19 @@ class WP_Testwpdb {
 				}
 			}
 			return count( $names );
+		}
+
+		// The conditional reclaim of a stale claim: status back to pending only while the claim time is still the one read.
+		if ( 0 === strpos( $this->last_query, 'UPDATE wp_postmeta s SET s.meta_value' ) ) {
+			[ $to, $post_id, $status_key, $from, , $stamp_key, $stamp ] = $this->prepared_args;
+			$this->meta_write_seam( 'reclaim', (int) $post_id );
+			$status = $this->find_meta( (int) $post_id, (string) $status_key, (string) $from );
+			if ( null === $status || null === $this->find_meta( (int) $post_id, (string) $stamp_key, (string) $stamp ) ) {
+				return 0;
+			}
+			$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $status ]['meta_input'][ (string) $status_key ] = $to;
+
+			return 1;
 		}
 
 		if ( preg_match( '/^UPDATE wp_posts( AS p)? SET (p\.)?post_status/', $this->last_query ) ) {
@@ -392,7 +458,7 @@ class WP_Testwpdb {
 		unset( $output );
 
 		// The queue's grouped count (IndexQueue::count_groups_in_database): the same grouping in PHP over the stored test posts.
-		if ( false !== strpos( $query, 'GROUP BY language, status, stage' ) ) {
+		if ( false !== strpos( $query, 'GROUP BY BINARY language' ) ) {
 			$GLOBALS['wp_test_queue_count_queries'] = (int) ( $GLOBALS['wp_test_queue_count_queries'] ?? 0 ) + 1;
 			$number = static fn ( $value ): bool => (int) ( '' === (string) $value ? 0 : $value ) > 0;
 			$groups = [];
@@ -440,6 +506,13 @@ class WP_Testwpdb {
 
 	public function get_var( string $query ) {
 		unset( $query );
+
+		// The claim time read straight from the database (IndexQueue::reclaim_if_stale).
+		if ( false !== strpos( $this->last_query, 'SELECT meta_value FROM wp_postmeta WHERE post_id' ) ) {
+			$index = $this->find_meta( (int) $this->prepared_args[0], (string) $this->prepared_args[1], null );
+
+			return null === $index ? null : (string) $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $index ]['meta_input'][ (string) $this->prepared_args[1] ];
+		}
 
 		if ( 0 === strpos( $this->last_query, 'SELECT option_value FROM wp_options' ) ) {
 			$name  = (string) $this->prepared_args[0];

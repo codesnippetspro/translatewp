@@ -817,17 +817,11 @@ class IndexQueue {
 	 */
 	public function claim_rows( array $ids ): array {
 		$claimed = [];
-		$ids     = array_map( 'intval', $ids );
-		// One read of the rows' meta instead of one per row.
-		if ( $ids && function_exists( 'update_meta_cache' ) ) {
-			update_meta_cache( 'post', $ids );
-		}
-		foreach ( $ids as $post_id ) {
-			if ( self::STATUS_PENDING !== $this->row_status( $post_id ) ) {
+		foreach ( array_map( 'intval', $ids ) as $post_id ) {
+			if ( ! $this->take_pending_row( $post_id ) ) {
 				continue;
 			}
 
-			update_post_meta( $post_id, self::META_STATUS, self::STATUS_CLAIMED );
 			update_post_meta( $post_id, self::META_CLAIMED_AT, $this->now() );
 			$this->mark_started( (int) $post_id );
 
@@ -882,16 +876,12 @@ class IndexQueue {
 		);
 
 		$claimed = [];
-		if ( $candidates && function_exists( 'update_meta_cache' ) ) {
-			update_meta_cache( 'post', array_map( 'intval', $candidates ) );
-		}
 		foreach ( $candidates as $post_id ) {
 			$post_id = (int) $post_id;
-			if ( self::STATUS_PENDING !== $this->row_status( $post_id ) ) {
+			if ( ! $this->take_pending_row( $post_id ) ) {
 				continue;
 			}
 
-			update_post_meta( $post_id, self::META_STATUS, self::STATUS_CLAIMED );
 			update_post_meta( $post_id, self::META_CLAIMED_AT, $this->now() );
 			$this->mark_started( (int) $post_id );
 
@@ -1862,6 +1852,36 @@ class IndexQueue {
 		return array_values( $groups );
 	}
 
+	/**
+	 * A query that reduces each live queue row to the first stored value of each
+	 * key, the one get_post_meta() returns, so a row with the same key stored
+	 * twice reads as it does everywhere else. A number is true when it is above
+	 * zero, as (int) $value > 0 is.
+	 *
+	 * @param array<string,string> $texts   Column name => meta key, kept as stored.
+	 * @param array<string,string> $numbers Column name => meta key, true when above zero.
+	 */
+	private static function first_values_sql( array $texts, array $numbers ): string {
+		global $wpdb;
+		$keys    = array_merge( array_values( $texts ), array_values( $numbers ) );
+		$in      = implode( ', ', array_map( static fn ( string $key ): string => $wpdb->prepare( '%s', $key ), $keys ) );
+		$columns = [];
+		foreach ( $texts as $alias => $key ) {
+			$columns[] = $wpdb->prepare( "COALESCE(MAX(CASE WHEN x.meta_key = %s THEN x.meta_value END), '') AS {$alias}", $key ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+		foreach ( $numbers as $alias => $key ) {
+			$columns[] = $wpdb->prepare( "(COALESCE(MAX(CASE WHEN x.meta_key = %s THEN CAST(COALESCE(NULLIF(x.meta_value, ''), '0') AS SIGNED) END), 0) > 0) AS {$alias}", $key ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+
+		return 'SELECT p.ID, ' . implode( ', ', $columns )
+			. " FROM {$wpdb->posts} p INNER JOIN ("  // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			. " SELECT m.post_id, m.meta_key, m.meta_value FROM {$wpdb->postmeta} m INNER JOIN ("
+			. " SELECT post_id, meta_key, MIN(meta_id) AS first_id FROM {$wpdb->postmeta} WHERE meta_key IN ({$in}) GROUP BY post_id, meta_key"
+			. ' ) f ON f.first_id = m.meta_id'
+			. ' ) x ON x.post_id = p.ID'
+			. $wpdb->prepare( ' WHERE p.post_type = %s AND p.post_status = %s GROUP BY p.ID', self::POST_TYPE, 'private' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+	}
+
 	/** Null when the database cannot answer, so the caller walks the rows instead. */
 	private function count_groups_in_database(): ?array {
 		global $wpdb;
@@ -1869,26 +1889,21 @@ class IndexQueue {
 			return null;
 		}
 
-		// One pass over the rows' meta: each row is reduced to its seven values first, so a row counts once however many meta rows it has, then the rows are grouped.
-		$text   = static fn ( string $key, string $alias ): string => $wpdb->prepare( "COALESCE(MAX(CASE WHEN m.meta_key = %s THEN m.meta_value END), '') AS {$alias}", $key ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$number = static fn ( string $key, string $alias ): string => $wpdb->prepare( "(COALESCE(MAX(CASE WHEN m.meta_key = %s THEN CAST(COALESCE(NULLIF(m.meta_value, ''), '0') AS UNSIGNED) END), 0) > 0) AS {$alias}", $key ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$keys   = [ self::META_LANGUAGE, self::META_STATUS, self::META_STAGE, self::META_TRANSLATED_AT, self::META_RETRANSLATING, self::META_COLD_RETRIES, self::META_RETRANSLATE ];
-		$in     = implode( ', ', array_map( static fn ( string $key ): string => $wpdb->prepare( '%s', $key ), $keys ) );
-		$inner  = 'SELECT p.ID, ' . implode(
-			', ',
+		$inner = self::first_values_sql(
 			[
-				$text( self::META_LANGUAGE, 'language' ),
-				$text( self::META_STATUS, 'status' ),
-				$text( self::META_STAGE, 'stage' ),
-				$number( self::META_TRANSLATED_AT, 'translated' ),
-				$number( self::META_RETRANSLATING, 'retranslating' ),
-				$number( self::META_COLD_RETRIES, 'cold' ),
-				$number( self::META_RETRANSLATE, 'forced' ),
+				'language' => self::META_LANGUAGE,
+				'status'   => self::META_STATUS,
+				'stage'    => self::META_STAGE,
+			],
+			[
+				'translated'    => self::META_TRANSLATED_AT,
+				'retranslating' => self::META_RETRANSLATING,
+				'cold'          => self::META_COLD_RETRIES,
+				'forced'        => self::META_RETRANSLATE,
 			]
-		)
-			. " FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key IN ({$in})" // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			. $wpdb->prepare( ' WHERE p.post_type = %s AND p.post_status = %s GROUP BY p.ID', self::POST_TYPE, 'private' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-		$sql    = "SELECT language, status, stage, translated, retranslating, cold, forced, COUNT(*) AS total FROM ({$inner}) rows_ GROUP BY language, status, stage, translated, retranslating, cold, forced"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		);
+		// Grouped by the exact bytes, as the PHP counts are: a differently cased or space-padded value is a group of its own.
+		$sql = "SELECT BINARY language AS language, BINARY status AS status, BINARY stage AS stage, translated, retranslating, cold, forced, COUNT(*) AS total FROM ({$inner}) rows_ GROUP BY BINARY language, BINARY status, BINARY stage, translated, retranslating, cold, forced"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- a read-only aggregate over the private queue, built from prepared parts.
 		$rows = $wpdb->get_results( $sql, ARRAY_A );
@@ -1911,6 +1926,68 @@ class IndexQueue {
 		);
 	}
 
+	/**
+	 * Moves a row from pending to claimed only if it is still pending in the
+	 * database at that moment, so two drains can never both own it whatever each
+	 * has cached about it. True when this call took it.
+	 */
+	private function take_pending_row( int $post_id ): bool {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the claim must be a conditional write that no cached read can stand in for.
+		$taken = $wpdb->update(
+			$wpdb->postmeta,
+			[ 'meta_value' => self::STATUS_CLAIMED ], // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			[
+				'post_id'    => $post_id,
+				'meta_key'   => self::META_STATUS, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value' => self::STATUS_PENDING, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			]
+		);
+		wp_cache_delete( $post_id, 'post_meta' );
+
+		return is_int( $taken ) && $taken > 0;
+	}
+
+	/**
+	 * Puts a claimed row back to pending when its claim is older than the cutoff,
+	 * reading the claim time from the database and changing the row only while that
+	 * same claim is still there: a claim renewed by another drain in between stays.
+	 */
+	private function reclaim_if_stale( int $post_id, int $cutoff ): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- an uncached read of the claim time, the authority for the write below.
+		$stamp = $wpdb->get_var( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ORDER BY meta_id ASC LIMIT 1", $post_id, self::META_CLAIMED_AT ) );
+		if ( null === $stamp || (int) $stamp <= 0 || (int) $stamp > $cutoff ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- changes the status only while the claim time is still the one read.
+		$reset = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->postmeta} s SET s.meta_value = %s WHERE s.post_id = %d AND s.meta_key = %s AND s.meta_value = %s AND EXISTS ( SELECT 1 FROM ( SELECT post_id FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s AND meta_value = %s ) held )",
+				self::STATUS_PENDING,
+				$post_id,
+				self::META_STATUS,
+				self::STATUS_CLAIMED,
+				$post_id,
+				self::META_CLAIMED_AT,
+				(string) $stamp
+			)
+		);
+		if ( is_int( $reset ) && $reset > 0 ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- removes that claim time only, not a newer one.
+			$wpdb->delete(
+				$wpdb->postmeta,
+				[
+					'post_id'    => $post_id,
+					'meta_key'   => self::META_CLAIMED_AT, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					'meta_value' => (string) $stamp, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+				]
+			);
+		}
+		wp_cache_delete( $post_id, 'post_meta' );
+	}
+
 	private function reclaim_stale(): void {
 		$cutoff = $this->now() - self::STALE_CLAIM_SECONDS;
 
@@ -1930,16 +2007,8 @@ class IndexQueue {
 			]
 		);
 
-		if ( $claimed_ids && function_exists( 'update_meta_cache' ) ) {
-			update_meta_cache( 'post', array_map( 'intval', $claimed_ids ) );
-		}
 		foreach ( $claimed_ids as $post_id ) {
-			$post_id    = (int) $post_id;
-			$claimed_at = (int) get_post_meta( $post_id, self::META_CLAIMED_AT, true );
-			if ( $claimed_at > 0 && $claimed_at <= $cutoff ) {
-				update_post_meta( $post_id, self::META_STATUS, self::STATUS_PENDING );
-				delete_post_meta( $post_id, self::META_CLAIMED_AT );
-			}
+			$this->reclaim_if_stale( (int) $post_id, $cutoff );
 		}
 	}
 
