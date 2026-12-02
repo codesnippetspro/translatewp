@@ -1,0 +1,328 @@
+<?php
+
+namespace TranslateWP\Components;
+
+use TranslateWP\Functionality\Indexer;
+
+/**
+ * One bounded step of the background engine for the pages search engines
+ * asked for. Progress laws: a step with due work ends with at least one entry
+ * changed (a phase that selects nothing falls through to the next), every
+ * selected entry leaves in a new state or charged with a not-before, entries
+ * are chosen by due time so a charged one goes to the back, three steps that
+ * change nothing while work is due say so (`stalled`), and with all work
+ * finished a step writes nothing.
+ */
+class EngineStep {
+
+	public const MAX_WANT        = 3;
+	public const LOCK            = 'engine_step';
+	public const LOCK_SECONDS    = 30;
+	public const STALL_OPTION    = 'translatewp_engine_stall_count';
+	public const STALL_THRESHOLD = 3;
+
+	/**
+	 * Runs one step and answers the contract's shape.
+	 *
+	 * @param array         $body      The signed request body: `pages` (the service's answers) and `pause`.
+	 * @param callable|null $handoff   Takes (int $post_id, array $entry, array $items): bool, true when the queue took the page.
+	 * @param callable|null $pusher    Takes nothing; returns [ rows changed, rows still pending ] for the push work already in the queue.
+	 */
+	public static function run( array $body = [], ?callable $handoff = null, ?callable $pusher = null ): array {
+		if ( EngineSwitch::off() ) {
+			return self::answer(
+                'paused',
+                [
+					'read' => 0,
+					'push' => 0,
+					'refill' => 0,
+					'visitor' => 0,
+				]
+            );
+		}
+		if ( ! EngineLock::acquire( self::LOCK, self::LOCK_SECONDS ) ) {
+			return self::answer( 'busy', self::pending( DemandReads::ledger(), 0 ) );
+		}
+
+		try {
+			return self::locked( $body, $handoff ?? [ self::class, 'default_handoff' ], $pusher ?? [ self::class, 'default_pusher' ] );
+		} finally {
+			EngineLock::release( self::LOCK );
+		}
+	}
+
+	private static function locked( array $body, callable $handoff, callable $pusher ): array {
+		$now    = EngineLock::now();
+		$ledger = DemandReads::ledger();
+		$before = wp_json_encode( $ledger );
+		$phase  = 'idle';
+		$rows   = 0;
+		$want   = [];
+
+		$due_before = self::due( $ledger, $now );
+
+		// 1. The service's answers for what it was asked to read.
+		$pages = is_array( $body['pages'] ?? null ) ? array_slice( $body['pages'], 0, self::MAX_WANT ) : [];
+		if ( $pages ) {
+			$phase = 'read';
+			$handed = 0;
+			foreach ( $pages as $page ) {
+				$id = self::wanted_id( $ledger, is_array( $page ) ? (string) ( $page['url'] ?? '' ) : '' );
+				if ( null === $id ) {
+					continue;
+				}
+				$rows++;
+				$ledger['entries'][ $id ] = self::accept( $id, $ledger['entries'][ $id ], $page, $handoff, $handed );
+			}
+		}
+
+		// 2. Wanted entries the service never answered.
+		if ( 0 === $rows ) {
+			foreach ( $ledger['entries'] as $id => $entry ) {
+				if ( DemandReads::WANTED === $entry['state'] && $entry['wanted_at'] + DemandReads::WANT_TIMEOUT_SECONDS <= $now ) {
+					$phase = 'unanswered';
+					$rows++;
+					$ledger['entries'][ $id ] = DemandReads::charge( $entry, 'no_answer' );
+				}
+			}
+		}
+
+		// 3. Queued entries that are due, oldest due first, handed to the service.
+		if ( 0 === $rows ) {
+			$queued = array_filter(
+				$ledger['entries'],
+				static fn ( array $entry ): bool => DemandReads::QUEUED === $entry['state'] && $entry['not_before'] <= $now
+			);
+			uasort( $queued, static fn ( array $a, array $b ): int => [ $a['not_before'], $a['added'] ] <=> [ $b['not_before'], $b['added'] ] );
+			foreach ( array_slice( array_keys( $queued ), 0, self::MAX_WANT, true ) as $id ) {
+				$phase = 'want';
+				$rows++;
+				$ledger['entries'][ $id ]['state']     = DemandReads::WANTED;
+				$ledger['entries'][ $id ]['wanted_at'] = $now;
+				$want[]                                 = [ 'url' => $ledger['entries'][ $id ]['url'] ];
+			}
+		}
+
+		// 4. The push work already in the queue.
+		$push_pending = 0;
+		if ( 0 === $rows ) {
+			[ $changed, $push_pending ] = call_user_func( $pusher );
+			if ( $changed > 0 ) {
+				$phase = 'push';
+				$rows  = (int) $changed;
+			}
+		} else {
+			$push_pending = (int) ( call_user_func( $pusher, true )[1] ?? 0 );
+		}
+
+		if ( wp_json_encode( $ledger ) !== $before ) {
+			DemandReads::save( $ledger );
+		}
+
+		$pending  = self::pending( $ledger, $push_pending );
+		$due      = self::due( $ledger, $now );
+		$open     = DemandReads::counts( $ledger );
+		$response = self::answer( ( $due > 0 || $push_pending > 0 || $open[ DemandReads::WANTED ] > 0 ) ? 'more' : 'done', $pending );
+		if ( $want ) {
+			$response['want'] = $want;
+		}
+
+		$next = self::next_due( $ledger, $now );
+		if ( null !== $next && 0 === $due && 0 === $push_pending ) {
+			$response['nextDue'] = $next;
+		}
+
+		return self::watch( $response, $due_before > 0 || $push_pending > 0, $rows, $phase, $ledger, $now );
+	}
+
+	/** An answer for one wanted entry: handed to the queue, or charged. */
+	private static function accept( int $id, array $entry, $page, callable $handoff, int &$handed ): array {
+		$html = is_array( $page ) && is_string( $page['html'] ?? null ) ? $page['html'] : '';
+		if ( ! is_array( $page ) || '' === $html || '' !== (string) ( $page['error'] ?? '' ) ) {
+			$reason = is_array( $page ) && '' !== (string) ( $page['error'] ?? '' ) ? sanitize_key( (string) $page['error'] ) : 'empty';
+
+			return DemandReads::charge( $entry, $reason );
+		}
+
+		try {
+			$items = RenderedPageExtraction::extract( $html );
+		} catch ( \Throwable $error ) {
+			$reason = sanitize_key( $error->getMessage() );
+
+			return DemandReads::charge( $entry, '' === $reason ? 'extract_failed' : $reason );
+		}
+
+		if ( self::already_read( $id ) ) {
+			$entry['state']     = DemandReads::READ;
+			$entry['wanted_at'] = 0;
+			$entry['reason']    = 'already_read';
+
+			return $entry;
+		}
+		if ( ! DemandReads::eligible( $id ) ) {
+			$entry['state']     = DemandReads::DEAD;
+			$entry['wanted_at'] = 0;
+			$entry['reason']    = 'no_longer_eligible';
+
+			return $entry;
+		}
+
+		if ( ! $items || ! call_user_func( $handoff, $id, $entry, $items ) ) {
+			return DemandReads::charge( $entry, $items ? 'handoff_refused' : 'no_text' );
+		}
+
+		$handed++;
+		$entry['state']      = DemandReads::READ;
+		$entry['wanted_at']  = 0;
+		$entry['not_before'] = 0;
+		$entry['reason']     = '';
+
+		return $entry;
+	}
+
+	private static function already_read( int $id ): bool {
+		return DemandReads::queue()->has_read_row( (string) get_post_type( $id ), $id );
+	}
+
+	private static function wanted_id( array $ledger, string $url ): ?int {
+		$url = self::normalize( $url );
+		foreach ( $ledger['entries'] as $id => $entry ) {
+			if ( DemandReads::WANTED === $entry['state'] && self::normalize( $entry['url'] ) === $url ) {
+				return (int) $id;
+			}
+		}
+
+		return null;
+	}
+
+	private static function normalize( string $url ): string {
+		return rtrim( (string) strtok( strtolower( trim( $url ) ), '#' ), '/' );
+	}
+
+	private static function due( array $ledger, int $now ): int {
+		$due = 0;
+		foreach ( $ledger['entries'] as $entry ) {
+			if ( DemandReads::QUEUED === $entry['state'] && $entry['not_before'] <= $now ) {
+				$due++;
+			}
+			if ( DemandReads::WANTED === $entry['state'] && $entry['wanted_at'] + DemandReads::WANT_TIMEOUT_SECONDS <= $now ) {
+				$due++;
+			}
+		}
+
+		return $due;
+	}
+
+	private static function next_due( array $ledger, int $now ): ?int {
+		$next = null;
+		foreach ( $ledger['entries'] as $entry ) {
+			$at = null;
+			if ( DemandReads::QUEUED === $entry['state'] && $entry['not_before'] > $now ) {
+				$at = $entry['not_before'];
+			} elseif ( DemandReads::WANTED === $entry['state'] && $entry['wanted_at'] + DemandReads::WANT_TIMEOUT_SECONDS > $now ) {
+				$at = $entry['wanted_at'] + DemandReads::WANT_TIMEOUT_SECONDS;
+			}
+			if ( null !== $at ) {
+				$next = null === $next ? $at : min( $next, $at );
+			}
+		}
+
+		return $next;
+	}
+
+	private static function pending( array $ledger, int $push ): array {
+		$counts = DemandReads::counts( $ledger );
+
+		return [
+			'read'    => $counts[ DemandReads::QUEUED ] + $counts[ DemandReads::WANTED ],
+			'push'    => $push,
+			'refill'  => 0,
+			'visitor' => 0,
+		];
+	}
+
+	private static function answer( string $state, array $pending ): array {
+		return [
+			'state'   => $state,
+			'pending' => $pending,
+			'v'       => 1,
+		];
+	}
+
+	/**
+	 * Law 4: three steps in a row that changed nothing while work was due
+	 * report a stall. Nothing is written while nothing is due.
+	 */
+	private static function watch( array $response, bool $work_was_due, int $rows, string $phase, array $ledger, int $now ): array {
+		$count = (int) get_option( self::STALL_OPTION, 0 );
+		if ( ! $work_was_due || $rows > 0 ) {
+			if ( 0 !== $count ) {
+				delete_option( self::STALL_OPTION );
+			}
+
+			return self::trace( $response, $phase, $rows );
+		}
+
+		update_option( self::STALL_OPTION, ++$count, false );
+		if ( $count >= self::STALL_THRESHOLD ) {
+			$response['stalled'] = [
+				'phase' => $phase,
+				'rows'  => array_slice( array_keys( array_filter( $ledger['entries'], static fn ( array $entry ): bool => in_array( $entry['state'], [ DemandReads::QUEUED, DemandReads::WANTED ], true ) ) ), 0, 10 ),
+			];
+		}
+
+		return self::trace( $response, $phase, $rows );
+	}
+
+	private static function trace( array $response, string $phase, int $rows ): array {
+		if ( defined( 'TRANSLATEWP_ENGINE_TRACE' ) ) {
+			$response['trace'] = [
+				'phase' => $phase,
+				'rows' => $rows,
+			];
+		}
+
+		return $response;
+	}
+
+	/** The real hand-off: the page becomes a read row with its items, and translation starts from it. */
+	public static function default_handoff( int $post_id, array $entry, array $items ): bool {
+		$type  = (string) get_post_type( $post_id );
+		$queue = DemandReads::queue();
+		$row   = [
+			'object_type' => $type,
+			'object_id'   => $post_id,
+			'url'         => $entry['url'],
+			'page_title'  => PlainText::title( $post_id ),
+			'language'    => IndexQueue::READ_LANGUAGE,
+			'priority'    => Indexer::PRIORITY_DEFAULT,
+		];
+		$queue->enqueue_read( [ $row ] );
+		$id = $queue->read_row_id( $type, $post_id );
+		if ( null === $id || [] === $queue->claim_rows( [ $id ] ) || ! $queue->append_extraction( $id, $items, true ) ) {
+			return false;
+		}
+
+		( new Indexer( '', '', null, null, false ) )->start_translation();
+
+		return true;
+	}
+
+	/** The push work already in the queue is driven by the existing drain; the engine only reports it. */
+	public static function default_pusher( bool $count_only = false ): array {
+		$counts  = DemandReads::queue()->counts();
+		$pending = 0;
+		foreach ( $counts as $language => $row ) {
+			if ( is_array( $row ) && IndexQueue::is_target_row_language( (string) $language ) ) {
+				$pending += (int) ( $row['pending_push'] ?? 0 );
+			}
+		}
+		if ( $count_only || 0 === $pending ) {
+			return [ 0, $pending ];
+		}
+
+		$result = ( new Indexer( '', '', null, null, false ) )->drain_tick();
+
+		return [ (int) ( $result['processed'] ?? 0 ) + (int) ( $result['failed'] ?? 0 ), $pending ];
+	}
+}

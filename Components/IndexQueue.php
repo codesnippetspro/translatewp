@@ -1007,6 +1007,10 @@ class IndexQueue {
 		return $queued;
 	}
 
+	public function read_row_id( string $object_type, int $object_id ): ?int {
+		return $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
+	}
+
 	public function has_read_row( string $object_type, int $object_id ): bool {
 		return null !== $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
 	}

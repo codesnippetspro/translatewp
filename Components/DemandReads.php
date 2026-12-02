@@ -1,0 +1,196 @@
+<?php
+
+namespace TranslateWP\Components;
+
+use TranslateWP\Functionality\Indexer;
+
+/**
+ * The pages a search engine asked for that nothing has read yet, kept in a
+ * small bounded ledger until the engine has had them read and translated.
+ *
+ * Every entry is in exactly one state: queued (waiting its turn), wanted
+ * (handed to the service, answer pending), read (handed to the queue) or
+ * dead (gave up, with a reason). Every non-terminal state has a bounded exit:
+ * a wanted entry that is not answered within WANT_TIMEOUT_SECONDS is charged
+ * like a failure, and a charged entry is dead after MAX_ATTEMPTS.
+ */
+class DemandReads {
+
+	public const OPTION             = 'translatewp_demand_reads';
+	public const DAILY_CAP          = 200;
+	public const MAX_ENTRIES        = 1000;
+	public const MAX_ATTEMPTS       = 4;
+	public const WANT_TIMEOUT_SECONDS = 300;
+	public const KEEP_READ_SECONDS  = 86400;
+	public const KEEP_DEAD_SECONDS  = 604800;
+	public const BACKOFF_SECONDS    = [ 300, 1800, 7200, 21600 ];
+
+	public const QUEUED = 'queued';
+	public const WANTED = 'wanted';
+	public const READ   = 'read';
+	public const DEAD   = 'dead';
+
+	/**
+	 * The queue tests replace.
+	 *
+	 * @var IndexQueue|null
+	 */
+	public static ?IndexQueue $queue = null;
+
+	public static function queue(): IndexQueue {
+		return self::$queue ?? new IndexQueue();
+	}
+
+	/** The service read of unread pages is switched on per site; off until the rollout. */
+	public static function enabled(): bool {
+		if ( defined( 'TRANSLATEWP_DEMAND_READS' ) ) {
+			return (bool) constant( 'TRANSLATEWP_DEMAND_READS' );
+		}
+
+		return (bool) apply_filters( 'translatewp_demand_reads', false );
+	}
+
+	/** A crawler was answered in the original for this page: remember it, once, when it is a page that may be read. */
+	public static function note( int $post_id ): bool {
+		if ( ! self::enabled() || ! self::eligible( $post_id ) ) {
+			return false;
+		}
+
+		$ledger = self::ledger();
+		if ( isset( $ledger['entries'][ $post_id ] ) ) {
+			return false;
+		}
+
+		// Finished entries are dropped only here, when something new arrives, so an engine with nothing to do never writes.
+		$ledger = self::forget_finished( $ledger );
+		if ( count( $ledger['entries'] ) >= self::MAX_ENTRIES ) {
+			return false;
+		}
+
+		$today = gmdate( 'Y-m-d', EngineLock::now() );
+		if ( $ledger['day'] !== $today ) {
+			$ledger['day']   = $today;
+			$ledger['taken'] = 0;
+		}
+		if ( $ledger['taken'] >= self::DAILY_CAP ) {
+			return false;
+		}
+
+		$ledger['taken']++;
+		$ledger['entries'][ $post_id ] = [
+			'url'        => (string) get_permalink( $post_id ),
+			'state'      => self::QUEUED,
+			'attempts'   => 0,
+			'not_before' => 0,
+			'wanted_at'  => 0,
+			'added'      => EngineLock::now(),
+			'reason'     => '',
+		];
+		self::save( $ledger );
+
+		return true;
+	}
+
+	/** Entries that ended their time in the ledger: read ones after a day (the read row remembers them), dead ones after a week. */
+	private static function forget_finished( array $ledger ): array {
+		$now = EngineLock::now();
+		foreach ( $ledger['entries'] as $id => $entry ) {
+			$keep = self::READ === $entry['state'] ? self::KEEP_READ_SECONDS : self::KEEP_DEAD_SECONDS;
+			if ( in_array( $entry['state'], [ self::READ, self::DEAD ], true ) && $entry['added'] + $keep <= $now ) {
+				unset( $ledger['entries'][ $id ] );
+			}
+		}
+
+		return $ledger;
+	}
+
+	/** A published, public, readable page nothing has read yet. */
+	public static function eligible( int $post_id ): bool {
+		if ( $post_id <= 0 || 'publish' !== get_post_status( $post_id ) || PageExclusion::is_excluded( $post_id ) ) {
+			return false;
+		}
+
+		$type = (string) get_post_type( $post_id );
+		if ( ! in_array( $type, ( new Indexer( '', '', null, null, false ) )->indexable_post_types(), true ) ) {
+			return false;
+		}
+
+		$url = get_permalink( $post_id );
+		if ( ! is_string( $url ) || '' === $url || ! TranslationUrl::is_indexable_url( $url ) ) {
+			return false;
+		}
+
+		return ! self::queue()->has_read_row( $type, $post_id );
+	}
+
+	/**
+	 * The stored ledger, read defensively: unknown states become queued, broken entries are dropped.
+	 *
+	 * @return array{entries: array<int, array>, day: string, taken: int}
+	 */
+	public static function ledger(): array {
+		$stored = get_option( self::OPTION, [] );
+		$stored = is_array( $stored ) ? $stored : [];
+
+		$entries = [];
+		foreach ( (array) ( $stored['entries'] ?? [] ) as $id => $entry ) {
+			if ( ! is_array( $entry ) || (int) $id <= 0 ) {
+				continue;
+			}
+			$state = (string) ( $entry['state'] ?? '' );
+			$entries[ (int) $id ] = [
+				'url'        => (string) ( $entry['url'] ?? '' ),
+				'state'      => in_array( $state, [ self::QUEUED, self::WANTED, self::READ, self::DEAD ], true ) ? $state : self::QUEUED,
+				'attempts'   => max( 0, (int) ( $entry['attempts'] ?? 0 ) ),
+				'not_before' => max( 0, (int) ( $entry['not_before'] ?? 0 ) ),
+				'wanted_at'  => max( 0, (int) ( $entry['wanted_at'] ?? 0 ) ),
+				'added'      => max( 0, (int) ( $entry['added'] ?? 0 ) ),
+				'reason'     => (string) ( $entry['reason'] ?? '' ),
+			];
+		}
+
+		return [
+			'entries' => $entries,
+			'day'     => (string) ( $stored['day'] ?? '' ),
+			'taken'   => max( 0, (int) ( $stored['taken'] ?? 0 ) ),
+		];
+	}
+
+	public static function save( array $ledger ): void {
+		update_option( self::OPTION, $ledger, false );
+	}
+
+	/** An entry charged for a failed or unanswered attempt: back-off, or dead at the cap. */
+	public static function charge( array $entry, string $reason ): array {
+		$entry['attempts']++;
+		$entry['wanted_at'] = 0;
+		$entry['reason']    = $reason;
+		if ( $entry['attempts'] >= self::MAX_ATTEMPTS ) {
+			$entry['state']      = self::DEAD;
+			$entry['not_before'] = 0;
+
+			return $entry;
+		}
+
+		$entry['state']      = self::QUEUED;
+		$entry['not_before'] = EngineLock::now() + self::BACKOFF_SECONDS[ min( $entry['attempts'] - 1, count( self::BACKOFF_SECONDS ) - 1 ) ];
+
+		return $entry;
+	}
+
+	/** Counts for the step answer and the Indexing tab. */
+	public static function counts( ?array $ledger = null ): array {
+		$ledger = $ledger ?? self::ledger();
+		$counts = [
+			self::QUEUED => 0,
+			self::WANTED => 0,
+			self::READ => 0,
+			self::DEAD => 0,
+		];
+		foreach ( $ledger['entries'] as $entry ) {
+			$counts[ $entry['state'] ]++;
+		}
+
+		return $counts;
+	}
+}
