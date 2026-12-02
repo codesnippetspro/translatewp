@@ -756,7 +756,11 @@ function get_option( $name, $default = false ) {
 		: $default;
 }
 
-function update_option( $name, $value ) {
+function update_option( $name, $value, $autoload = null ) {
+	if ( ! empty( $GLOBALS['wp_test_option_update_fail'] ) ) {
+		return false;
+	}
+	$GLOBALS['wp_test_option_autoload'][ (string) $name ] = $autoload;
 	$name = wp_test_option_key( (string) $name );
 	if ( 'translatewp_proxy_state_schema_version' === $name ) {
 		$GLOBALS['wp_test_proxy_schema_version'] = $value;
@@ -782,7 +786,9 @@ function delete_option( $name ) {
 		unset( $GLOBALS['wp_test_options_store'][ $key ] );
 		return $existed;
 	}
-	return true;
+	$existed = array_key_exists( (string) $name, $GLOBALS['wp_test_raw_options'] ?? [] );
+	unset( $GLOBALS['wp_test_raw_options'][ (string) $name ] );
+	return $existed;
 }
 
 if ( ! function_exists( 'add_option' ) ) {

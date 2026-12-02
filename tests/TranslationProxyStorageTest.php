@@ -54,12 +54,13 @@ assert_true( true === $other_site, 'Same segment for another site must claim ind
 // --- Claim expiry: expired claims reclaim (TTL = dedupe window) ---
 wp_test_reset( [] );
 TranslationProxyStorage::claim_segment( $site_id, $target_lang, $segment );
-$claim_key = TranslationProxyStorage::segment_claim_key( $site_id, $target_lang, $segment );
+$claims_key = TranslationProxyStorage::claims_key( $site_id, $target_lang );
 assert_true(
-	( $GLOBALS['wp_test_transient_expirations'][ $claim_key ] ?? 0 ) === time() + TranslationProxyDedupe::window_seconds(),
+	( get_option( $claims_key )[ $segment ] ?? 0 ) === time() + TranslationProxyDedupe::window_seconds(),
 	'Claim TTL must equal the dedupe window'
 );
-$GLOBALS['wp_test_transient_expirations'][ $claim_key ] = time() - 1;
+update_option( $claims_key, [ $segment => time() - 1 ], false );
+assert_true( ! TranslationProxyStorage::segment_claimed( $site_id, $target_lang, $segment ), 'An expired claim is no claim' );
 $after_expiry = TranslationProxyStorage::claim_segment( $site_id, $target_lang, $segment );
 assert_true( true === $after_expiry, 'Expired segment claim must allow a new claim' );
 
@@ -70,9 +71,9 @@ assert_wp_error_code( TranslationProxyStorage::claim_segment( $site_id, $target_
 
 // --- Storage failure surfaces as 503 ---
 wp_test_reset( [] );
-$GLOBALS['wp_test_transient_set_fail'] = true;
+$GLOBALS['wp_test_option_update_fail'] = true;
 assert_wp_error_code( TranslationProxyStorage::claim_segment( $site_id, $target_lang, $segment ), 'storage_unavailable' );
-$GLOBALS['wp_test_transient_set_fail'] = false;
+$GLOBALS['wp_test_option_update_fail'] = false;
 
 // --- Rate limit: within limit passes, over limit blocks, keeps counting ---
 wp_test_reset( [] );

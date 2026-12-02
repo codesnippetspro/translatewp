@@ -1062,7 +1062,8 @@ class Indexer {
 		// hash resolves.
 		$site_id = Sites::registered_id();
 		$readiness_items = [];
-		foreach ( $language_rows as &$language_row ) {
+		$claim_keys      = [];
+		foreach ( $language_rows as $row_key => &$language_row ) {
 			if ( self::MISS_OBJECT_TYPE === (string) ( $language_row['object_type'] ?? '' ) ) {
 				$readiness_items[ (int) $language_row['id'] ] = $language_row['items'];
 				continue;
@@ -1083,20 +1084,38 @@ class Indexer {
 			if ( ! empty( $language_row['retranslate'] ) ) {
 				continue;
 			}
-			$owned = [];
-			foreach ( $language_row['items'] as $item ) {
+			$claim_keys[] = $row_key;
+		}
+		unset( $language_row );
+
+		// One claim for the whole batch: the segments of every row, in order. A segment already held, or met earlier in the batch,
+		// stays out of this one.
+		$hashes = [];
+		foreach ( $claim_keys as $row_key ) {
+			foreach ( $language_rows[ $row_key ]['items'] as $item ) {
 				$hash = is_array( $item ) ? (string) ( $item['cache']['hash'] ?? '' ) : '';
 				if ( '' !== $hash ) {
-					$claim = TranslationProxyDedupe::claim_segment( $site_id, $language, $hash );
-					if ( is_wp_error( $claim ) && 'duplicate_segment' === $claim->get_error_code() ) {
+					$hashes[] = $hash;
+				}
+			}
+		}
+		$free = TranslationProxyDedupe::claim_segments( $site_id, $language, $hashes );
+		// Claims that could not be stored do not hold anything back: every segment goes.
+		$free = array_flip( null === $free ? $hashes : $free );
+		foreach ( $claim_keys as $row_key ) {
+			$owned = [];
+			foreach ( $language_rows[ $row_key ]['items'] as $item ) {
+				$hash = is_array( $item ) ? (string) ( $item['cache']['hash'] ?? '' ) : '';
+				if ( '' !== $hash ) {
+					if ( ! isset( $free[ $hash ] ) ) {
 						continue;
 					}
+					unset( $free[ $hash ] );
 				}
 				$owned[] = $item;
 			}
-			$language_row['items'] = $owned;
+			$language_rows[ $row_key ]['items'] = $owned;
 		}
-		unset( $language_row );
 
 		$batch_items = [];
 		$page_titles = [];
@@ -1281,13 +1300,14 @@ class Indexer {
 	 * visitor miss can re-enqueue the segments after the row fails.
 	 */
 	private function release_row_claims( string $language, array $items ): void {
-		$site_id = Sites::registered_id();
+		$hashes = [];
 		foreach ( $items as $item ) {
 			$hash = (string) ( $item['cache']['hash'] ?? '' );
 			if ( '' !== $hash ) {
-				TranslationProxyDedupe::release_segment( $site_id, $language, $hash );
+				$hashes[] = $hash;
 			}
 		}
+		TranslationProxyDedupe::release_segments( Sites::registered_id(), $language, $hashes );
 	}
 
 	/**
