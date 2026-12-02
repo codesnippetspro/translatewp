@@ -100,6 +100,23 @@ class MemoryAddressStore implements AddressStore {
 		return array_values( array_unique( array_column( array_filter( $this->rows, static fn ( $row ) => 'active' === $row['status'] ), 'locale' ) ) );
 	}
 
+	public $before_activate = null;
+
+	public function activate_if_absent( array $row ): ?int {
+		++$this->touched;
+		if ( null !== $this->before_activate ) {
+			$hook                  = $this->before_activate;
+			$this->before_activate = null;
+			$hook();
+		}
+		foreach ( $this->rows as $existing ) {
+			if ( (int) $existing['object_id'] === (int) $row['object_id'] && $existing['locale'] === $row['locale'] && 'active' === $existing['status'] ) {
+				return null;
+			}
+		}
+		return $this->save( [ 'status' => 'active' ] + $row );
+	}
+
 	public $before_swap = null;
 
 	public function swap_suggestion( int $id, string $from, string $to ): bool {
@@ -790,6 +807,29 @@ $store->before_swap = static function () use ( &$rival ): void {
 $mine = TranslatedAddresses::accept_suggestion( 10, 'it', 'candidate-d' );
 assert_same( [ true, false ], [ $rival['ok'] ?? null, $mine['ok'] ], 'when two clicks race for the same suggestion exactly one applies it' );
 assert_same( 'candidate-d', TranslatedAddresses::path_of( 10, 'it' ), 'and the address is the one that was shown' );
+
+// --- A first address is written only while the page has none ---
+$store  = seed();
+$filled = TranslatedAddresses::fill( 10, 'it', 'Chi Siamo' );
+assert_same( [ true, 'chi-siamo' ], [ $filled['ok'], TranslatedAddresses::path_of( 10, 'it' ) ], 'A page with no address gets its first one' );
+$again = TranslatedAddresses::fill( 10, 'it', 'altro' );
+assert_same( [ false, 'exists', 'chi-siamo' ], [ $again['ok'], $again['error'] ?? '', TranslatedAddresses::path_of( 10, 'it' ) ], 'and a page that has one keeps it' );
+assert_same( 0, count( array_filter( $store->rows, static fn ( $row ) => 10 === $row['object_id'] && 'redirect' === $row['status'] ) ), 'nothing was turned into a redirect' );
+$store = seed();
+$rival = null;
+$store->before_activate = static function () use ( &$rival ): void {
+	$rival = TranslatedAddresses::set( 10, 'it', 'first-auto', 'ai' );
+};
+$mine = TranslatedAddresses::fill( 10, 'it', 'second-auto' );
+assert_same( [ true, false, 'exists' ], [ $rival['ok'] ?? null, $mine['ok'], $mine['error'] ?? '' ], 'When another writer installs an address between the check and the write, the first fill gives way' );
+assert_same( [ 'first-auto', 0 ], [ TranslatedAddresses::path_of( 10, 'it' ), count( array_filter( $store->rows, static fn ( $row ) => 'redirect' === $row['status'] ) ) ], 'its address stays and nothing was replaced or redirected' );
+$store->rows = [];
+TranslatedAddresses::set( 12, 'it', 'contatti', 'ai' );
+TranslatedAddresses::set( 12, 'it', 'recapiti', 'ai' );
+$store->rows[ array_key_first( array_filter( $store->rows, static fn ( $row ) => 'recapiti' === $row['slug'] ) ) ]['status'] = 'redirect';
+$store->rows[ array_key_first( array_filter( $store->rows, static fn ( $row ) => 'contatti' === $row['slug'] ) ) ]['status'] = 'redirect';
+$back = TranslatedAddresses::fill( 12, 'it', 'contatti' );
+assert_same( [ true, 'contatti' ], [ $back['ok'], TranslatedAddresses::path_of( 12, 'it' ) ], 'A page whose old address is the one asked for gets it back as its first' );
 
 // --- An edit screen can read every language of a page ---
 $store = seed();

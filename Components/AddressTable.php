@@ -115,6 +115,52 @@ class AddressTable implements AddressStore {
 		return is_array( $locales ) ? array_map( 'strval', $locales ) : [];
 	}
 
+	public function activate_if_absent( array $row ): ?int {
+		global $wpdb;
+
+		$now    = gmdate( 'Y-m-d H:i:s' );
+		$object = (int) $row['object_id'];
+		$locale = (string) $row['locale'];
+
+		// The check and the write are one statement, so a competing writer cannot slip an address in between.
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
+		if ( ! empty( $row['id'] ) ) {
+			$written = $wpdb->query(
+				$wpdb->prepare(
+					'UPDATE ' . self::name() . " SET slug = %s, path = %s, status = 'active', origin = %s, suggestion = '', updated = %s WHERE id = %d AND status <> 'active' AND NOT EXISTS ( SELECT 1 FROM ( SELECT id FROM " . self::name() . " WHERE object_type = 'post' AND object_id = %d AND locale = %s AND status = 'active' LIMIT 1 ) AS taken )",
+					(string) $row['slug'],
+					(string) $row['path'],
+					(string) $row['origin'],
+					$now,
+					(int) $row['id'],
+					$object,
+					$locale
+				)
+			);
+
+			return false === $written ? 0 : ( 1 === (int) $written ? (int) $row['id'] : null );
+		}
+
+		$written = $wpdb->query(
+			$wpdb->prepare(
+				'INSERT INTO ' . self::name() . " ( locale, object_type, object_id, slug, path_hash, path, status, origin, suggestion, created, updated ) SELECT %s, 'post', %d, %s, %s, %s, 'active', %s, '', %s, %s FROM DUAL WHERE NOT EXISTS ( SELECT 1 FROM " . self::name() . " WHERE object_type = 'post' AND object_id = %d AND locale = %s AND status = 'active' )",
+				$locale,
+				$object,
+				(string) $row['slug'],
+				(string) $row['path_hash'],
+				(string) $row['path'],
+				(string) $row['origin'],
+				$now,
+				$now,
+				$object,
+				$locale
+			)
+		);
+		// phpcs:enable
+
+		return false === $written ? 0 : ( 1 === (int) $written ? (int) $wpdb->insert_id : null );
+	}
+
 	public function swap_suggestion( int $id, string $from, string $to ): bool {
 		global $wpdb;
 

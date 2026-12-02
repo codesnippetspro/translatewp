@@ -358,6 +358,28 @@ class TranslatedAddresses {
 		return $result;
 	}
 
+	/**
+	 * Gives a page its first address in a language: written only while the page
+	 * has none, and the check is part of the write. When another writer got
+	 * there first, nothing is replaced and the answer is `exists`, so the caller
+	 * can offer its candidate as a suggestion instead.
+	 */
+	public static function fill( int $object_id, string $locale, string $slug, string $origin = 'ai' ): array {
+		$post = self::eligible( $object_id, $locale, $origin );
+		if ( is_array( $post ) ) {
+			return $post;
+		}
+
+		$result = self::write( $post, $locale, $slug, $origin, false, true );
+		if ( ! empty( $result['ok'] ) ) {
+			self::remember_locale( $locale );
+			self::refresh_descendants( $post, $locale );
+		}
+		self::forget();
+
+		return $result;
+	}
+
 	/** What set() would answer for the address, with nothing written: the path it would take or the reason it would be refused. */
 	public static function check( int $object_id, string $locale, string $slug, string $origin = 'manual' ): array {
 		$post = self::eligible( $object_id, $locale, $origin );
@@ -365,7 +387,7 @@ class TranslatedAddresses {
 		return is_array( $post ) ? $post : self::write( $post, $locale, $slug, $origin, true );
 	}
 
-	private static function write( object $post, string $locale, string $slug, string $origin, bool $dry = false ): array {
+	private static function write( object $post, string $locale, string $slug, string $origin, bool $dry = false, bool $fill_only = false ): array {
 		$slug = self::slugify( $slug );
 		if ( '' === $slug ) {
 			return self::error( 'empty_slug' );
@@ -394,6 +416,9 @@ class TranslatedAddresses {
 				$active = $row;
 			}
 		}
+		if ( $fill_only && null !== $active ) {
+			return self::error( 'exists' );
+		}
 		if ( null !== $active && 'manual' === $active['origin'] && 'manual' !== $origin ) {
 			return self::error( 'manual_kept' );
 		}
@@ -416,21 +441,24 @@ class TranslatedAddresses {
 			];
 		}
 
-		$saved = $store->save(
-			[
-				'slug'       => $slug,
-				'path'       => $path,
-				'status'     => 'active',
-				'origin'     => $origin,
-				'suggestion' => '',
-			] + ( $existing ?? [] ) + [
-				'locale'    => $locale,
-				'object_id' => $id,
-				'path_hash' => $hash,
-			]
-		);
+		$row   = [
+			'slug'       => $slug,
+			'path'       => $path,
+			'status'     => 'active',
+			'origin'     => $origin,
+			'suggestion' => '',
+		] + ( $existing ?? [] ) + [
+			'locale'    => $locale,
+			'object_id' => $id,
+			'path_hash' => $hash,
+		];
+		$saved = $fill_only ? $store->activate_if_absent( $row ) : $store->save( $row );
+		if ( null === $saved ) {
+			return self::error( 'exists' );
+		}
 		if ( 0 === $saved ) {
-			return self::error( 'write_failed' );
+			// A competing writer that got in first can make this write fail; what it wrote stays.
+			return self::error( $fill_only && null !== self::active_row( $id, $locale ) ? 'exists' : 'write_failed' );
 		}
 
 		if ( null !== $active ) {
