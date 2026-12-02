@@ -28,6 +28,9 @@ class TranslationFingerprint {
 	public const CONTEXT_KIND_ALT       = 'alt';
 	public const CONTEXT_KIND_ATTRIBUTE = 'attribute';
 
+	// The words of a page's web address: asked for by the site itself, never by a visitor's browser, and kept apart from ordinary text in every cache.
+	public const CONTEXT_KIND_ADDRESS = 'address';
+
 	private const JSON_ENCODE_OPTIONS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
 
 	public static function allowed_context_kinds(): array {
@@ -40,6 +43,11 @@ class TranslationFingerprint {
 
 	public static function is_allowed_context_kind( string $context_kind ): bool {
 		return in_array( $context_kind, self::allowed_context_kinds(), true );
+	}
+
+	/** The kinds the site asks for on its own behalf: the visitor kinds and the words of an address. */
+	public static function is_site_context_kind( string $context_kind ): bool {
+		return self::is_allowed_context_kind( $context_kind ) || self::CONTEXT_KIND_ADDRESS === $context_kind;
 	}
 
 	public static function compute_hash(

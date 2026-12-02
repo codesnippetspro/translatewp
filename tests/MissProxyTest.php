@@ -565,6 +565,28 @@ foreach ( [ 'report_misses', 'enqueue_misses' ] as $method ) {
 }
 assert_true( $enqueue_results['report_misses'] === $enqueue_results['enqueue_misses'], 'Both methods must queue identical work and return identical counts' );
 
+// --- The words of an address are asked for by the site itself, never by a visitor's browser ---
+$address_item = [
+	'groupId'       => 'group-address',
+	'markerPayload' => '⟪twp_pro_0001⟫about us',
+	'contextKey'    => 'seo:slug',
+	'contextKind'   => 'address',
+	'neighbours'    => [ 'before' => 'About our team' ],
+];
+foreach ( [ 'report_misses', 'enqueue_misses' ] as $method ) {
+	wp_test_reset( $connected_options );
+	update_option( 'translatewp_index_reported_languages', [ 'es' ] );
+	$jobs   = new TranslationJobs( 'translatewp', '0.0.0-test' );
+	$result = $jobs->$method( make_request( 'POST', [ 'language' => 'es', 'items' => [ $address_item ] ] ) );
+	$queued = array_values( array_filter( $GLOBALS['wp_test_inserted_posts'], static fn( $post ) => 'twp_index_item' === ( $post['post_type'] ?? '' ) ) );
+	assert_true( ( 'enqueue_misses' === $method ? 1 : 0 ) === count( $queued ), $method . ': an address wording is queued only when the site asks for it, got ' . count( $queued ) );
+}
+assert_true(
+	TranslationFingerprint::compute_hash( '⟪twp_pro_0001⟫about us', 'en', 'es', 'address', [] ) !== TranslationFingerprint::compute_hash( '⟪twp_pro_0001⟫about us', 'en', 'es', 'attribute', [] ),
+	'An address wording and the same words as ordinary text never share a fingerprint'
+);
+assert_true( ! TranslationFingerprint::is_allowed_context_kind( 'address' ) && TranslationFingerprint::is_site_context_kind( 'address' ), 'The address kind is the site\'s own, not a visitor kind' );
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "MissProxyTest: {$failures} assertion(s) failed\n" );
 	exit( 1 );

@@ -241,6 +241,32 @@ assert_true( ' 14,50' === TranslationStore::translated_string( ' 14,50', ' 14,50
 assert_true( '14,50 al mese' === TranslationStore::translated_string( '14,50 per month', '14,50 per month', $price_url, 'it', $price_id ), 'Mixed price text still uses its translation' );
 assert_true( $stored_prices === get_post_meta( $price_id, TranslationStore::POST_META_KEY, true )['it']['map'], 'Ignoring corrupted rows does not delete stored data' );
 
+// --- The words of an address are stored apart from the page's own text ---
+wp_test_reset( connected_options() );
+$contact_id  = make_post( 'page', 'Contact' );
+$contact_url = 'https://example.com/contact/';
+$GLOBALS['wp_test_url_to_postid'][ $contact_url ] = $contact_id;
+$GLOBALS['wp_test_permalinks'][ $contact_id ]      = $contact_url;
+new TranslationStoreSync();
+$marker = "\u{27EA}twp_pro_0001\u{27EB}";
+TranslationStore::record_pending( $contact_url, $contact_id, 'it', 'en-us', [ [ 'hash' => 'normal-hash', 'markerPayload' => $marker . 'contact us' ] ] );
+TranslationStore::resolve_pending( $contact_url, $contact_id, 'it', static fn() => [ 'normal-hash' => $marker . 'Contattaci per maggiori informazioni' ] );
+TranslationStore::record_pending( $contact_url, $contact_id, 'it', 'en-us', [ [ 'hash' => 'address-hash', 'markerPayload' => $marker . 'contact us', 'kind' => 'address' ] ] );
+$stored = 0;
+add_action( 'translatewp_pro_translation_stored', static function () use ( &$stored ): void {
+	++$stored;
+} );
+TranslationStore::resolve_pending( $contact_url, $contact_id, 'it', static fn() => [ 'address-hash' => $marker . 'contatti' ] );
+assert_true( [ 'contact us' => 'Contattaci per maggiori informazioni' ] === TranslationStore::for_url( $contact_url, 'it', $contact_id ), 'An address answer never changes the page\'s own translated text, got ' . wp_json_encode( TranslationStore::for_url( $contact_url, 'it', $contact_id ) ) );
+assert_true( 'Contattaci per maggiori informazioni' === TranslationStore::translated_string( 'contact us', 'contact us', $contact_url, 'it', $contact_id ), 'and the ordinary reader still gets the ordinary text' );
+assert_true( 'contatti' === TranslationStore::translated_address( '', 'contact us', $contact_url, 'it', $contact_id ), 'The address answer is read from its own store' );
+assert_true( 'contatti' === apply_filters( 'translatewp_pro_translated_address', '', 'contact   us', 'it', $contact_id ), 'through its own filter, whitespace aside' );
+assert_true( '' === TranslationStore::translated_address( '', 'contact us', $contact_url, 'de', $contact_id ), 'and only in its own language' );
+assert_true( 1 <= $stored, 'The page announces that its last pending segment is stored, address wordings included' );
+assert_true( '' === TranslationStore::translated_address( '', 'something else', $contact_url, 'it', $contact_id ), 'An address wording that was never asked for reads as nothing' );
+$stored_entry = get_post_meta( $contact_id, TranslationStore::POST_META_KEY, true )['it'];
+assert_true( [] === $stored_entry['pending'] && [] === $stored_entry['address_hashes'], 'Nothing stays pending once both are stored' );
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "TranslationStoreTest: {$failures} assertion(s) failed\n" );
 	exit( 1 );

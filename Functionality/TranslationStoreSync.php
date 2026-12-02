@@ -37,6 +37,7 @@ class TranslationStoreSync {
 		unset( $plugin_name, $plugin_version );
 
 		add_filter( 'translatewp_pro_translated_string', [ $this, 'translated_string' ], 10, 4 );
+		add_filter( 'translatewp_pro_translated_address', [ $this, 'translated_address' ], 10, 4 );
 		add_action( 'translatewp_index_rows_pushed', [ $this, 'record_pushed_rows' ], 10, 3 );
 		add_action( self::BACKFILL_HOOK, [ $this, 'run_backfill' ] );
 		add_action( 'admin_init', [ $this, 'maybe_schedule_backfill' ] );
@@ -66,6 +67,28 @@ class TranslationStoreSync {
 		$url = $queried_object_id > 0 ? LanguageUrl::source( (string) get_permalink( $queried_object_id ) ) : $this->current_url();
 
 		return TranslationStore::translated_string( $string, (string) $source_string, $url, (string) $locale, $queried_object_id );
+	}
+
+	/**
+	 * The stored translation of the words of a page's address, from the store
+	 * kept apart from the page's own text; the passed value when there is none.
+	 *
+	 * @param mixed  $string        Current value.
+	 * @param string $source_string The address words.
+	 * @param string $locale        Target locale.
+	 * @param mixed  $object_id     The page the address belongs to.
+	 */
+	public function translated_address( $string, $source_string = '', $locale = '', $object_id = null ) {
+		if ( ! is_string( $string ) ) {
+			return $string;
+		}
+
+		$post_id = is_numeric( $object_id ) ? (int) $object_id : 0;
+		if ( $post_id <= 0 ) {
+			return $string;
+		}
+
+		return TranslationStore::translated_address( $string, (string) $source_string, LanguageUrl::source( (string) get_permalink( $post_id ) ), (string) $locale, $post_id );
 	}
 
 	/**
@@ -119,6 +142,7 @@ class TranslationStoreSync {
 				$segments[] = [
 					'hash'          => $hash,
 					'markerPayload' => $payload,
+					'kind'          => (string) ( $item['contextKind'] ?? '' ),
 				];
 			}
 
