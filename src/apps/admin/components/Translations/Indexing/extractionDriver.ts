@@ -362,7 +362,7 @@ export async function extractRowItems(
         let authenticated = false;
         try {
             try {
-                response = await fetch(url, { credentials: 'omit', signal: controller.signal });
+                response = await fetch(url, { credentials: 'omit', signal: controller.signal, ...(anonymousOnly ? { cache: 'no-store' as const } : {}) });
             } catch (error) {
                 if (anonymousOnly || !(error instanceof TypeError)) throw error;
                 authenticated = true;

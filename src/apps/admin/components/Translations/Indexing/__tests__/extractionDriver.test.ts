@@ -355,6 +355,18 @@ describe('extractRowItems', () =>
         expect(fetchMock).toHaveBeenCalledWith(ROW.url, expect.objectContaining({ credentials: 'omit' }));
     });
 
+    it('reads a shop page past every cache, and leaves other pages to the browser cache', async () =>
+    {
+        const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200, text: async () => '<html><body><p>Your cart is empty</p></body></html>' });
+        globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+        await extractRowItems({ ...ROW, anonymousOnly: true });
+        await extractRowItems(ROW);
+
+        expect(fetchMock).toHaveBeenNthCalledWith(1, ROW.url, expect.objectContaining({ credentials: 'omit', cache: 'no-store' }));
+        expect(fetchMock.mock.calls[1][1]).not.toHaveProperty('cache');
+    });
+
     it('does not retry a shop page with the session after a network error either', async () =>
     {
         const fetchMock = jest.fn().mockRejectedValue(new TypeError('Failed to fetch'));
