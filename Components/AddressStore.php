@@ -23,6 +23,12 @@ interface AddressStore {
 	/** The languages that have at least one active address. */
 	public function active_locales(): array;
 
+	/** Turns every active address into a redirect; the number of rows changed, null when the write failed. */
+	public function retire_active(): ?int;
+
+	/** The pairs [ object id, locale ] that hold more than $limit redirects. */
+	public function crowded( int $limit ): array;
+
 	/** Inserts a row without an id, updates one with an id; returns the id, 0 when the write failed. */
 	public function save( array $row ): int;
 

@@ -14,6 +14,7 @@ class TranslatedAddresses {
 	public const OPTION        = 'translatewp_translated_addresses';
 	public const SCHEMA_OPTION = 'translatewp_addresses_db';
 	public const LOCALES_OPTION = 'translatewp_address_locales';
+	public const RETURNED_OPTION = 'translatewp_addresses_returned';
 	public const SINCE_OPTION   = 'translatewp_addresses_since';
 
 	private const SCHEMA        = '2';
@@ -57,9 +58,48 @@ class TranslatedAddresses {
 		return '1' === (string) get_option( self::OPTION, '' );
 	}
 
+	/** Whether addresses were returned to the originals: the switch is off and the stored addresses redirect. */
+	public static function returned(): bool {
+		return ! self::enabled() && '1' === (string) get_option( self::RETURNED_OPTION, '' );
+	}
+
+	/**
+	 * Turns translated addresses off for good: every translated address
+	 * becomes a permanent redirect to the page's folder and source address,
+	 * the most recent five kept per page and language. Pages are read at their
+	 * original addresses from then on; the redirects keep the links already
+	 * known working.
+	 *
+	 * @return array{ok: bool, redirected?: int, error?: string}
+	 */
+	public static function return_to_source(): array {
+		$redirected = 0;
+		if ( self::installed() ) {
+			$retired = self::store()->retire_active();
+			if ( null === $retired ) {
+				return self::error( 'write_failed' );
+			}
+
+			$redirected = $retired;
+			foreach ( self::store()->crowded( self::MAX_REDIRECTS ) as [ $object_id, $locale ] ) {
+				self::trim_redirects( (int) $object_id, (string) $locale );
+			}
+			update_option( self::RETURNED_OPTION, '1', true );
+			delete_option( self::LOCALES_OPTION );
+		}
+
+		self::set_enabled( false );
+
+		return [
+			'ok'         => true,
+			'redirected' => $redirected,
+		];
+	}
+
 	public static function set_enabled( bool $on ): void {
 		update_option( self::OPTION, $on ? '1' : '', true );
 		if ( $on ) {
+			delete_option( self::RETURNED_OPTION );
 			self::install();
 			if ( 0 === (int) get_option( self::SINCE_OPTION, 0 ) ) {
 				update_option( self::SINCE_OPTION, time(), true );
@@ -598,7 +638,7 @@ class TranslatedAddresses {
 	 */
 	public static function match( string $locale, string $rest ): ?array {
 		$normal = self::normalise( $rest );
-		if ( '' === $normal || ! self::enabled() ) {
+		if ( '' === $normal || ! ( self::enabled() || self::returned() ) ) {
 			return null;
 		}
 
@@ -616,13 +656,13 @@ class TranslatedAddresses {
 		$hash = md5( $locale . '|' . $normal );
 		if ( ! array_key_exists( $locale . $hash, self::$matched ) ) {
 			$row = self::store()->find( $locale, $hash );
-			if ( null !== $row && PageExclusion::is_excluded( (int) $row['object_id'] ) ) {
+			if ( null !== $row && ( PageExclusion::is_excluded( (int) $row['object_id'] ) || ( 'active' === $row['status'] && ! self::enabled() ) ) ) {
 				$row = null;
 			}
 			if ( null !== $row ) {
 				$row = self::settled( $row, $locale, $normal );
 			}
-			$current = null !== $row && 'active' !== $row['status'] ? self::active_row( (int) $row['object_id'], $locale ) : $row;
+			$current = null !== $row && 'active' !== $row['status'] ? self::redirect_target( $row, $locale ) : $row;
 			self::$matched[ $locale . $hash ] = null === $row || null === $current ? null : [
 				'object_id' => (int) $row['object_id'],
 				'status'    => (string) $row['status'],
@@ -631,6 +671,17 @@ class TranslatedAddresses {
 		}
 
 		return self::$matched[ $locale . $hash ];
+	}
+
+	/** Where an old address leads: the page's current address, or after a return to the originals its folder and source address (null when that is the address itself). */
+	private static function redirect_target( array $row, string $locale ): ?array {
+		if ( ! self::returned() ) {
+			return self::active_row( (int) $row['object_id'], $locale );
+		}
+
+		$source = trim( self::source_rest( (int) $row['object_id'] ), '/' );
+
+		return '' === $source || self::normalise( $source ) === self::normalise( (string) $row['path'] ) ? null : [ 'path' => $source ];
 	}
 
 	/**

@@ -100,6 +100,44 @@ class MemoryAddressStore implements AddressStore {
 		return array_values( array_unique( array_column( array_filter( $this->rows, static fn ( $row ) => 'active' === $row['status'] ), 'locale' ) ) );
 	}
 
+	public bool $fail_retire = false;
+
+	public function retire_active(): ?int {
+		++$this->touched;
+		if ( $this->fail_retire ) {
+			return null;
+		}
+		$changed = 0;
+		foreach ( $this->rows as $id => $row ) {
+			if ( 'active' === $row['status'] ) {
+				$this->rows[ $id ]['status']     = 'redirect';
+				$this->rows[ $id ]['suggestion'] = '';
+				$this->rows[ $id ]['updated']    = sprintf( '%08d', ++$this->clock );
+				++$changed;
+			}
+		}
+		return $changed;
+	}
+
+	public function crowded( int $limit ): array {
+		++$this->touched;
+		$counts = [];
+		foreach ( $this->rows as $row ) {
+			if ( 'redirect' === $row['status'] ) {
+				$key = $row['object_id'] . '|' . $row['locale'];
+				$counts[ $key ] = ( $counts[ $key ] ?? 0 ) + 1;
+			}
+		}
+		$pairs = [];
+		foreach ( $counts as $key => $count ) {
+			if ( $count > $limit ) {
+				[ $object_id, $locale ] = explode( '|', $key );
+				$pairs[]                = [ (int) $object_id, $locale ];
+			}
+		}
+		return $pairs;
+	}
+
 	private int $clock = 0;
 
 	public function save( array $row ): int {
@@ -757,6 +795,54 @@ TranslatedAddresses::forget_object( 12 );
 assert_same( [], $store->rows, 'The addresses of a deleted page go with it' );
 TranslatedAddresses::uninstall();
 assert_same( true, $store->dropped, 'The table is dropped on uninstall' );
+
+// --- Returning to the original addresses ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo' );
+TranslatedAddresses::set( 10, 'it', 'chi-siamo-nuovo' );
+TranslatedAddresses::set( 12, 'it', 'contacts' );
+for ( $n = 1; $n <= 6; $n++ ) {
+	TranslatedAddresses::set( 13, 'it', "lavora-$n" );
+}
+TranslatedAddresses::set( 10, 'de', 'ueber-uns' );
+assert_same( 5, count( array_filter( $store->rows, static fn ( $row ) => 13 === $row['object_id'] && 'redirect' === $row['status'] ) ), 'A page keeps five old addresses and one in use' );
+$result = TranslatedAddresses::return_to_source();
+assert_same( [ true, 4 ], [ $result['ok'], $result['redirected'] ], 'Returning to the originals says how many addresses now redirect' );
+assert_same( [ false, true ], [ TranslatedAddresses::enabled(), TranslatedAddresses::returned() ], 'The switch is off and the return is remembered' );
+assert_same( 0, count( array_filter( $store->rows, static fn ( $row ) => 'active' === $row['status'] ) ), 'no address is in use any more' );
+assert_same( [ 'redirect', '/about/', '/about/' ], [ LanguageUrl::locate( '/it/chi-siamo/' )['address'], LanguageUrl::locate( '/it/chi-siamo/' )['canonical'], LanguageUrl::locate( '/it/chi-siamo/' )['path'] ], 'An address known before leads to the page at its folder and source address' );
+$routing = routing( '/it/chi-siamo-nuovo/page/2/?x=1' );
+$routing->route( true );
+assert_same( 'https://example.com/it/about/page/2/?x=1', $routing->address_redirect(), 'and answers 301 to it, with the page number and the query' );
+$routing = routing( '/de/ueber-uns/' );
+$routing->route( true );
+assert_same( 'https://example.com/de/about/', $routing->address_redirect(), 'in every language' );
+$routing = routing( '/it/about/' );
+$routing->route( true );
+assert_same( '', $routing->address_redirect(), 'while the folder and source address itself answers as it is' );
+$routing = routing( '/it/lavora-6/' );
+$routing->route( true );
+assert_same( 'https://example.com/it/jobs/', $routing->address_redirect(), 'The last five addresses of a page redirect' );
+assert_same( [ 'source', '/lavora-1/' ], [ LanguageUrl::locate( '/it/lavora-1/' )['address'], LanguageUrl::locate( '/it/lavora-1/' )['path'] ], 'and the one retired longest ago is gone' );
+$routing = routing( '/it/contacts/' );
+$routing->route( true );
+assert_same( [ '', '/contacts/' ], [ $routing->address_redirect(), LanguageUrl::locate( '/it/contacts/' )['path'] ], 'An address that is the folder and source address already does not redirect to itself' );
+assert_same( [ false, 'https://example.com/it/about/', [] ], [ TranslatedAddresses::has_any( 'it' ), LanguageUrl::localize( 'https://example.com/about/', 'it', 10 ), TranslatedAddresses::page_context() ], 'Links, hreflang and the browser go back to folder plus source address' );
+TranslatedAddresses::set( 13, 'it', 'nuovo' );
+assert_same( 'source', LanguageUrl::locate( '/it/nuovo/' )['address'], 'An address set after the return is not served while the switch is off' );
+TranslatedAddresses::set_enabled( true );
+assert_same( [ true, false ], [ TranslatedAddresses::enabled(), TranslatedAddresses::returned() ], 'Turning the switch on again ends the return' );
+
+// A site that never had the table, and a write that fails, leave nothing half done.
+$store = seed();
+delete_option( TranslatedAddresses::SCHEMA_OPTION );
+$store->touched = 0;
+assert_same( [ true, 0, false, 0 ], [ TranslatedAddresses::return_to_source()['ok'], TranslatedAddresses::return_to_source()['redirected'], TranslatedAddresses::returned(), $store->touched ], 'Without the table the switch goes off and nothing is read or marked' );
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo' );
+$store->fail_retire = true;
+$failed             = TranslatedAddresses::return_to_source();
+assert_same( [ false, 'write_failed', true, false ], [ $failed['ok'], $failed['error'] ?? '', TranslatedAddresses::enabled(), TranslatedAddresses::returned() ], 'A failed write changes nothing: the switch stays on, no return is recorded' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "TranslatedAddressesTest failed with $failures assertion(s)\n" );

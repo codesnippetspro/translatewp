@@ -115,6 +115,22 @@ class AddressTable implements AddressStore {
 		return is_array( $locales ) ? array_map( 'strval', $locales ) : [];
 	}
 
+	public function retire_active(): ?int {
+		global $wpdb;
+
+		$changed = $wpdb->query( $wpdb->prepare( 'UPDATE ' . self::name() . " SET status = 'redirect', suggestion = '', updated = %s WHERE status = 'active'", gmdate( 'Y-m-d H:i:s' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+
+		return false === $changed ? null : (int) $changed;
+	}
+
+	public function crowded( int $limit ): array {
+		global $wpdb;
+
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT object_id, locale FROM ' . self::name() . " WHERE object_type = 'post' AND status = 'redirect' GROUP BY object_id, locale HAVING COUNT(*) > %d", $limit ), ARRAY_N ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+
+		return array_map( static fn ( array $row ): array => [ (int) $row[0], (string) $row[1] ], is_array( $rows ) ? $rows : [] );
+	}
+
 	public function save( array $row ): int {
 		global $wpdb;
 

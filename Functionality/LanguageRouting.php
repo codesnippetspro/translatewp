@@ -174,7 +174,7 @@ class LanguageRouting {
 	public function address_redirect(): string {
 		$locale = LanguageUrl::requested_locale();
 		$slug   = LanguageUrl::slug_of( $locale );
-		if ( '' === $slug || ! TranslatedAddresses::enabled() ) {
+		if ( '' === $slug || ! ( TranslatedAddresses::enabled() || TranslatedAddresses::returned() ) ) {
 			return '';
 		}
 
@@ -193,7 +193,7 @@ class LanguageRouting {
 				: '';
 		}
 
-		if ( ! is_singular() || is_preview() || '' === TranslatedAddresses::path_of( (int) get_queried_object_id(), $locale ) ) {
+		if ( ! TranslatedAddresses::enabled() || ! is_singular() || is_preview() || '' === TranslatedAddresses::path_of( (int) get_queried_object_id(), $locale ) ) {
 			return '';
 		}
 
