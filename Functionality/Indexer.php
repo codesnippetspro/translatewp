@@ -1244,11 +1244,14 @@ class Indexer {
 			$base_body['retranslate'] = true;
 		}
 
-		$batch_body = apply_filters(
-			'translatewp_translation_batch_request_body',
-			$base_body,
-			$job_id,
-			$language
+		$batch_body = self::hosted_only(
+			apply_filters(
+				'translatewp_translation_batch_request_body',
+				$base_body,
+				$job_id,
+				$language
+			),
+			$purpose
 		);
 
 		$pushed = TranslationProRetry::post(
@@ -1729,6 +1732,15 @@ class Indexer {
 		);
 	}
 
+	/** Background work runs on the hosted model, so the site's own provider key is not sent with it. */
+	private static function hosted_only( array $body, ?string $purpose ): array {
+		if ( self::BACKGROUND_PURPOSE === $purpose ) {
+			unset( $body['byok'] );
+		}
+
+		return $body;
+	}
+
 	/**
 	 * Opens a job for the language. On failure the reason names what the
 	 * service said: a used-up plan allowance, an hourly cap, or a plain
@@ -1748,7 +1760,7 @@ class Indexer {
 		if ( null !== $purpose ) {
 			$request['purpose'] = $purpose;
 		}
-		$job_body = apply_filters( 'translatewp_translation_job_request_body', $request );
+		$job_body = self::hosted_only( apply_filters( 'translatewp_translation_job_request_body', $request ), $purpose );
 
 		$response = TranslationProRetry::post(
 			'/v1/translation/jobs',
