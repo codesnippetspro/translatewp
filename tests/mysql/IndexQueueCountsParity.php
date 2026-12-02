@@ -74,7 +74,7 @@ function ref_counts( PDO $pdo ): array {
     $m = fn ( $k ) => $meta[ $k ] ?? '';
     $lang = (string) $m( '_twp_language' );
     if ( ! IndexQueue::is_target_row_language( $lang ) ) continue;
-    $c[ $lang ] ??= [ 'total' => 0, 'done' => 0, 'dead' => 0, 'pending_extract' => 0, 'pending_push' => 0, 'translated' => 0, 'confirming' => 0, 'repairing' => 0, 'retranslating' => 0 ];
+    $c[ $lang ] ??= [ 'total' => 0, 'done' => 0, 'dead' => 0, 'pending_extract' => 0, 'pending_push' => 0, 'waiting_push' => 0, 'translated' => 0, 'confirming' => 0, 'repairing' => 0, 'retranslating' => 0 ];
     $c[ $lang ]['total']++;
     $s = (string) $m( '_twp_status' );
     if ( 'done' === $s ) { $c[ $lang ]['done']++;

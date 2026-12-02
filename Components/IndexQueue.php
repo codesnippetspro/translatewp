@@ -25,6 +25,8 @@ class IndexQueue {
 
 	public const STAGE_EXTRACT = 'extract';
 	public const STAGE_PUSH    = 'push';
+	// The time background work is held until, set when the service answers with a deferral.
+	public const HOLD_OPTION = 'translatewp_background_hold';
 	// A page read from the site and held until languages are chosen.
 	public const STAGE_READ    = 'read';
 	public const READ_LANGUAGE = '';
@@ -55,6 +57,7 @@ class IndexQueue {
 	private const META_CLAIMED_AT  = '_twp_claimed_at';
 	private const META_STARTED_AT  = '_twp_started_at';
 	private const META_RETRANSLATE = '_twp_retranslate';
+	private const META_PURPOSE     = '_twp_purpose';
 	private const META_UPDATED_AT  = '_twp_updated_at';
 	private const META_COLD_RETRIES = '_twp_cold_retries';
 	private const META_COLD_EXHAUSTED = '_twp_cold_exhausted';
@@ -65,6 +68,8 @@ class IndexQueue {
 	private const META_RETRANSLATING = '_twp_retranslating';
 	// A read row re-queued because its page changed; its next reading is translated.
 	private const META_TRANSLATE_ON_READ = '_twp_translate_on_read';
+	// Its value when somebody asked for the re-reading; an automatic one holds its purpose instead.
+	private const TRANSLATE_ON_READ_ASKED = '1';
 	// The lexicon and localizer versions a finished row was translated under.
 	private const META_LEXICON_VERSION   = '_twp_lexicon_version';
 	private const META_LOCALIZER_VERSION = '_twp_localizer_version';
@@ -270,6 +275,7 @@ class IndexQueue {
 				update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
 				update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 				update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
+				delete_post_meta( $existing_id, self::META_PURPOSE );
 				update_post_meta( $existing_id, self::META_URL, (string) $row['url'] );
 				update_post_meta( $existing_id, self::META_PAGE_TITLE, (string) ( $row['page_title'] ?? '' ) );
 				delete_post_meta( $existing_id, self::META_CLAIMED_AT );
@@ -287,11 +293,22 @@ class IndexQueue {
 		return $inserted;
 	}
 
+	/** What the next pass of a row is for: the purpose an automatic producer names, none for work somebody asked for. */
+	private function mark_purpose( int $id, string $purpose ): void {
+		if ( '' === $purpose ) {
+			delete_post_meta( $id, self::META_PURPOSE );
+		} else {
+			update_post_meta( $id, self::META_PURPOSE, $purpose );
+		}
+	}
+
 	/**
 	 * Rewarm path (save_post): revive done/dead rows for a changed object.
 	 * Rows that never existed stay absent — the miss path serves that
 	 * content on first visit. Live pending/claimed rows stay untouched, and so
 	 * do rows last indexed at or after $modified_at (the object's last save).
+	 * A row's `purpose` says what the revived pass is for; none means work
+	 * somebody asked for.
 	 */
 	public function enqueue_rewarm( array $rows, int $modified_at = 0 ): int {
 		$inserted = 0;
@@ -321,6 +338,7 @@ class IndexQueue {
 			update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
 			update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 			update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
+			$this->mark_purpose( $existing_id, (string) ( $row['purpose'] ?? '' ) );
 			update_post_meta( $existing_id, self::META_URL, (string) $row['url'] );
 			delete_post_meta( $existing_id, self::META_CLAIMED_AT );
 			delete_post_meta( $existing_id, self::META_STARTED_AT );
@@ -377,7 +395,7 @@ class IndexQueue {
 							self::META_FAIL_REASON => '',
 							self::META_RETRANSLATE => 1,
 							self::META_RETRANSLATING => 1,
-						],
+						] + ( '' !== (string) ( $row['purpose'] ?? '' ) ? [ self::META_PURPOSE => (string) $row['purpose'] ] : [] ),
 					],
 					false
 				);
@@ -389,6 +407,7 @@ class IndexQueue {
 			}
 
 			update_post_meta( $existing_id, self::META_RETRANSLATE, 1 );
+			$this->mark_purpose( $existing_id, (string) ( $row['purpose'] ?? '' ) );
 			update_post_meta( $existing_id, self::META_RETRANSLATING, 1 );
 			if ( empty( $row['self_heal'] ) ) {
 				delete_post_meta( $existing_id, self::META_COLD_RETRIES );
@@ -682,7 +701,7 @@ class IndexQueue {
 						self::META_ATTEMPTS    => 0,
 						self::META_FAIL_REASON => '',
 						self::META_RETRANSLATE => 0,
-					],
+					] + ( '' !== (string) ( $row['purpose'] ?? '' ) ? [ self::META_PURPOSE => (string) $row['purpose'] ] : [] ),
 				],
 				false
 			);
@@ -712,6 +731,11 @@ class IndexQueue {
 		update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
 		update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 		update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
+		if ( '' !== (string) ( $row['purpose'] ?? '' ) ) {
+			update_post_meta( $existing_id, self::META_PURPOSE, (string) $row['purpose'] );
+		} else {
+			delete_post_meta( $existing_id, self::META_PURPOSE );
+		}
 		update_post_meta( $existing_id, self::META_PAGE_TITLE, (string) ( $row['page_title'] ?? '' ) );
 		delete_post_meta( $existing_id, self::META_CLAIMED_AT );
 		delete_post_meta( $existing_id, self::META_STARTED_AT );
@@ -773,6 +797,8 @@ class IndexQueue {
 			],
 			true
 		);
+		// A visitor's groups are waiting in this row now: it is no longer background work.
+		delete_post_meta( $existing_id, self::META_PURPOSE );
 
 		return is_wp_error( $updated ) ? false : (int) $existing_id;
 	}
@@ -815,10 +841,46 @@ class IndexQueue {
 	 * Claim exactly the given pending rows (D61 inline fast-path: only the
 	 * requesting visitor's own segments, never a full tick).
 	 */
-	public function claim_rows( array $ids ): array {
+	/**
+	 * Holds the work the site makes for itself (the rows that carry a purpose)
+	 * until $until, after the service said it will not take it before then:
+	 * those rows stay as they are, counted as waiting, and nothing is charged
+	 * to them. The hold is only a time; no row is changed, so a row that
+	 * somebody takes over, or a hold that ends, needs no restoring. Work
+	 * somebody asked for is not held.
+	 */
+	public function hold_background( int $until ): void {
+		update_option( self::HOLD_OPTION, max( $until, (int) get_option( self::HOLD_OPTION, 0 ) ), false );
+	}
+
+	/** Whether background work is held now. */
+	public function background_held(): bool {
+		return (int) get_option( self::HOLD_OPTION, 0 ) > $this->now();
+	}
+
+	/** The time the hold ends, 0 when there is none. */
+	public function background_hold_until(): int {
+		$until = (int) get_option( self::HOLD_OPTION, 0 );
+
+		return $until > $this->now() ? $until : 0;
+	}
+
+	/** Where a row is: its page, its language, its address and place in the line. */
+	public function row_identity( int $id ): array {
+		return [
+			'id'          => $id,
+			'object_type' => (string) get_post_meta( $id, self::META_OBJECT_TYPE, true ),
+			'object_id'   => (int) get_post_meta( $id, self::META_OBJECT_ID, true ),
+			'language'    => (string) get_post_meta( $id, self::META_LANGUAGE, true ),
+			'url'         => (string) get_post_meta( $id, self::META_URL, true ),
+			'priority'    => (int) get_post_meta( $id, self::META_PRIORITY, true ),
+		];
+	}
+
+	public function claim_rows( array $ids, ?string $stage = null ): array {
 		$claimed = [];
 		foreach ( array_map( 'intval', $ids ) as $post_id ) {
-			if ( ! $this->take_pending_row( $post_id ) ) {
+			if ( $this->is_held( $post_id ) || ! $this->take_pending_row( $post_id, $stage ) ) {
 				continue;
 			}
 
@@ -837,10 +899,18 @@ class IndexQueue {
 				'payload'     => self::decode_payload( (string) get_post_field( 'post_content', $post_id ) ),
 				'attempts'    => (int) get_post_meta( $post_id, self::META_ATTEMPTS, true ),
 				'retranslate' => (int) get_post_meta( $post_id, self::META_RETRANSLATE, true ) > 0,
+				'purpose'     => (string) get_post_meta( $post_id, self::META_PURPOSE, true ),
 			];
 		}
 
 		return $claimed;
+	}
+
+	/** A push row of background work while the service has it held back; reading a page for it is never held. */
+	private function is_held( int $post_id ): bool {
+		return self::STAGE_PUSH === (string) get_post_meta( $post_id, self::META_STAGE, true )
+			&& '' !== (string) get_post_meta( $post_id, self::META_PURPOSE, true )
+			&& $this->background_held();
 	}
 
 	/**
@@ -849,6 +919,23 @@ class IndexQueue {
 	 */
 	public function claim_batch( string $stage, int $limit ): array {
 		$this->reclaim_stale();
+
+		$meta_query = [
+			[
+				'key'   => self::META_STATUS,
+				'value' => self::STATUS_PENDING,
+			],
+			[
+				'key'   => self::META_STAGE,
+				'value' => $stage,
+			],
+		];
+		if ( self::STAGE_PUSH === $stage && $this->background_held() ) {
+			$meta_query[] = [
+				'key'     => self::META_PURPOSE,
+				'compare' => 'NOT EXISTS',
+			];
+		}
 
 		$candidates = get_posts(
 			[
@@ -862,23 +949,14 @@ class IndexQueue {
 					'ID'             => 'ASC',
 				],
 				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded private queue, admin/cron context.
-				'meta_query'     => [
-					[
-						'key'   => self::META_STATUS,
-						'value' => self::STATUS_PENDING,
-					],
-					[
-						'key'   => self::META_STAGE,
-						'value' => $stage,
-					],
-				],
+				'meta_query'     => $meta_query,
 			]
 		);
 
 		$claimed = [];
 		foreach ( $candidates as $post_id ) {
 			$post_id = (int) $post_id;
-			if ( ! $this->take_pending_row( $post_id ) ) {
+			if ( ! $this->take_pending_row( $post_id, $stage ) ) {
 				continue;
 			}
 
@@ -897,6 +975,7 @@ class IndexQueue {
 				'payload'     => self::decode_payload( (string) get_post_field( 'post_content', $post_id ) ),
 				'attempts'    => (int) get_post_meta( $post_id, self::META_ATTEMPTS, true ),
 				'retranslate' => (int) get_post_meta( $post_id, self::META_RETRANSLATE, true ) > 0,
+				'purpose'     => (string) get_post_meta( $post_id, self::META_PURPOSE, true ),
 			];
 		}
 
@@ -1011,6 +1090,111 @@ class IndexQueue {
 		return $queued;
 	}
 
+	public function read_row_id( string $object_type, int $object_id ): ?int {
+		return $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
+	}
+
+	private static function engine_extract_meta( string $purpose ): array {
+		return [
+			[
+				'key' => self::META_STAGE,
+				'value' => self::STAGE_EXTRACT,
+			],
+			[
+				'relation' => 'OR',
+				[
+					'key' => self::META_TRANSLATE_ON_READ,
+					'value' => $purpose,
+				],
+				[
+					'key' => self::META_PURPOSE,
+					'value' => $purpose,
+				],
+			],
+		];
+	}
+
+	public function engine_extracts( string $purpose, string|array $status, int $limit, array $exclude = [], ?int $object_id = null, bool $count = false, array $represented = [] ): \WP_Query {
+		$meta_query   = self::engine_extract_meta( $purpose );
+		$meta_query[] = [
+			'key'     => self::META_STATUS,
+			'value'   => (array) $status,
+			'compare' => 'IN',
+		];
+		if ( $exclude ) {
+			$meta_query[] = [
+				'key' => self::META_OBJECT_ID,
+				'value' => $exclude,
+				'compare' => 'NOT IN',
+			];
+		}
+		if ( null !== $object_id ) {
+			$meta_query[] = [
+				'key' => self::META_OBJECT_ID,
+				'value' => $object_id,
+			];
+		}
+		$oldest_claim = self::STATUS_CLAIMED === $status && null === $object_id;
+
+		return new \WP_Query(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => $limit,
+				'orderby'        => $oldest_claim ? [
+					'meta_value_num' => 'ASC',
+					'ID' => 'ASC',
+				] : 'ID',
+				'order'          => 'ASC',
+				'fields'         => 'ids',
+				'post__not_in'   => $represented,
+				'no_found_rows'  => ! $count || null !== $object_id,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- narrow private-queue queries; only the oldest live claim is needed.
+				'meta_key'       => $oldest_claim ? self::META_CLAIMED_AT : '',
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+				'meta_query'     => $meta_query,
+			]
+		);
+	}
+
+	public function claim_due( int $id ): int {
+		$claimed_at = (int) get_post_meta( $id, self::META_CLAIMED_AT, true );
+
+		return ( $claimed_at > 0 ? $claimed_at : $this->now() ) + self::STALE_CLAIM_SECONDS;
+	}
+
+	public function fail_engine_extract( int $id, array $entry ): void {
+		if ( ! $this->set_status_if( $id, self::STATUS_PENDING, self::STATUS_DEAD, self::STAGE_EXTRACT ) ) {
+			return;
+		}
+
+		update_post_meta( $id, self::META_ATTEMPTS, $entry['attempts'] );
+		update_post_meta( $id, self::META_FAIL_REASON, $entry['reason'] );
+		update_post_meta( $id, self::META_UPDATED_AT, $this->now() );
+	}
+
+	/** The finished read row of a page, with its items; null while it is missing or not yet read. */
+	public function finished_read_row( string $object_type, int $object_id ): ?array {
+		$id = $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
+
+		return null !== $id && $this->is_finished_read_row( $id ) ? $this->read_row( $id ) : null;
+	}
+
+	/** Where a page's read row is: none, pending (waiting to be claimed), claimed, read (extraction stored) or dead. */
+	public function read_state( string $object_type, int $object_id ): string {
+		$id = $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
+		if ( null === $id ) {
+			return 'none';
+		}
+		if ( $this->is_finished_read_row( $id ) ) {
+			return 'read';
+		}
+
+		$status = $this->row_status( $id );
+
+		return self::STATUS_DEAD === $status ? 'dead' : ( self::STATUS_CLAIMED === $status ? 'claimed' : 'pending' );
+	}
+
 	public function has_read_row( string $object_type, int $object_id ): bool {
 		return null !== $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
 	}
@@ -1088,7 +1272,7 @@ class IndexQueue {
 	 * (its last save), and true when a new reading is queued or already under
 	 * way.
 	 */
-	public function reread_for_rewarm( string $object_type, int $object_id, string $url, string $page_title, int $modified_at ): ?bool {
+	public function reread_for_rewarm( string $object_type, int $object_id, string $url, string $page_title, int $modified_at, string $purpose = '' ): ?bool {
 		$read_id = $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
 		if ( null === $read_id ) {
 			return null;
@@ -1113,24 +1297,28 @@ class IndexQueue {
 			);
 		}
 
-		update_post_meta( $read_id, self::META_TRANSLATE_ON_READ, 1 );
+		// The mark says what the translation that follows the reading is for.
+		update_post_meta( $read_id, self::META_TRANSLATE_ON_READ, '' === $purpose ? self::TRANSLATE_ON_READ_ASKED : $purpose );
 
 		return true;
 	}
 
 	/**
 	 * The read row just finished reading when its page was queued by a
-	 * rewarm, with the rewarm mark cleared; null for any other row.
+	 * rewarm, with the rewarm mark cleared and the purpose it was made for
+	 * (empty when somebody asked); null for any other row.
 	 */
 	public function take_translate_on_read( int $id ): ?array {
-		if ( '' === (string) get_post_meta( $id, self::META_TRANSLATE_ON_READ, true )
-			|| self::STATUS_DONE !== $this->row_status( $id ) ) {
+		$mark = (string) get_post_meta( $id, self::META_TRANSLATE_ON_READ, true );
+		if ( '' === $mark || self::STATUS_DONE !== $this->row_status( $id ) ) {
 			return null;
 		}
 
 		delete_post_meta( $id, self::META_TRANSLATE_ON_READ );
 
-		return $this->is_finished_read_row( $id ) ? $this->read_row( $id ) : null;
+		return $this->is_finished_read_row( $id )
+			? $this->read_row( $id ) + [ 'purpose' => self::TRANSLATE_ON_READ_ASKED === $mark ? '' : $mark ]
+			: null;
 	}
 
 	/**
@@ -1396,6 +1584,7 @@ class IndexQueue {
 		update_post_meta( $id, self::META_LEXICON_VERSION, CacheVersions::lexicon_version() );
 		update_post_meta( $id, self::META_LOCALIZER_VERSION, CacheVersions::localizer_version() );
 		delete_post_meta( $id, self::META_RETRANSLATE );
+		delete_post_meta( $id, self::META_PURPOSE );
 		delete_post_meta( $id, self::META_CLAIMED_AT );
 		wp_update_post(
 			[
@@ -1574,13 +1763,14 @@ class IndexQueue {
 			delete_post_meta( $post_id, self::META_DEAD_RETRIES );
 			delete_post_meta( $post_id, self::META_COLD_RETRIES );
 			delete_post_meta( $post_id, self::META_COLD_EXHAUSTED );
+			delete_post_meta( $post_id, self::META_PURPOSE );
 			$revived++;
 		}
 
 		return $revived;
 	}
 
-	public function requeue_cold( array $rows, int $max_attempts ): array {
+	public function requeue_cold( array $rows, int $max_attempts, string $purpose = '' ): array {
 		$requeued = 0;
 		$failed   = 0;
 		foreach ( $rows as $row ) {
@@ -1590,7 +1780,7 @@ class IndexQueue {
 			}
 			$requeued += $this->enqueue_retranslate(
                 [
-					$row + [
+					[ 'purpose' => $purpose ] + $row + [
 						'priority' => 100,
 						'self_heal' => true,
 					],
@@ -1659,7 +1849,7 @@ class IndexQueue {
 		}
 	}
 
-	public function retry_dead_automatically( int $max_attempts, int $backoff_seconds, int $now ): int {
+	public function retry_dead_automatically( int $max_attempts, int $backoff_seconds, int $now, string $purpose = '' ): int {
 		$revived = 0;
 		foreach ( $this->all_row_ids() as $post_id ) {
 			if ( self::STATUS_DEAD !== $this->row_status( $post_id ) || ! $this->is_target_row( $post_id )
@@ -1672,6 +1862,7 @@ class IndexQueue {
 				continue;
 			}
 			update_post_meta( $post_id, self::META_DEAD_RETRIES, $attempts + 1 );
+			$this->mark_purpose( $post_id, $purpose );
 			$payload = self::decode_payload( (string) get_post_field( 'post_content', $post_id ) );
 			update_post_meta( $post_id, self::META_STAGE, 0 < strlen( trim( $payload ) ) ? self::STAGE_PUSH : self::STAGE_EXTRACT );
 			update_post_meta( $post_id, self::META_STATUS, self::STATUS_PENDING );
@@ -1700,6 +1891,7 @@ class IndexQueue {
 		update_post_meta( $id, self::META_FAIL_REASON, '' );
 		update_post_meta( $id, self::META_CLAIMED_AT, $this->now() );
 		delete_post_meta( $id, self::META_STARTED_AT );
+		delete_post_meta( $id, self::META_PURPOSE );
 		$this->mark_started( $id );
 		wp_update_post(
 			[
@@ -1768,9 +1960,10 @@ class IndexQueue {
 	public function counts(): array {
 		$counts  = [];
 		$targets = [];
+		$held    = $this->background_held();
 
 		foreach ( $this->count_groups() as $group ) {
-			[ $language, $status, $stage, $translated, $retranslating, $cold, $retranslate, $rows ] = $group;
+			[ $language, $status, $stage, $purpose, $translated, $retranslating, $cold, $retranslate, $rows ] = $group;
 			$targets[ $language ] ??= self::is_target_row_language( $language );
 			if ( ! $targets[ $language ] ) {
 				continue;
@@ -1781,6 +1974,7 @@ class IndexQueue {
 				'dead'            => 0,
 				'pending_extract' => 0,
 				'pending_push'    => 0,
+				'waiting_push'    => 0,
 				'translated'      => 0,
 				'confirming'      => 0,
 				'repairing'       => 0,
@@ -1804,6 +1998,8 @@ class IndexQueue {
 			} else {
 				if ( self::STAGE_EXTRACT === $stage ) {
 					$counts[ $language ]['pending_extract'] += $rows;
+				} elseif ( $held && '' !== $purpose ) {
+					$counts[ $language ]['waiting_push'] += $rows;
 				} else {
 					$counts[ $language ]['pending_push'] += $rows;
 				}
@@ -1824,7 +2020,7 @@ class IndexQueue {
 	 * snapshot the database does the grouping and no row is loaded; inside one,
 	 * the rows it already holds are grouped.
 	 *
-	 * @return array<int, array{0:string,1:string,2:string,3:bool,4:bool,5:bool,6:bool,7:int}>
+	 * @return array<int, array{0:string,1:string,2:string,3:string,4:bool,5:bool,6:bool,7:bool,8:int}>
 	 */
 	private function count_groups(): array {
 		if ( null === $this->snapshot ) {
@@ -1840,13 +2036,14 @@ class IndexQueue {
 				(string) $this->meta( $post_id, self::META_LANGUAGE ),
 				$this->row_status( $post_id ),
 				(string) $this->meta( $post_id, self::META_STAGE ),
+				(string) $this->meta( $post_id, self::META_PURPOSE ),
 				(int) $this->meta( $post_id, self::META_TRANSLATED_AT ) > 0,
 				(int) $this->meta( $post_id, self::META_RETRANSLATING ) > 0,
 				(int) $this->meta( $post_id, self::META_COLD_RETRIES ) > 0,
 				(int) $this->meta( $post_id, self::META_RETRANSLATE ) > 0,
 			];
-			$key            = implode( '|', array_map( 'intval', [ $tuple[3], $tuple[4], $tuple[5], $tuple[6] ] ) ) . '|' . $tuple[0] . '|' . $tuple[1] . '|' . $tuple[2];
-			$groups[ $key ] = isset( $groups[ $key ] ) ? [ ...$tuple, $groups[ $key ][7] + 1 ] : [ ...$tuple, 1 ];
+			$key            = wp_json_encode( $tuple );
+			$groups[ $key ] = isset( $groups[ $key ] ) ? [ ...$tuple, $groups[ $key ][8] + 1 ] : [ ...$tuple, 1 ];
 		}
 
 		return array_values( $groups );
@@ -1894,6 +2091,7 @@ class IndexQueue {
 				'language' => self::META_LANGUAGE,
 				'status'   => self::META_STATUS,
 				'stage'    => self::META_STAGE,
+				'purpose'  => self::META_PURPOSE,
 			],
 			[
 				'translated'    => self::META_TRANSLATED_AT,
@@ -1903,7 +2101,7 @@ class IndexQueue {
 			]
 		);
 		// Grouped by the exact bytes, as the PHP counts are: a differently cased or space-padded value is a group of its own.
-		$sql = "SELECT BINARY language AS language, BINARY status AS status, BINARY stage AS stage, translated, retranslating, cold, forced, COUNT(*) AS total FROM ({$inner}) rows_ GROUP BY BINARY language, BINARY status, BINARY stage, translated, retranslating, cold, forced"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$sql = "SELECT BINARY language AS language, BINARY status AS status, BINARY stage AS stage, BINARY purpose AS purpose, translated, retranslating, cold, forced, COUNT(*) AS total FROM ({$inner}) rows_ GROUP BY BINARY language, BINARY status, BINARY stage, BINARY purpose, translated, retranslating, cold, forced"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- a read-only aggregate over the private queue, built from prepared parts.
 		$rows = $wpdb->get_results( $sql, ARRAY_A );
@@ -1916,6 +2114,7 @@ class IndexQueue {
 				(string) $row['language'],
 				(string) $row['status'],
 				(string) $row['stage'],
+				(string) $row['purpose'],
 				(bool) (int) $row['translated'],
 				(bool) (int) $row['retranslating'],
 				(bool) (int) $row['cold'],
@@ -1931,8 +2130,8 @@ class IndexQueue {
 	 * database at that moment, so two drains can never both own it whatever each
 	 * has cached about it. True when this call took it.
 	 */
-	private function take_pending_row( int $post_id ): bool {
-		return $this->set_status_if( $post_id, self::STATUS_PENDING, self::STATUS_CLAIMED );
+	private function take_pending_row( int $post_id, ?string $stage = null ): bool {
+		return $this->set_status_if( $post_id, self::STATUS_PENDING, self::STATUS_CLAIMED, $stage );
 	}
 
 	/**
@@ -1940,18 +2139,21 @@ class IndexQueue {
 	 * holds only while the row's first stored status (the one get_post_meta
 	 * returns) is exactly $from, compared byte for byte.
 	 */
-	private function set_status_if( int $post_id, string $from, string $to ): bool {
+	private function set_status_if( int $post_id, string $from, string $to, ?string $stage = null ): bool {
 		global $wpdb;
+		$stage_check = null === $stage ? '' : " AND BINARY (SELECT stage_value FROM (SELECT meta_value AS stage_value FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ORDER BY meta_id ASC LIMIT 1) first_stage) = %s";
+		$stage_args  = null === $stage ? [] : [ $post_id, self::META_STAGE, $stage ];
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the status change must be a conditional write that no cached read can stand in for.
 		$changed = $wpdb->query(
 			$wpdb->prepare(
-				"UPDATE {$wpdb->postmeta} s SET s.meta_value = %s WHERE s.post_id = %d AND s.meta_key = %s AND s.meta_value = BINARY %s AND s.meta_id = ( SELECT first_id FROM ( SELECT MIN(meta_id) AS first_id FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ) first_status )",
+				"UPDATE {$wpdb->postmeta} s SET s.meta_value = %s WHERE s.post_id = %d AND s.meta_key = %s AND s.meta_value = BINARY %s AND s.meta_id = ( SELECT first_id FROM ( SELECT MIN(meta_id) AS first_id FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s ) first_status ){$stage_check}", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the optional SQL suffix is fixed; its values are bound below.
 				$to,
 				$post_id,
 				self::META_STATUS,
 				$from,
 				$post_id,
-				self::META_STATUS
+				self::META_STATUS,
+				...$stage_args
 			)
 		);
 		wp_cache_delete( $post_id, 'post_meta' );
@@ -1992,22 +2194,32 @@ class IndexQueue {
 		$this->set_status_if( $post_id, self::STATUS_CLAIMED, self::STATUS_PENDING );
 	}
 
-	private function reclaim_stale(): void {
-		$cutoff = $this->now() - self::STALE_CLAIM_SECONDS;
+	public function reclaim_stale( ?string $extract_purpose = null ): void {
+		$cutoff     = $this->now() - self::STALE_CLAIM_SECONDS;
+		$meta_query = [
+			[
+				'key' => self::META_STATUS,
+				'value' => self::STATUS_CLAIMED,
+			],
+			[
+				'key' => self::META_CLAIMED_AT,
+				'value' => $cutoff + 1,
+				'compare' => '<',
+				'type' => 'NUMERIC',
+			],
+		];
+		if ( null !== $extract_purpose ) {
+			$meta_query = array_merge( $meta_query, self::engine_extract_meta( $extract_purpose ) );
+		}
 
 		$claimed_ids = get_posts(
 			[
 				'post_type'      => self::POST_TYPE,
 				'post_status'    => 'private',
-				'posts_per_page' => -1,
+				'posts_per_page' => null === $extract_purpose ? -1 : 10,
 				'fields'         => 'ids',
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded private queue, admin/cron context.
-				'meta_query'     => [
-					[
-						'key'   => self::META_STATUS,
-						'value' => self::STATUS_CLAIMED,
-					],
-				],
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- only expired private-queue claims.
+				'meta_query'     => $meta_query,
 			]
 		);
 

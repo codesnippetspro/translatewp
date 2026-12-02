@@ -167,6 +167,7 @@ class TranslationStore {
 			static function () use ( $target, $locale, $translated, &$complete ): int {
 				$entry    = self::read_entry( $target, $locale );
 				$resolved = 0;
+				$released = [];
 
 				foreach ( $translated as $hash => $translated_payload ) {
 					if ( ! isset( $entry['pending'][ $hash ] ) ) {
@@ -179,9 +180,10 @@ class TranslationStore {
 						self::merge_translated( $entry, (string) $entry['pending'][ $hash ], $translated_payload );
 					}
 					unset( $entry['pending'][ $hash ], $entry['address_hashes'][ $hash ] );
-					TranslationProxyDedupe::release_segment( Sites::registered_id(), $locale, (string) $hash );
+					$released[] = (string) $hash;
 					$resolved++;
 				}
+				TranslationProxyDedupe::release_segments( Sites::registered_id(), $locale, $released );
 
 				if ( $resolved > 0 ) {
 					$entry['stored_at'] = self::now();

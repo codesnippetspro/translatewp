@@ -6,6 +6,7 @@ use TranslateWP\Components\Audience;
 use TranslateWP\Components\CrawlerDetection;
 use TranslateWP\Components\CrawlerOutcomes;
 use TranslateWP\Components\CrawlerTranslation;
+use TranslateWP\Components\DemandReads;
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\PageLinks;
@@ -149,6 +150,10 @@ class CrawlerResponse {
 			}
 		} else {
 			CrawlerOutcomes::record( false, $source, $locale );
+		}
+
+		if ( ! $listing && $post_id > 0 ) {
+			DemandReads::note( $post_id );
 		}
 
 		return $this->original_page( $html, $source );

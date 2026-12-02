@@ -33,6 +33,10 @@ class CleanupInventory {
 
 	private const DELETE_CHUNK = 500;
 
+	// Rows that only describe what is in flight: the claims of the translation proxy, and the hold on background work.
+	private const RUNTIME_ROW_PREFIXES = [ 'twp_px_claims_' ];
+	private const RUNTIME_OPTIONS      = [ IndexQueue::HOLD_OPTION ];
+
 	/**
 	 * Rows under the plugin's prefixes that only TranslateWP Pro writes. While
 	 * the addon is installed they are its data, and its own uninstall removes them.
@@ -294,21 +298,46 @@ class CleanupInventory {
 		$names = (array) $wpdb->get_col(
 			$wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE {$where}", $patterns )
 		);
+		// phpcs:enable
 		$names = self::owned( $names, $keep_pro_addon_rows );
+		self::delete_option_rows( $names );
+
+		return count( $names );
+	}
+
+	/**
+	 * The rows the plugin keeps only while it runs: the dedupe claims of the
+	 * translation proxy and the hold on background work. They go when the
+	 * plugin is deactivated or uninstalled, whatever happens to the saved data.
+	 */
+	public static function wipe_runtime_rows(): void {
+		global $wpdb;
+
+		$patterns = array_map( static fn( string $prefix ): string => $wpdb->esc_like( $prefix ) . '%', self::RUNTIME_ROW_PREFIXES );
+		$where    = self::like_clause( 'option_name', count( $patterns ) );
+		// The concatenated clause holds only placeholders.
+		// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+		$names = (array) $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE {$where}", $patterns ) );
+
+		self::delete_option_rows( array_values( array_unique( array_merge( array_map( 'strval', $names ), self::RUNTIME_OPTIONS ) ) ) );
+	}
+
+	/** Deletes the named rows of the options table and forgets them in the object cache. */
+	private static function delete_option_rows( array $names ): void {
+		global $wpdb;
 
 		foreach ( array_chunk( $names, self::DELETE_CHUNK ) as $chunk ) {
 			$in = self::placeholders( count( $chunk ) );
+			// The statement holds only placeholders.
+			// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
 			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN ({$in})", $chunk ) );
 		}
-		// phpcs:enable
 
 		foreach ( $names as $name ) {
 			wp_cache_delete( $name, 'options' );
 		}
 		wp_cache_delete( 'alloptions', 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
-
-		return count( $names );
 	}
 
 	/**
