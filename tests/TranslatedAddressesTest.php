@@ -19,6 +19,26 @@ require_once __DIR__ . '/wp-test-stubs.php';
 
 $failures = 0;
 
+// WordPress's own rewrite rules, in the order core holds them.
+$GLOBALS['wp_rewrite'] = new class() {
+	public function wp_rewrite_rules(): array {
+		return [
+			'category/(.+?)/feed/(feed|rdf|rss|rss2|atom)/?$' => 'index.php?category_name=$matches[1]&feed=$matches[2]',
+			'category/(.+?)/?$'                               => 'index.php?category_name=$matches[1]',
+			'tag/(.+?)/?$'                                    => 'index.php?tag=$matches[1]',
+			'author/([^/]+)/?$'                               => 'index.php?author_name=$matches[1]',
+			'search/(.+)/?$'                                  => 'index.php?s=$matches[1]',
+			'type/([^/]+)/?$'                                 => 'index.php?post_format=$matches[1]',
+			'shop/?$'                                         => 'index.php?post_type=product',
+			'product/([^/]+)(?:/([0-9]+))?/?$'                => 'index.php?product=$matches[1]&page=$matches[2]',
+			'blog/([0-9]{4})/([^/]+)(?:/([0-9]+))?/?$'        => 'index.php?year=$matches[1]&name=$matches[2]&page=$matches[3]',
+			'([0-9]{4})/([0-9]{1,2})/?$'                      => 'index.php?year=$matches[1]&monthnum=$matches[2]',
+			'([0-9]{4})/?$'                                   => 'index.php?year=$matches[1]',
+			'(.?.+?)(?:/([0-9]+))?/?$'                        => 'index.php?pagename=$matches[1]&page=$matches[2]',
+		];
+	}
+};
+
 function assert_same( $expected, $actual, string $message ): void {
 	global $failures;
 	if ( $expected !== $actual ) {
@@ -272,6 +292,42 @@ TranslatedAddresses::set( 10, 'it', 'noi' );
 $active_child = array_values( array_filter( $store->for_object( 11, 'it' ), static fn ( $row ) => 'active' === $row['status'] ) )[0];
 assert_same( 'noi/squadra', $active_child['path'], 'The child follows its parent again when the parent is renamed once more' );
 assert_same( [ 'locale' => 'it', 'path' => '/about/team/' ], LanguageUrl::split_path( '/it/chi-siamo/squadra/' ), 'and the previous parent address still reaches it' );
+
+// --- Routes WordPress keeps for itself are refused ---
+$store = seed();
+foreach ( [ 'category', 'tag', 'author', 'search', 'type', '2024', 'shop', 'product', '12' ] as $word ) {
+	assert_same( 'reserved', TranslatedAddresses::set( 12, 'it', $word )['error'] ?? '', "'$word' is a route or a number and is refused" );
+}
+assert_same( true, TranslatedAddresses::set( 12, 'it', 'contatti' )['ok'], 'An ordinary word is accepted' );
+assert_same( [], array_filter( $store->rows, static fn ( $row ) => 'contatti' !== $row['slug'] ), 'and nothing was stored for the refused ones' );
+
+// --- A page published later at an address a row holds never shares it ---
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'chi-siamo' );
+TranslatedAddresses::set( 10, 'it', 'recapiti' );
+$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => 20, 'post_type' => 'page', 'post_name' => 'recapiti' ];
+$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => 21, 'post_type' => 'page', 'post_name' => 'chi-siamo' ];
+$GLOBALS['wp_test_permalinks'][20]                          = 'https://example.com/recapiti/';
+$GLOBALS['wp_test_permalinks'][21]                          = 'https://example.com/chi-siamo/';
+$GLOBALS['wp_test_url_to_postid']['https://example.com/recapiti/']  = 20;
+$GLOBALS['wp_test_url_to_postid']['https://example.com/chi-siamo/'] = 21;
+TranslatedAddresses::forget();
+assert_same( 'https://example.com/it/chi-siamo/', LanguageUrl::localize( 'https://example.com/chi-siamo/', 'it', 21 ), 'A page at the source address of an old address is printed there' );
+assert_same( [ 'locale' => 'it', 'path' => '/chi-siamo/' ], LanguageUrl::split_path( '/it/chi-siamo/' ), 'and the old address gives way to it' );
+$printed = LanguageUrl::localize( 'https://example.com/recapiti/', 'it', 20 );
+assert_same( 'https://example.com/it/recapiti-2/', $printed, 'A page whose source address is an address in use gets an address of its own' );
+assert_same( [ 'locale' => 'it', 'path' => '/recapiti/' ], LanguageUrl::split_path( '/it/recapiti-2/' ), 'which leads back to that page' );
+assert_same( [ 'locale' => 'it', 'path' => '/about/' ], LanguageUrl::split_path( '/it/recapiti/' ), 'while the address in use keeps its page' );
+assert_same( 'https://example.com/about/', LanguageUrl::source( 'https://example.com/it/recapiti/' ), 'and its source address' );
+
+$store = seed();
+TranslatedAddresses::set( 10, 'it', 'recapiti' );
+$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => 20, 'post_type' => 'page', 'post_name' => 'recapiti' ];
+$GLOBALS['wp_test_permalinks'][20]                          = 'https://example.com/recapiti/';
+$GLOBALS['wp_test_url_to_postid']['https://example.com/recapiti/'] = 20;
+TranslatedAddresses::forget();
+assert_same( [ 'locale' => 'it', 'path' => '/about/' ], LanguageUrl::split_path( '/it/recapiti/' ), 'Asked for first, the address in use still answers with its page' );
+assert_same( 'https://example.com/it/recapiti-2/', LanguageUrl::localize( 'https://example.com/recapiti/', 'it', 20 ), 'and the other page was already moved off it' );
 
 // --- A post keeps the source permalink prefix and only its last segment is translated ---
 $store = seed();

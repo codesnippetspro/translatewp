@@ -25,6 +25,7 @@ class TranslatedAddresses {
 
 	private static ?AddressStore $store = null;
 	private static array $matched       = [];
+	private static array $occupied      = [];
 	private static array $by_object     = [];
 	private static array $objects       = [];
 	private static ?array $locales      = null;
@@ -35,6 +36,7 @@ class TranslatedAddresses {
 	}
 
 	public static function forget(): void {
+		self::$occupied  = [];
 		self::$matched   = [];
 		self::$by_object = [];
 		self::$objects   = [];
@@ -155,7 +157,7 @@ class TranslatedAddresses {
 		if ( strlen( rawurlencode( $slug ) ) > self::MAX_SEGMENT || strlen( self::encode( $path ) ) > self::MAX_PATH ) {
 			return self::error( 'too_long' );
 		}
-		if ( in_array( explode( '/', $path )[0], array_merge( self::RESERVED, LanguageUrl::folders() ), true ) ) {
+		if ( self::is_reserved( $post, $path, $slug ) ) {
 			return self::error( 'reserved' );
 		}
 
@@ -300,6 +302,58 @@ class TranslatedAddresses {
 		return null;
 	}
 
+	/**
+	 * Whether the address is a word or route WordPress keeps for itself: the
+	 * fixed reserved words, a language folder, a number alone (it would read
+	 * as a page number or a year), the first word of an archive, feed or
+	 * search route, or a path a route other than a page or post would answer.
+	 */
+	private static function is_reserved( object $post, string $path, string $slug ): bool {
+		$segments = explode( '/', $path );
+		if ( in_array( $segments[0], array_merge( self::RESERVED, LanguageUrl::folders() ), true ) || ctype_digit( $slug ) ) {
+			return true;
+		}
+
+		$top_level_page = 1 === count( $segments ) && function_exists( 'is_post_type_hierarchical' ) && is_post_type_hierarchical( (string) $post->post_type );
+
+		return ( $top_level_page && in_array( $segments[0], self::route_words(), true ) ) || self::routed_elsewhere( $path );
+	}
+
+	/** The rewrite rules WordPress holds, as pattern => query. */
+	private static function rewrite_rules(): array {
+		global $wp_rewrite;
+		$rules = is_object( $wp_rewrite ) && method_exists( $wp_rewrite, 'wp_rewrite_rules' ) ? $wp_rewrite->wp_rewrite_rules() : [];
+
+		return is_array( $rules ) ? $rules : [];
+	}
+
+	private static function answers_with_a_post( string $query ): bool {
+		return 1 === preg_match( '/[?&](pagename|name|p|page_id|attachment|attachment_id)=/', $query );
+	}
+
+	/** The first words of the rules that answer with something other than a page or post: category, author, shop. */
+	private static function route_words(): array {
+		$words = [];
+		foreach ( self::rewrite_rules() as $pattern => $query ) {
+			if ( ! self::answers_with_a_post( (string) $query ) && 1 === preg_match( '~^([A-Za-z0-9_-]+)(?:/|\$|\(|\?)~', (string) $pattern, $first ) ) {
+				$words[ $first[1] ] = true;
+			}
+		}
+
+		return array_keys( $words );
+	}
+
+	/** Whether the first rule that matches the path answers with something other than a page or post. */
+	private static function routed_elsewhere( string $path ): bool {
+		foreach ( self::rewrite_rules() as $pattern => $query ) {
+			if ( 1 === @preg_match( '#^' . $pattern . '#', $path . '/' ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a rule another plugin wrote may not compile.
+				return ! self::answers_with_a_post( (string) $query );
+			}
+		}
+
+		return false;
+	}
+
 	private static function source_address_exists( string $path, int $object_id ): bool {
 		$found = self::object_at( '/' . $path . '/' );
 
@@ -350,14 +404,14 @@ class TranslatedAddresses {
 	private static function lookup( string $locale, string $normal ): ?array {
 		$hash = md5( $locale . '|' . $normal );
 		if ( ! array_key_exists( $locale . $hash, self::$matched ) ) {
-			$row     = self::store()->find( $locale, $hash );
-			$current = $row;
+			$row = self::store()->find( $locale, $hash );
 			if ( null !== $row && PageExclusion::is_excluded( (int) $row['object_id'] ) ) {
 				$row = null;
 			}
-			if ( null !== $row && 'active' !== $row['status'] ) {
-				$current = self::active_row( (int) $row['object_id'], $locale );
+			if ( null !== $row ) {
+				$row = self::settled( $row, $locale, $normal );
 			}
+			$current = null !== $row && 'active' !== $row['status'] ? self::active_row( (int) $row['object_id'], $locale ) : $row;
 			self::$matched[ $locale . $hash ] = null === $row || null === $current ? null : [
 				'object_id' => (int) $row['object_id'],
 				'status'    => (string) $row['status'],
@@ -366,6 +420,59 @@ class TranslatedAddresses {
 		}
 
 		return self::$matched[ $locale . $hash ];
+	}
+
+	/**
+	 * A page that exists at the source address a row names: an old address
+	 * gives way to it; an address in use stays, and the page moves to an
+	 * address of its own, so one address never names two pages.
+	 */
+	private static function settled( array $row, string $locale, string $normal ): ?array {
+		$owner = self::object_at( '/' . self::encode( $normal ) . '/' );
+		if ( $owner <= 0 || $owner === (int) $row['object_id'] ) {
+			return $row;
+		}
+		if ( 'active' === $row['status'] ) {
+			self::reassign( $owner, $locale );
+
+			return $row;
+		}
+
+		return null;
+	}
+
+	/** Gives a page that has no address in the language one that cannot be taken for another page's. */
+	private static function reassign( int $object_id, string $locale ): void {
+		$post = get_post( $object_id );
+		if ( ! is_object( $post ) || ! in_array( (string) ( $post->post_type ?? '' ), self::post_types(), true )
+			|| PageExclusion::is_excluded( $object_id ) || (int) get_option( 'page_on_front' ) === $object_id || '' !== self::path_of( $object_id, $locale ) ) {
+			return;
+		}
+
+		$last = explode( '/', trim( self::source_rest( $object_id ), '/' ) );
+		$base = self::slugify( rawurldecode( (string) end( $last ) ) );
+		for ( $number = 2; '' !== $base && $number <= 9; $number++ ) {
+			$result = self::write( $post, $locale, $base . '-' . $number, 'auto' );
+			if ( ! empty( $result['ok'] ) || ! in_array( $result['error'] ?? '', [ 'taken', 'source_address' ], true ) ) {
+				break;
+			}
+		}
+		self::remember_locale( $locale );
+		self::$matched   = [];
+		self::$by_object = [];
+		self::$occupied  = [];
+	}
+
+	/** Whether another page's translated address is this page's folder-and-source address in the language. */
+	private static function occupied_by_other( string $locale, string $base, int $object_id ): bool {
+		$normal = self::normalise( $base );
+		$hash   = md5( $locale . '|' . $normal );
+		if ( ! array_key_exists( $locale . $hash, self::$occupied ) ) {
+			$row                              = '' === $normal ? null : self::store()->find( $locale, $hash );
+			self::$occupied[ $locale . $hash ] = null !== $row && 'active' === $row['status'] ? (int) $row['object_id'] : 0;
+		}
+
+		return self::$occupied[ $locale . $hash ] > 0 && self::$occupied[ $locale . $hash ] !== $object_id;
 	}
 
 	/** The active translated path of an object in a language, '' when it has none. */
@@ -444,6 +551,10 @@ class TranslatedAddresses {
 
 		$object_id = $object_id > 0 ? $object_id : self::object_at( $base );
 		$path      = $object_id > 0 ? self::path_of( $object_id, $locale ) : '';
+		if ( '' === $path && $object_id > 0 && self::occupied_by_other( $locale, $base, $object_id ) ) {
+			self::reassign( $object_id, $locale );
+			$path = self::path_of( $object_id, $locale );
+		}
 		if ( '' === $path ) {
 			return $source_rest;
 		}
