@@ -26,8 +26,8 @@ use TranslateWP\Components\TranslationStore;
  * back-fill batch - at most once per minute per site, after the response has
  * been sent so the visitor never waits (PHP-FPM and LiteSpeed; other servers
  * leave it to the admin page load) - and an admin page load does the same
- * inline and shows a notice explaining that scheduled tasks are late and
- * indexing is now happening on page views.
+ * inline and shows a notice explaining that scheduled tasks are late, that
+ * translating now moves with page views, and what to ask the host for.
  *
  * It never runs during the visitor miss-proxy REST call itself (those already
  * schedule and inline-drain their own rows), during WP-Cron, or during Ajax.
@@ -153,7 +153,7 @@ class CronFallback {
 			'%s<p>%s</p></div>',
 			AdminNotices::open( 'notice-warning', self::DISMISS_ACTION ), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- attributes escaped in AdminNotices::open().
 			esc_html__(
-				'TranslateWP: scheduled tasks are running late on this site, so translations are being indexed as pages are viewed. Indexing keeps progressing this way, just more slowly than usual.',
+				'TranslateWP: this site is not running its scheduled tasks on time, so translations only move forward when someone visits a page. They still get finished, just more slowly. To fix it, ask your web host to make WordPress run its scheduled tasks every few minutes (a server cron job).',
 				'translate'
 			)
 		);

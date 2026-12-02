@@ -194,8 +194,8 @@ ob_start();
 $cron->render_cron_late_notice();
 $notice = (string) ob_get_clean();
 assert_true(
-	false !== strpos( $notice, 'indexed as pages are viewed' ),
-	'The Indexing notice must explain that indexing is happening on page views, got ' . $notice
+	false !== strpos( $notice, 'ask your web host' ),
+	'The notice must say what the owner can do, got ' . $notice
 );
 
 // An admin page load drains and back-fills a batch.
@@ -210,7 +210,7 @@ ob_start();
 $cron->render_cron_late_notice();
 $notice_after = (string) ob_get_clean();
 assert_true(
-	false !== strpos( $notice_after, 'indexed as pages are viewed' ),
+	false !== strpos( $notice_after, 'ask your web host' ),
 	'The notice must still explain the late cron after the admin request drains the backlog'
 );
 
