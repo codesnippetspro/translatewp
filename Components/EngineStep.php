@@ -60,7 +60,7 @@ class EngineStep {
 
 	private static function locked( array $body, callable $handoff, callable $pusher, string $token ): array {
 		$now     = EngineLock::now();
-		$ledger  = DemandReads::ledger();
+		$ledger  = DemandReads::ledger( true );
 		$touched = [];
 		$phase  = 'idle';
 		$rows   = 0;
@@ -142,7 +142,7 @@ class EngineStep {
 		if ( $touched && ( ! EngineLock::owns( self::LOCK, $token ) || ! self::commit( $ledger, array_keys( $touched ) ) ) ) {
 			return self::answer( 'busy', self::pending( DemandReads::ledger(), $push_pending ) );
 		}
-		$ledger = DemandReads::ledger();
+		$ledger = DemandReads::ledger( true );
 
 		$pending  = self::pending( $ledger, $push_pending );
 		$due      = self::due( $ledger, $now );
@@ -384,7 +384,7 @@ class EngineStep {
 			$state = $queue->read_state( $type, $post_id );
 		}
 
-		return 'read' === $state && self::indexer()->fan_out_page( $type, $post_id );
+		return 'read' === $state && self::indexer()->fan_out_page( $type, $post_id, Indexer::BACKGROUND_PURPOSE );
 	}
 
 	/** The push work already in the queue: driven by the existing drain under the engine's budget and its background purpose; reported only when counting. */
@@ -400,7 +400,7 @@ class EngineStep {
 			return [ 0, $pending ];
 		}
 
-		$result = self::indexer()->drain_tick( $budget ?? (float) self::BUDGET_SECONDS, true );
+		$result = self::indexer()->drain_tick( $budget ?? (float) self::BUDGET_SECONDS );
 
 		return [ (int) ( $result['processed'] ?? 0 ) + (int) ( $result['failed'] ?? 0 ), $pending ];
 	}
