@@ -3,6 +3,7 @@
 namespace TranslateWP\Components;
 
 use TranslateWP\Functionality\Indexer;
+use TranslateWP\Functionality\ReadinessReconcile;
 
 /**
  * One bounded step of the background engine for the pages search engines
@@ -145,13 +146,21 @@ class EngineStep {
 			}
 		}
 
-		// 4. The push work already in the queue.
+		// 4. The push work already in the queue. A dead row whose automatic try has come due is put back first, so it is
+		// this step's work and not a later timer's.
+		$dead_retry = $queue->next_dead_retry( ReadinessReconcile::MAX_DEAD_ATTEMPTS, ReadinessReconcile::DEAD_BACKOFF_SECONDS );
+		if ( null !== $dead_retry && $dead_retry <= $now ) {
+			$queue->retry_dead_automatically( ReadinessReconcile::MAX_DEAD_ATTEMPTS, ReadinessReconcile::DEAD_BACKOFF_SECONDS, $now, Indexer::automatic_purpose() );
+			$dead_retry = $queue->next_dead_retry( ReadinessReconcile::MAX_DEAD_ATTEMPTS, ReadinessReconcile::DEAD_BACKOFF_SECONDS );
+		}
 		$push_pending = 0;
 		if ( 0 === $rows ) {
 			[ $changed, $push_pending ] = call_user_func( $pusher, false, (float) self::BUDGET_SECONDS );
 			if ( $changed > 0 ) {
 				$phase = 'push';
 				$rows  = (int) $changed;
+				// A row can have died in this push: what is due next is read again.
+				$dead_retry = $queue->next_dead_retry( ReadinessReconcile::MAX_DEAD_ATTEMPTS, ReadinessReconcile::DEAD_BACKOFF_SECONDS );
 			}
 		} else {
 			$push_pending = (int) ( call_user_func( $pusher, true )[1] ?? 0 );
@@ -186,7 +195,10 @@ class EngineStep {
 		$extract_due = $extracts->posts && count( $active ) < DemandReads::MAX_ENTRIES;
 		$due      = self::due( $ledger, $now ) > 0 || $extract_due;
 		$open     = DemandReads::counts( $ledger );
-		$response = self::answer( ( $due || $push_pending > 0 || $open[ DemandReads::WANTED ] > 0 ) ? 'more' : 'done', $pending );
+		// Push work that waits for a time (a hold, a failed push backing off, a dead row with an automatic try left) is not
+		// finished work: the answer names the time it is due, so the site is asked again then.
+		$waits    = array_filter( [ $queue->next_push_due(), $dead_retry ], 'is_int' );
+		$response = self::answer( ( $due || $push_pending > 0 || $open[ DemandReads::WANTED ] > 0 || $waits ) ? 'more' : 'done', $pending );
 		if ( $want ) {
 			$response['want'] = $want;
 		}
@@ -197,6 +209,10 @@ class EngineStep {
 			$next      = min( $next ?? $claim_due, $claim_due );
 		} elseif ( null === $next && $untracked->found_posts > 0 ) {
 			$next = $now + self::MIN_DEFER_SECONDS;
+		}
+		if ( $waits ) {
+			$wait_due = max( $now + 1, min( $waits ) );
+			$next     = min( $next ?? $wait_due, $wait_due );
 		}
 		if ( null !== $next && ! $due && 0 === $push_pending ) {
 			$response['nextDue'] = $next;
