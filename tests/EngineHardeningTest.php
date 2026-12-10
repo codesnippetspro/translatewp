@@ -122,6 +122,15 @@ eh_drain( $queue );
 eh_check( 'dead' === eh_meta( $first, '_twp_status' ) && 0 === $queue->row_hold( $first )['until'] && '' === eh_meta( $first, '_twp_held_until' ), 'the third failure ends the row\'s own tries; a dead row carries no wait' );
 remove_filter( 'translatewp_drain_batch_size' );
 
+// A row somebody asks to translate again starts a fresh round: it does not keep the wait of the failed one.
+$queue = eh_site();
+$fresh = (int) $queue->enqueue_push( eh_row( 33 ) );
+eh_answer_jobs( 1 );
+eh_drain( $queue );
+eh_check( $queue->row_hold( $fresh )['until'] > time(), 'the failed row waits' );
+$queue->enqueue_retranslate( [ eh_row( 33 ) ] );
+eh_check( 0 === $queue->row_hold( $fresh )['until'] && '0' === eh_meta( $fresh, '_twp_attempts' ) && 'extract' === eh_meta( $fresh, '_twp_stage' ), 'asked to translate it again, the row starts over with no wait' );
+
 // A short outage does not spend every try: three passes at one time used to kill the head row.
 $queue = eh_site();
 $head  = (int) $queue->enqueue_push( eh_row( 3 ) );
