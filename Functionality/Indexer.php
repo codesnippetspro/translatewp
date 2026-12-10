@@ -67,6 +67,7 @@ class Indexer {
 	private const LAST_DRAIN_OPTION = 'translatewp_index_last_drain';
 	private const JOB_POST_TIMEOUT_SECONDS = 30;
 	private const CANCEL_TIMEOUT_SECONDS   = 2;
+	private const SLOW_JOB_REASON          = 'deadline_after_job';
 	// The service's deferral code and how long a hold may last: at least a minute, at most a day and an hour.
 	public const SERVICE_DEFERRAL_CODE     = 'background_deferred';
 	private const HOLD_MIN_SECONDS         = 60;
@@ -97,7 +98,8 @@ class Indexer {
 		}
 
 		add_action( 'init', [ IndexQueue::class, 'register_post_type' ], 5 );
-		add_action( self::DRAIN_HOOK, [ $this, 'drain_tick' ] );
+		// The hook is run without arguments by cron and with an empty string by a plain do_action: neither is a budget.
+		add_action( self::DRAIN_HOOK, [ $this, 'drain_tick' ], 10, 0 );
 		add_action( 'translatewp_languages_saved', [ $this, 'on_languages_saved' ] );
 		add_action( 'update_option_page_on_front', [ $this, 'watch_front_page_options' ] );
 		add_action( 'update_option_show_on_front', [ $this, 'watch_front_page_options' ] );
@@ -1084,6 +1086,9 @@ class Indexer {
 				}
 				continue;
 			}
+			if ( $this->held_since_claim( $group, $result ) ) {
+				continue;
+			}
 			$this->push_language_rows( (string) $group['language'], $group['rows'], $result, (bool) $group['retranslate'], self::group_purpose( $group ), $deadline );
 		}
 
@@ -1092,9 +1097,40 @@ class Indexer {
 
 		if ( $this->has_pending( $counts ) ) {
 			self::schedule_drain( self::drain_reschedule_delay() );
+		} else {
+			$this->schedule_wake();
 		}
 
 		return $result;
+	}
+
+	/**
+	 * A hold the service set while this drain was running covers the background
+	 * groups the drain has not sent yet: their rows go back, charged nothing.
+	 */
+	private function held_since_claim( array $group, array &$result ): bool {
+		if ( null === self::group_purpose( $group ) || ! $this->queue->background_held() ) {
+			return false;
+		}
+		foreach ( $group['rows'] as $held ) {
+			$this->queue->release( (int) $held['id'] );
+			$result['deferred']++;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Work that waits for a time (a hold, a failed push backing off) has a
+	 * drain planned for that time, so it is driven again without anybody
+	 * asking. Called when no event is planned: the running one has been taken
+	 * off the schedule.
+	 */
+	private function schedule_wake(): void {
+		$due = $this->queue->next_push_due();
+		if ( null !== $due ) {
+			self::schedule_drain( max( 0, $due - time() ) );
+		}
 	}
 
 	/**
@@ -1238,19 +1274,16 @@ class Indexer {
 			return;
 		}
 		if ( '' === $job['id'] ) {
-			foreach ( $language_rows as $language_row ) {
-				$this->release_row_claims( $language, $language_row['items'] );
-				$this->queue->fail( $language_row['id'], $job['reason'] );
-				$result['failed']++;
-			}
+			$this->charge_rows( $language, $language_rows, $result, (string) $job['reason'] );
 			return;
 		}
 		$job_id = $job['id'];
 
 		if ( $this->out_of_time( $deadline ) ) {
-			// The job exists but its batch would start after the budget: close it and give the rows back, uncharged.
+			// The job exists but its batch would start after the budget: close it. The rows are charged an attempt and wait,
+			// or a service that answers slowly would have the same rows open and close a job on every pass.
 			SiteRequests::post( '/v1/translation/jobs/' . rawurlencode( $job_id ) . '/cancel', [], self::CANCEL_TIMEOUT_SECONDS );
-			$this->defer_rows( $language, $language_rows, $result );
+			$this->charge_rows( $language, $language_rows, $result, self::SLOW_JOB_REASON );
 			return;
 		}
 
@@ -1302,11 +1335,7 @@ class Indexer {
 		if ( is_wp_error( $pushed ) ) {
 			$reason = TranslationProviderFailure::reason( $pushed, $pushed->get_error_code() );
 			\TranslateWP\Components\ActionLog::record( sprintf( 'A translation batch for %s was refused: %s (%d rows)', $language, $reason, count( $language_rows ) ), 'error' );
-			foreach ( $language_rows as $language_row ) {
-				$this->release_row_claims( $language, $language_row['items'] );
-				$this->queue->fail( $language_row['id'], $reason );
-				$result['failed']++;
-			}
+			$this->charge_rows( $language, $language_rows, $result, $reason );
 			return;
 		}
 
@@ -1342,6 +1371,15 @@ class Indexer {
 	/** What each retry inside a job or batch post may take: the seconds left, none once the budget is spent. */
 	private function retry_seconds( ?float $deadline ): callable {
 		return fn (): int => $this->out_of_time( $deadline ) ? 0 : $this->request_timeout( $deadline );
+	}
+
+	/** Charges claimed rows an attempt for a push that failed; their dedupe claims are released and they wait before the next try. */
+	private function charge_rows( string $language, array $language_rows, array &$result, string $reason ): void {
+		foreach ( $language_rows as $language_row ) {
+			$this->release_row_claims( $language, $language_row['items'] );
+			$this->queue->fail( (int) $language_row['id'], $reason );
+			$result['failed']++;
+		}
 	}
 
 	/** Gives claimed rows back to the queue without charging an attempt; their dedupe claims are released too. */
@@ -1443,8 +1481,16 @@ class Indexer {
 				}
 				continue;
 			}
+			if ( $this->held_since_claim( $group, $result ) ) {
+				continue;
+			}
 
 			$this->push_language_rows( (string) $group['language'], $group['rows'], $result, (bool) $group['retranslate'], self::group_purpose( $group ) );
+		}
+
+		// Rows this pass left waiting for a time need a drain at that time; a pass that left none plans nothing.
+		if ( $result['failed'] > 0 || $result['deferred'] > 0 ) {
+			$this->schedule_wake();
 		}
 
 		return $result;
@@ -1510,7 +1556,8 @@ class Indexer {
 		$language    = (string) $row['language'];
 		$retranslate = ! empty( $row['retranslate'] );
 		$visitor     = self::MISS_OBJECT_TYPE === (string) ( $row['object_type'] ?? '' );
-		$purpose     = ! $visitor && self::BACKGROUND_PURPOSE === (string) ( $row['purpose'] ?? '' ) ? self::BACKGROUND_PURPOSE : '';
+		// A row's own purpose decides: a visitor's page that is retried unattended is background work, and a real visitor clears the purpose when taking the row.
+		$purpose     = self::BACKGROUND_PURPOSE === (string) ( $row['purpose'] ?? '' ) ? self::BACKGROUND_PURPOSE : '';
 		$key         = $language . '|' . ( $retranslate ? '1' : '0' ) . '|' . ( $visitor ? 'v' : 'b' ) . '|' . $purpose;
 
 		if ( ! isset( $groups[ $key ] ) ) {
