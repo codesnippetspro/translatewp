@@ -256,12 +256,18 @@ class WP_Testwpdb {
 		return addcslashes( $text, '_%\\' );
 	}
 
+	private int $held_after = 0;
+
 	public function prepare( string $query, ...$args ): string {
 		if ( 1 === count( $args ) && is_array( $args[0] ) ) {
 			$args = $args[0];
 		}
 		$this->prepared_args = $args;
 		$this->last_query      = $query;
+		// The grouped queue count asks which rows are held after a time: keep that time for the grouping below.
+		if ( 2 === count( $args ) && '_twp_held_until' === $args[0] ) {
+			$this->held_after = (int) $args[1];
+		}
 		return 'prepared-query';
 	}
 
@@ -506,6 +512,7 @@ class WP_Testwpdb {
 					'retranslating' => (int) $number( $meta['_twp_retranslating'] ?? '' ),
 					'cold'          => (int) $number( $meta['_twp_cold_retries'] ?? '' ),
 					'forced'        => (int) $number( $meta['_twp_retranslate'] ?? '' ),
+					'held'          => (int) ( (int) ( $meta['_twp_held_until'] ?? 0 ) > $this->held_after ),
 				];
 				$key            = implode( '|', $tuple );
 				$groups[ $key ] = isset( $groups[ $key ] ) ? array_merge( $tuple, [ 'total' => $groups[ $key ]['total'] + 1 ] ) : array_merge( $tuple, [ 'total' => 1 ] );
@@ -1958,6 +1965,16 @@ function wp_remote_request( string $url, array $args = [] ) {
 			'path' => $path,
 			'body' => is_array( $body ) ? $body : [],
 		];
+		// The receipt request failing on the way, or the ledger not readable: either way no answer about the receipt.
+		if ( 'transport' === ( $GLOBALS['wp_test_spine_outage'] ?? '' ) ) {
+			return new WP_Error( 'http_request_failed', 'Receipt request failed' );
+		}
+		if ( 'ledger' === ( $GLOBALS['wp_test_spine_outage'] ?? '' ) ) {
+			return [
+				'response' => [ 'code' => 503 ],
+				'body'     => wp_json_encode( [ 'error' => 'Spine ledger unavailable', 'code' => 'spine_ledger_unavailable' ] ),
+			];
+		}
 
 		return [
 			'response' => [ 'code' => 200 ],
