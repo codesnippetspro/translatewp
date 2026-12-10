@@ -1975,6 +1975,12 @@ function wp_remote_request( string $url, array $args = [] ) {
 				'body'     => wp_json_encode( [ 'error' => 'Spine ledger unavailable', 'code' => 'spine_ledger_unavailable' ] ),
 			];
 		}
+		if ( 'unreadable' === ( $GLOBALS['wp_test_spine_outage'] ?? '' ) ) {
+			return [
+				'response' => [ 'code' => 400 ],
+				'body'     => wp_json_encode( [ 'error' => 'Invalid spine receipt', 'code' => 'validation_error' ] ),
+			];
+		}
 
 		return [
 			'response' => [ 'code' => 200 ],

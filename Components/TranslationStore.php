@@ -101,12 +101,13 @@ class TranslationStore {
 						continue;
 					}
 
-					// Bounded pending list: the oldest hash gives way to the newcomer.
+					// Bounded pending list: the oldest hash of an earlier push gives way to the newcomer. A push never drops its own
+					// segments, so one page larger than the bound is still stored, and proven, whole.
 					if ( ! isset( $entry['pending'][ $hash ] )
 						&& count( $entry['pending'] ) >= self::MAX_PENDING_HASHES ) {
-						$oldest = array_key_first( $entry['pending'] );
+						$oldest = array_key_first( array_diff_key( $entry['pending'], $recorded ) );
 						if ( null !== $oldest ) {
-							unset( $entry['pending'][ $oldest ], $entry['address_hashes'][ $oldest ], $entry['stale'][ $oldest ], $recorded[ $oldest ] );
+							unset( $entry['pending'][ $oldest ], $entry['address_hashes'][ $oldest ], $entry['stale'][ $oldest ] );
 						}
 					}
 

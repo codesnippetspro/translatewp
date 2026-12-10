@@ -332,6 +332,14 @@ SpinePublication::report();
 SpinePublication::report();
 sf_check( 1 === count( sf_posts( '/v1/site/spine-publication' ) ) && '' === get_post_meta( $id, SF_RECEIPT, true ), 'a receipt the service refuses is answered and is not sent again' );
 
+$queue = sf_site( false );
+new TranslationStoreSync( 'translatewp', '1.0' );
+[ $id ] = sf_stored_catalog_page( $queue );
+$GLOBALS['wp_test_spine_outage'] = 'unreadable';
+SpinePublication::report();
+SpinePublication::report();
+sf_check( 1 === count( sf_posts( '/v1/site/spine-publication' ) ) && '' === get_post_meta( $id, SF_RECEIPT, true ), 'nor is a receipt the service says it cannot read' );
+
 foreach ( [ 'transport', 'ledger' ] as $outage ) {
 	$queue = sf_site( false );
 	new TranslationStoreSync( 'translatewp', '1.0' );
@@ -398,6 +406,22 @@ $same_text = [ 'hash' => str_repeat( '3', 64 ), 'markerPayload' => $one['markerP
 TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $same_text ] );
 TranslationStore::resolve_pending( $url, $by_address, 'fr', static fn(): array => [ $same_text['hash'] => '⟪item_0001⟫Autre texte' ] );
 sf_check( 'gone' === $state( 'job-spine', [ $one, $two ] ), 'when the stored translation of a pushed text is replaced by other work, the push is no longer proven' );
+
+// --- A page with more segments than the store keeps waiting for is still stored and proven whole; older waiting segments give way ---
+sf_site( false );
+$earlier = [ 'hash' => str_repeat( 'e', 64 ), 'markerPayload' => '⟪item_0001⟫An earlier page text', 'kind' => 'text-flow' ];
+$large   = [];
+$answers = [];
+for ( $index = 0; $index < 130; $index++ ) {
+	$hash             = hash( 'sha256', 'large-' . $index );
+	$large[]          = [ 'hash' => $hash, 'markerPayload' => '⟪item_0001⟫Paragraph number ' . $index, 'kind' => 'text-flow' ];
+	$answers[ $hash ] = '⟪item_0001⟫Paragraphe ' . $index;
+}
+TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $earlier ], 'job-earlier' );
+TranslationStore::record_pending( $url, $by_address, 'fr', 'en', $large, 'job-large' );
+sf_check( 'gone' === $state( 'job-earlier', [ $earlier ] ) && 'waiting' === $state( 'job-large', $large ), 'the earlier push gives way and the large page waits for all of its own segments' );
+TranslationStore::resolve_pending( $url, $by_address, 'fr', static fn( string $locale, array $hashes ): array => array_intersect_key( $answers, array_flip( $hashes ) ) );
+sf_check( 'applied' === $state( 'job-large', $large ) && 130 === count( TranslationStore::for_url( $url, 'fr' ) ), 'and proves them all once they are stored' );
 
 // --- A result that arrives after the same text was asked for again does not replace what the later request stores ---
 sf_site( false );

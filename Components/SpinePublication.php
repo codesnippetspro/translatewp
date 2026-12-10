@@ -24,6 +24,7 @@ class SpinePublication {
 	private const BATCH_SIZE    = 25;
 	private const REPORT_SECONDS = 4;
 	private const POST_TIMEOUT_SECONDS = 2;
+	private const UNREADABLE_STATUS = 400;
 	private const HOME_OBJECT_TYPE = 'home';
 	private const MISS_OBJECT_TYPE = 'miss';
 
@@ -154,8 +155,8 @@ class SpinePublication {
 				],
 				$timeout
 			);
-			// Only an answer ends a receipt: settled, or refused because the service no longer holds this job's claim.
-			if ( is_wp_error( $answer ) ) {
+			// Only an answer ends a receipt: settled, refused because the service no longer holds this job's claim, or not a receipt it can read.
+			if ( is_wp_error( $answer ) && self::UNREADABLE_STATUS !== (int) ( ( (array) $answer->get_error_data() )['status'] ?? 0 ) ) {
 				self::look_again( $id, $receipt );
 			} else {
 				self::drop( $id, $receipt );
