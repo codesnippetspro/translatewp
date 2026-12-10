@@ -7,15 +7,20 @@ namespace TranslateWP\Components;
  * allowance. The service settles that only when this site reports that it
  * holds the translation of the page as it was read: a receipt is kept on the
  * queue row that was pushed, and sent once every segment of that push is
- * stored here unchanged.
+ * stored here unchanged. Until the service answers, the receipt is owed.
  */
 class SpinePublication {
 
 	public const CATALOG_OPTION = 'translatewp_spine_catalog';
 
 	private const META          = '_twp_spine_receipt';
-	private const LEASE_SECONDS = 600;
-	private const MAX_ATTEMPTS  = 5;
+	// When a kept receipt is looked at next; a receipt is never given up for its age or for how often it was tried.
+	private const DUE_META      = '_twp_spine_receipt_due';
+	// The first looks follow the store's own pace; after them each receipt waits longer, up to the longest wait.
+	private const QUICK_LOOKS         = 6;
+	private const RECHECK_SECONDS     = 30;
+	private const RETRY_BASE_SECONDS  = 300;
+	private const RETRY_MAX_SECONDS   = 21600;
 	private const BATCH_SIZE    = 25;
 	private const REPORT_SECONDS = 4;
 	private const POST_TIMEOUT_SECONDS = 2;
@@ -79,14 +84,21 @@ class SpinePublication {
 				'read_at'    => $source ? (int) $source['read_at'] : 0,
 				'tracked_at' => time(),
 				'manifest'   => $manifest,
-				'not_after'  => time() + self::LEASE_SECONDS,
 				'attempts'   => 0,
 			]
 		);
+		update_post_meta( $id, self::DUE_META, time() );
 	}
 
-	/** Sends the receipts that can be proven now; true while any receipt is still kept. */
-	public static function report(): bool {
+	/**
+	 * Sends the receipts that are due and can be proven now. A receipt is kept
+	 * until the service answers it, or until what it stands for is gone here
+	 * (the page read again or edited, the language removed, the translation
+	 * replaced): a request that fails is tried again later, however often.
+	 *
+	 * @return int Seconds until the next kept receipt is due, 0 when none is kept.
+	 */
+	public static function report(): int {
 		$rows = get_posts(
 			[
 				'post_type'      => IndexQueue::POST_TYPE,
@@ -95,31 +107,37 @@ class SpinePublication {
 				'fields'         => 'ids',
 				'orderby'        => 'ID',
 				'order'          => 'ASC',
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- bounded receipt outbox on private queue rows.
-				'meta_key'       => self::META,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded receipt outbox on private queue rows.
+				'meta_query'     => [
+					[
+						'key'     => self::DUE_META,
+						'value'   => time() + 1,
+						'compare' => '<',
+						'type'    => 'NUMERIC',
+					],
+				],
 			]
 		);
-		if ( ! $rows ) {
-			return false;
-		}
 
 		$queue    = new IndexQueue();
 		$deadline = microtime( true ) + self::REPORT_SECONDS;
-		$kept     = count( $rows );
 		foreach ( $rows as $id ) {
 			$id      = (int) $id;
 			$receipt = get_post_meta( $id, self::META, true );
 			if ( ! is_array( $receipt ) ) {
 				delete_post_meta( $id, self::META );
-				--$kept;
+				delete_post_meta( $id, self::DUE_META );
 				continue;
 			}
-			if ( ! self::still_holds( $queue, $id, $receipt ) ) {
+			$state = self::still_holds( $queue, $id, $receipt )
+				? TranslationStore::spine_state( $receipt['url'], $receipt['store_id'], $receipt['locale'], $receipt['job_id'], $receipt['hashes'] )
+				: TranslationStore::SPINE_GONE;
+			if ( TranslationStore::SPINE_GONE === $state ) {
 				self::drop( $id, $receipt );
-				--$kept;
 				continue;
 			}
-			if ( ! TranslationStore::spine_applied( $receipt['url'], $receipt['store_id'], $receipt['locale'], $receipt['job_id'], $receipt['hashes'] ) ) {
+			if ( TranslationStore::SPINE_WAITING === $state ) {
+				self::look_again( $id, $receipt );
 				continue;
 			}
 
@@ -136,15 +154,42 @@ class SpinePublication {
 				],
 				$timeout
 			);
-			if ( ( ! is_wp_error( $answer ) && ! empty( $answer['settled'] ) ) || $receipt['attempts'] + 1 >= self::MAX_ATTEMPTS ) {
-				self::drop( $id, $receipt );
-				--$kept;
+			// Only an answer ends a receipt: settled, or refused because the service no longer holds this job's claim.
+			if ( is_wp_error( $answer ) ) {
+				self::look_again( $id, $receipt );
 			} else {
-				update_post_meta( $id, self::META, array_replace( $receipt, [ 'attempts' => $receipt['attempts'] + 1 ] ), $receipt );
+				self::drop( $id, $receipt );
 			}
 		}
 
-		return $kept > 0;
+		return self::seconds_to_next();
+	}
+
+	/** Keeps a receipt for a later look: soon for the first few, then after a wait that doubles up to the longest. */
+	private static function look_again( int $id, array $receipt ): void {
+		$looks = (int) $receipt['attempts'] + 1;
+		$wait  = $looks < self::QUICK_LOOKS ? 0 : min( self::RETRY_MAX_SECONDS, self::RETRY_BASE_SECONDS * ( 2 ** min( $looks - self::QUICK_LOOKS, 10 ) ) );
+		if ( update_post_meta( $id, self::META, array_replace( $receipt, [ 'attempts' => $looks ] ), $receipt ) ) {
+			update_post_meta( $id, self::DUE_META, time() + $wait );
+		}
+	}
+
+	private static function seconds_to_next(): int {
+		$next = ( new \WP_Query(
+			[
+				'post_type'      => IndexQueue::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- bounded receipt outbox on private queue rows.
+				'meta_key'       => self::DUE_META,
+				'orderby'        => 'meta_value_num',
+				'order'          => 'ASC',
+			]
+		) )->posts;
+
+		return $next ? max( self::RECHECK_SECONDS, (int) get_post_meta( (int) $next[0], self::DUE_META, true ) - time() ) : 0;
 	}
 
 	/** Whether the page, the language and the pushed text are still what the receipt was written for. */
@@ -155,8 +200,7 @@ class SpinePublication {
 		$as_of                = $receipt['read_at'] > 0 ? $receipt['read_at'] : $receipt['tracked_at'];
 		$edited               = $object_id > 0 && (int) get_post_modified_time( 'U', true, $object_id ) > $as_of;
 
-		return $receipt['not_after'] > time()
-			&& IndexQueue::STATUS_DONE === $queue->row_status( $id )
+		return IndexQueue::STATUS_DONE === $queue->row_status( $id )
 			&& ! $read_again
 			&& ! $edited
 			&& TranslationProxySettings::is_target_language( $receipt['locale'] )
@@ -172,6 +216,7 @@ class SpinePublication {
 
 	private static function drop( int $id, array $receipt ): void {
 		if ( delete_post_meta( $id, self::META, $receipt ) ) {
+			delete_post_meta( $id, self::DUE_META );
 			TranslationStore::forget_spine( $receipt['url'], $receipt['store_id'], $receipt['locale'], $receipt['job_id'] );
 		}
 	}

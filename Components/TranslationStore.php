@@ -35,6 +35,13 @@ class TranslationStore {
 	private const MAX_ADDRESS_ENTRIES = 20;
 	private const MAX_PENDING_HASHES  = 120;
 	private const MAX_SPINE_JOBS      = 4;
+	private const TEXT_KEY_LENGTH     = 16;
+	private const ADDRESS_PROOF       = 'a:';
+
+	/** What a spine job's pushed segments have become here. */
+	public const SPINE_APPLIED = 'applied';
+	public const SPINE_WAITING = 'waiting';
+	public const SPINE_GONE    = 'gone';
 	private const MAX_TEXT_LENGTH     = 5000;
 	private const MAX_PAYLOAD_LENGTH  = 16384;
 	private const MAX_HASH_LENGTH     = 256;
@@ -78,11 +85,12 @@ class TranslationStore {
 				$entry = self::read_entry( $target, $locale );
 				if ( '' !== $spine_job ) {
 					$others         = array_diff_key( $entry['spine'] ?? [], [ $spine_job => true ] );
-					$entry['spine'] = array_slice( $others, 1 - self::MAX_SPINE_JOBS, null, true ) + [ $spine_job => [] ];
+					$entry['spine'] = array_slice( $others, 1 - self::MAX_SPINE_JOBS, null, true ) + [ $spine_job => $entry['spine'][ $spine_job ] ?? [] ];
 				}
 
 				$entry['source_lang'] = '' !== $source_lang ? $source_lang : (string) $entry['source_lang'];
 				$entry['url']         = $url;
+				$recorded             = [];
 
 				foreach ( $segments as $segment ) {
 					$hash    = isset( $segment['hash'] ) ? (string) $segment['hash'] : '';
@@ -98,11 +106,12 @@ class TranslationStore {
 						&& count( $entry['pending'] ) >= self::MAX_PENDING_HASHES ) {
 						$oldest = array_key_first( $entry['pending'] );
 						if ( null !== $oldest ) {
-							unset( $entry['pending'][ $oldest ], $entry['address_hashes'][ $oldest ] );
+							unset( $entry['pending'][ $oldest ], $entry['address_hashes'][ $oldest ], $entry['stale'][ $oldest ], $recorded[ $oldest ] );
 						}
 					}
 
 					$entry['pending'][ $hash ] = $payload;
+					$recorded[ $hash ]         = true;
 					if ( '' !== $spine_job ) {
 						$entry['spine'][ $spine_job ][ $hash ] = false;
 					}
@@ -113,6 +122,7 @@ class TranslationStore {
 					}
 				}
 
+				self::mark_superseded( $entry, $recorded );
 				$entry['stored_at'] = self::now();
 				self::write_entry( $target, $locale, $entry );
 				self::enqueue_work( $target, $locale );
@@ -184,18 +194,15 @@ class TranslationStore {
 
 					$spine_jobs = array_keys( array_filter( $entry['spine'] ?? [], static fn( array $hashes ): bool => isset( $hashes[ $hash ] ) ) );
 
-					if ( isset( $entry['address_hashes'][ $hash ] ) ) {
-						self::merge_address( $entry, (string) $entry['pending'][ $hash ], $translated_payload );
-					} else {
-						$proof = self::merge_translated( $entry, (string) $entry['pending'][ $hash ], $translated_payload, (bool) $spine_jobs );
-						if ( $spine_jobs && ! $proof ) {
-							continue;
-						}
-						foreach ( $spine_jobs as $spine_job ) {
-							$entry['spine'][ $spine_job ][ $hash ] = $proof;
-						}
+					$merge = isset( $entry['address_hashes'][ $hash ] ) ? 'merge_address' : 'merge_translated';
+					$proof = self::$merge( $entry, (string) $entry['pending'][ $hash ], $translated_payload, (bool) $spine_jobs, $entry['stale'][ $hash ] ?? [] );
+					if ( $spine_jobs && ! $proof ) {
+						continue;
 					}
-					unset( $entry['pending'][ $hash ], $entry['address_hashes'][ $hash ] );
+					foreach ( $spine_jobs as $spine_job ) {
+						$entry['spine'][ $spine_job ][ $hash ] = $proof;
+					}
+					unset( $entry['pending'][ $hash ], $entry['address_hashes'][ $hash ], $entry['stale'][ $hash ] );
 					$released[] = (string) $hash;
 					$resolved++;
 				}
@@ -224,23 +231,88 @@ class TranslationStore {
 		return hash( 'sha256', strlen( $source ) . ':' . $source . $translated );
 	}
 
-	public static function spine_applied( string $url, int $post_id, string $locale, string $job_id, array $hashes ): bool {
+	private static function text_key( string $source ): string {
+		return substr( hash( 'sha256', $source ), 0, self::TEXT_KEY_LENGTH );
+	}
+
+	/**
+	 * A result still awaited for a text that a later push asked for again under
+	 * another hash is out of date for that text: when it arrives it must not
+	 * replace what the later push stores. Hashes recorded together are one
+	 * request and never out of date against each other.
+	 *
+	 * @param array $entry    The entry being written.
+	 * @param array $recorded The hashes this push recorded, as keys.
+	 */
+	private static function mark_superseded( array &$entry, array $recorded ): void {
+		$entry['stale'] = array_diff_key( $entry['stale'] ?? [], $recorded );
+		if ( count( $entry['pending'] ) > count( $recorded ) ) {
+			$asked = [];
+			foreach ( array_keys( $recorded ) as $hash ) {
+				foreach ( TranslationMarkerPayload::parse( (string) $entry['pending'][ $hash ] ) as $source_text ) {
+					$asked[ self::text_key( $source_text ) ] = true;
+				}
+			}
+			foreach ( array_diff_key( $entry['pending'], $recorded ) as $hash => $payload ) {
+				foreach ( TranslationMarkerPayload::parse( (string) $payload ) as $source_text ) {
+					$key = self::text_key( $source_text );
+					if ( isset( $asked[ $key ] ) ) {
+						$entry['stale'][ $hash ][ $key ] = true;
+					}
+				}
+			}
+		}
+		if ( ! $entry['stale'] ) {
+			unset( $entry['stale'] );
+		}
+	}
+
+	/**
+	 * What became of the segments a spine job pushed: applied when every one is
+	 * stored and each of its texts still holds a translation that job brought,
+	 * in the text map for text and in the address store for an address; waiting
+	 * while a segment has not arrived; gone when that can no longer happen.
+	 */
+	public static function spine_state( string $url, int $post_id, string $locale, string $job_id, array $hashes ): string {
 		$entry  = self::read_entry( self::resolve_target( $url, $post_id ), $locale );
 		$proofs = $entry['spine'][ $job_id ] ?? null;
 		if ( ! $hashes || ! is_array( $proofs ) ) {
-			return false;
+			return self::SPINE_GONE;
 		}
-		$pairs = [];
-		foreach ( $entry['map'] as $source => $translated ) {
-			$pairs[ self::spine_pair( (string) $source, (string) $translated ) ] = true;
-		}
+
+		$brought = [];
+		$waiting = false;
 		foreach ( $hashes as $hash ) {
 			$proof = $proofs[ $hash ] ?? null;
-			if ( ! is_array( $proof ) || ! $proof || array_diff_key( $proof, $pairs ) ) {
-				return false;
+			if ( is_array( $proof ) && $proof ) {
+				foreach ( $proof as $text => $pair ) {
+					$brought[ $text ][ $pair ] = true;
+				}
+				continue;
+			}
+			if ( ! isset( $entry['pending'][ $hash ] ) ) {
+				return self::SPINE_GONE;
+			}
+			$waiting = true;
+		}
+		if ( $waiting ) {
+			return self::SPINE_WAITING;
+		}
+
+		$stored = [];
+		foreach ( $entry['map'] as $source => $translated ) {
+			$stored[ self::text_key( (string) $source ) ] = self::spine_pair( (string) $source, (string) $translated );
+		}
+		foreach ( $entry['address'] as $source => $translated ) {
+			$stored[ self::ADDRESS_PROOF . self::text_key( (string) $source ) ] = self::spine_pair( (string) $source, (string) $translated );
+		}
+		foreach ( $brought as $text => $pairs ) {
+			if ( ! isset( $pairs[ $stored[ $text ] ?? '' ] ) ) {
+				return self::SPINE_GONE;
 			}
 		}
-		return true;
+
+		return self::SPINE_APPLIED;
 	}
 
 	public static function forget_spine( string $url, int $post_id, string $locale, string $job_id ): void {
@@ -674,6 +746,7 @@ class TranslationStore {
 
 				$entry['pending']       = [];
 				$entry['address_hashes'] = [];
+				unset( $entry['stale'] );
 				self::write_entry( $target, $locale, $entry );
 			}
 		);
@@ -855,35 +928,13 @@ class TranslationStore {
 		}
 	}
 
-	private static function merge_translated( array &$entry, string $source_payload, string $translated_payload, bool $spine ): array {
-		$source_entries     = TranslationMarkerPayload::parse( $source_payload );
-		$translated_entries = TranslationMarkerPayload::parse( $translated_payload );
-		$proof              = [];
-		$pairs              = [];
-		if ( $spine && ( ! $source_entries || count( $source_entries ) !== count( $translated_entries )
-			|| is_wp_error( TranslationMarkerPayload::validate( $translated_payload ) ) ) ) {
-			return [];
-		}
-
-		foreach ( $source_entries as $id => $source_text ) {
-			$translated_text = $translated_entries[ $id ] ?? '';
-			if ( ! TranslationWhitespace::has_translatable_text( $source_text )
-				|| ! TranslationWhitespace::has_translatable_text( $translated_text )
-				|| strlen( $source_text ) > self::MAX_TEXT_LENGTH
-				|| strlen( $translated_text ) > self::MAX_TEXT_LENGTH ) {
-				if ( $spine ) {
-					return [];
-				}
-				continue;
-			}
-
-			if ( $spine ) {
-				$proof[ self::spine_pair( $source_text, $translated_text ) ] = true;
-			}
-			$pairs[ $source_text ] = $translated_text;
-		}
+	private static function merge_translated( array &$entry, string $source_payload, string $translated_payload, bool $spine, array $stale = [] ): array {
+		[ $pairs, $proof ] = self::translated_pairs( $source_payload, $translated_payload, $spine );
 
 		foreach ( $pairs as $source_text => $translated_text ) {
+			if ( isset( $stale[ self::text_key( (string) $source_text ) ] ) ) {
+				continue;
+			}
 			// Bounded map: the oldest pair gives way to the newcomer.
 			if ( ! isset( $entry['map'][ $source_text ] )
 				&& count( $entry['map'] ) >= self::MAX_MAP_ENTRIES ) {
@@ -900,19 +951,13 @@ class TranslationStore {
 	}
 
 	/** Stores the translation of an address wording in the address store; never in the page's own text map. */
-	private static function merge_address( array &$entry, string $source_payload, string $translated_payload ): void {
-		$source_entries     = TranslationMarkerPayload::parse( $source_payload );
-		$translated_entries = TranslationMarkerPayload::parse( $translated_payload );
+	private static function merge_address( array &$entry, string $source_payload, string $translated_payload, bool $spine, array $stale = [] ): array {
+		[ $pairs, $proof ] = self::translated_pairs( $source_payload, $translated_payload, $spine, self::ADDRESS_PROOF );
 
-		foreach ( $source_entries as $id => $source_text ) {
-			$translated_text = $translated_entries[ $id ] ?? '';
-			if ( ! TranslationWhitespace::has_translatable_text( $source_text )
-				|| ! TranslationWhitespace::has_translatable_text( $translated_text )
-				|| strlen( $source_text ) > self::MAX_TEXT_LENGTH
-				|| strlen( $translated_text ) > self::MAX_TEXT_LENGTH ) {
+		foreach ( $pairs as $source_text => $translated_text ) {
+			if ( isset( $stale[ self::text_key( (string) $source_text ) ] ) ) {
 				continue;
 			}
-
 			if ( ! isset( $entry['address'][ $source_text ] ) && count( $entry['address'] ) >= self::MAX_ADDRESS_ENTRIES ) {
 				$oldest = array_key_first( $entry['address'] );
 				if ( null !== $oldest ) {
@@ -922,6 +967,47 @@ class TranslationStore {
 
 			$entry['address'][ $source_text ] = $translated_text;
 		}
+
+		return $proof;
+	}
+
+	/**
+	 * The source => translated pairs of one segment, and for a spine job the
+	 * proof of what it brought: text key => pair. A segment of a spine job is
+	 * taken whole or not at all, so a result that does not cover it yields
+	 * nothing; other work keeps the pairs that are usable.
+	 *
+	 * @return array{0: array<string,string>, 1: array<string,string>}
+	 */
+	private static function translated_pairs( string $source_payload, string $translated_payload, bool $spine, string $proof_prefix = '' ): array {
+		$source_entries     = TranslationMarkerPayload::parse( $source_payload );
+		$translated_entries = TranslationMarkerPayload::parse( $translated_payload );
+		$proof              = [];
+		$pairs              = [];
+		if ( $spine && ( ! $source_entries || count( $source_entries ) !== count( $translated_entries )
+			|| is_wp_error( TranslationMarkerPayload::validate( $translated_payload ) ) ) ) {
+			return [ [], [] ];
+		}
+
+		foreach ( $source_entries as $id => $source_text ) {
+			$translated_text = $translated_entries[ $id ] ?? '';
+			if ( ! TranslationWhitespace::has_translatable_text( $source_text )
+				|| ! TranslationWhitespace::has_translatable_text( $translated_text )
+				|| strlen( $source_text ) > self::MAX_TEXT_LENGTH
+				|| strlen( $translated_text ) > self::MAX_TEXT_LENGTH ) {
+				if ( $spine ) {
+					return [ [], [] ];
+				}
+				continue;
+			}
+
+			if ( $spine ) {
+				$proof[ $proof_prefix . self::text_key( $source_text ) ] = self::spine_pair( $source_text, $translated_text );
+			}
+			$pairs[ $source_text ] = $translated_text;
+		}
+
+		return [ $pairs, $proof ];
 	}
 
 	private static function normalize( string $value ): string {
@@ -1097,6 +1183,7 @@ class TranslationStore {
 		}
 
 		$spine = array_filter( is_array( $entry['spine'] ?? null ) ? $entry['spine'] : [], 'is_array' );
+		$stale = array_filter( is_array( $entry['stale'] ?? null ) ? $entry['stale'] : [], 'is_array' );
 
 		return [
 			'v'           => self::SCHEMA_VERSION,
@@ -1108,7 +1195,7 @@ class TranslationStore {
 			'pending'     => is_array( $entry['pending'] ?? null ) ? $entry['pending'] : [],
 			'address'        => is_array( $entry['address'] ?? null ) ? $entry['address'] : [],
 			'address_hashes' => is_array( $entry['address_hashes'] ?? null ) ? $entry['address_hashes'] : [],
-		] + ( $spine ? [ 'spine' => $spine ] : [] );
+		] + ( $spine ? [ 'spine' => $spine ] : [] ) + ( $stale ? [ 'stale' => $stale ] : [] );
 	}
 
 	private static function read_entry( array $target, string $locale ): array {

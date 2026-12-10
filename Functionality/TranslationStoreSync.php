@@ -179,9 +179,11 @@ class TranslationStoreSync {
 		$reschedule = max( 0, (int) apply_filters( 'translatewp_store_backfill_reschedule', self::BACKFILL_RESCHEDULE_SECONDS ) );
 
 		$result = TranslationStore::run_backfill_batch( $batch );
-		$receipts = SpinePublication::report();
-		if ( $result['remaining'] > 0 || $receipts ) {
-			self::schedule_backfill( $receipts ? min( 30, $reschedule ) : $reschedule );
+		$receipt_due = SpinePublication::report();
+		if ( $result['remaining'] > 0 ) {
+			self::schedule_backfill( $receipt_due > 0 ? min( $receipt_due, $reschedule ) : $reschedule );
+		} elseif ( $receipt_due > 0 ) {
+			self::schedule_backfill( $receipt_due );
 		}
 	}
 
