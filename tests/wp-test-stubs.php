@@ -988,21 +988,23 @@ function maybe_unserialize( $data ) {
 	return $data;
 }
 
-class WP_Query {
-	public array $posts;
-	public int $found_posts;
+if ( ! class_exists( 'WP_Query' ) ) {
+	class WP_Query {
+		public array $posts;
+		public int $found_posts;
 
-	public function __construct( array $args ) {
-		$ids = get_posts( [ 'posts_per_page' => -1 ] + $args );
-		$ids = array_values( array_diff( $ids, $args['post__not_in'] ?? [] ) );
-		$key = (string) ( $args['meta_key'] ?? '' );
-		if ( '' !== $key ) {
-			$ids = array_values( array_filter( $ids, static fn ( int $id ): bool => '' !== (string) get_post_meta( $id, $key, true ) ) );
-			usort( $ids, static fn ( int $a, int $b ): int => [ (int) get_post_meta( $a, $key, true ), $a ] <=> [ (int) get_post_meta( $b, $key, true ), $b ] );
+		public function __construct( array $args ) {
+			$ids = get_posts( [ 'posts_per_page' => -1 ] + $args );
+			$ids = array_values( array_diff( $ids, $args['post__not_in'] ?? [] ) );
+			$key = (string) ( $args['meta_key'] ?? '' );
+			if ( '' !== $key ) {
+				$ids = array_values( array_filter( $ids, static fn ( int $id ): bool => '' !== (string) get_post_meta( $id, $key, true ) ) );
+				usort( $ids, static fn ( int $a, int $b ): int => [ (int) get_post_meta( $a, $key, true ), $a ] <=> [ (int) get_post_meta( $b, $key, true ), $b ] );
+			}
+			$this->found_posts = empty( $args['no_found_rows'] ) ? count( $ids ) : 0;
+			$limit = (int) ( $args['posts_per_page'] ?? -1 );
+			$this->posts = $limit > 0 ? array_slice( $ids, 0, $limit ) : $ids;
 		}
-		$this->found_posts = empty( $args['no_found_rows'] ) ? count( $ids ) : 0;
-		$limit = (int) ( $args['posts_per_page'] ?? -1 );
-		$this->posts = $limit > 0 ? array_slice( $ids, 0, $limit ) : $ids;
 	}
 }
 
