@@ -209,18 +209,16 @@ class TranslationReadiness {
 			? TranslationStore::remote_lookup_result( $language, array_keys( $batch['groups'] ), $timeout )
 			: $lookup( $language, array_keys( $batch['groups'] ) );
 			if ( is_wp_error( $items ) ) {
-				if ( null !== $work_budget && $work_budget->remaining_seconds() <= 0 ) {
-					return $paused;
-				}
 				$data = (array) $items->get_error_data();
 				if ( 429 === (int) ( $data['status'] ?? 0 ) ) {
 					// A refused look-up says nothing about the cache: keep what is
 					// proven and wait out the service's retry window.
 					$retry_after = (int) ( $data['payload']['retryAfterSeconds'] ?? self::BACKOFF_DEFAULT_SECONDS );
 					set_transient( self::BACKOFF, 1, max( 1, min( self::PROOF_TTL, $retry_after ) ) );
-					return $paused;
 				}
-				$items = [];
+
+				// A look-up that failed says nothing about the cache: nothing is marked missing, and the next pass asks again.
+				return $paused;
 			}
 			$missing = [];
 			$row_ids = [];
