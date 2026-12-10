@@ -1013,6 +1013,9 @@ if ( ! class_exists( 'WP_Query' ) ) {
 			if ( '' !== $key ) {
 				$ids = array_values( array_filter( $ids, static fn ( int $id ): bool => '' !== (string) get_post_meta( $id, $key, true ) ) );
 				usort( $ids, static fn ( int $a, int $b ): int => [ (int) get_post_meta( $a, $key, true ), $a ] <=> [ (int) get_post_meta( $b, $key, true ), $b ] );
+				if ( 'DESC' === strtoupper( (string) ( $args['order'] ?? 'ASC' ) ) ) {
+					$ids = array_reverse( $ids );
+				}
 			}
 			$this->found_posts = empty( $args['no_found_rows'] ) ? count( $ids ) : 0;
 			$limit = (int) ( $args['posts_per_page'] ?? -1 );
@@ -1208,6 +1211,8 @@ function get_posts( array $args = [] ) {
 												return ! $has;
 											case '<':
 												return $has && (float) $meta[ $alt['key'] ] < (float) $alt['value'];
+											case '!=':
+												return $has && (string) $meta[ $alt['key'] ] !== (string) $alt['value'];
 											default:
 												return (string) ( $meta[ $alt['key'] ] ?? '' ) === (string) ( $alt['value'] ?? '' );
 										}

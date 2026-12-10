@@ -80,6 +80,15 @@ function eh_jobs(): array {
 	return $jobs;
 }
 
+/** Fails every try of a row, each when its wait is over, until it is dead. */
+function eh_fail_until_dead( IndexQueue $queue, int $id ): void {
+	for ( $try = 0; $try < IndexQueue::MAX_ATTEMPTS; $try++ ) {
+		EhQueue::$ahead = max( EhQueue::$ahead, $queue->row_hold( $id )['until'] - time() );
+		eh_answer_jobs( 1 );
+		eh_drain( $queue );
+	}
+}
+
 function eh_drain( IndexQueue $queue, float $budget = 8.0 ): array {
 	return ( new Indexer( '', '', $queue, null, false ) )->drain_tick( $budget );
 }
@@ -94,6 +103,13 @@ function eh_state(): string {
 }
 
 // --- 1. A failed push is charged an attempt and waits; the row behind it is sent meanwhile; the step says when the wait ends ---
+/** Whether a wait is the given minutes, give or take the jitter. */
+function eh_wait_of( int $until, int $from, int $minutes ): bool {
+	$spread = intdiv( $minutes * 60 * IndexQueue::RETRY_JITTER_PERCENT, 100 );
+
+	return $until >= $from + $minutes * 60 - $spread && $until <= $from + $minutes * 60 + $spread;
+}
+
 $queue = eh_site();
 add_filter( 'translatewp_drain_batch_size', static fn(): int => 1 );
 $first  = (int) $queue->enqueue_push( eh_row( 1, 'fr', 'background_refresh', 'post', 1 ) );
@@ -102,7 +118,7 @@ eh_answer_jobs( 1 );
 $result = eh_drain( $queue );
 $hold   = $queue->row_hold( $first );
 eh_check( 1 === $result['failed'] && '1' === eh_meta( $first, '_twp_attempts' ) && 'pending' === eh_meta( $first, '_twp_status' ), 'the failed push is charged one attempt and stays in the queue' );
-eh_check( IndexQueue::RETRY_REASON === $hold['reason'] && $hold['until'] >= time() + 59 && $hold['until'] <= time() + 60, 'and is not to be tried again for a minute, got ' . wp_json_encode( $hold ) );
+eh_check( IndexQueue::RETRY_REASON === $hold['reason'] && eh_wait_of( $hold['until'], time(), 1 ), 'and is not to be tried again for about a minute, got ' . wp_json_encode( $hold ) );
 eh_jobs();
 $result = eh_drain( $queue );
 eh_check( 1 === $result['processed'] && 'done' === eh_meta( $second, '_twp_status' ) && '1' === eh_meta( $first, '_twp_attempts' ), 'the next drain at the same time sends the row behind it and leaves the failed one alone: ' . wp_json_encode( $result ) );
@@ -110,17 +126,31 @@ eh_check( 1 === ( $queue->counts()['fr']['waiting_push'] ?? 0 ) && 0 === ( $queu
 eh_jobs();
 $step = EngineStep::run();
 eh_check( 'more' === $step['state'] && $hold['until'] === ( $step['nextDue'] ?? 0 ) && [] === eh_jobs(), 'the step sends nothing and names the end of the wait as the time work is due, got ' . wp_json_encode( $step ) );
-eh_check( $hold['until'] === wp_next_scheduled( Indexer::DRAIN_HOOK ), 'and the site\'s own drain is planned for that time' );
-EhQueue::$ahead = 61;
-eh_answer_jobs( 1 );
-$result = eh_drain( $queue );
-$again  = $queue->row_hold( $first );
-eh_check( 1 === $result['failed'] && '2' === eh_meta( $first, '_twp_attempts' ) && $again['until'] >= time() + 61 + 119, 'when the wait is over the row is tried again, and a second failure waits twice as long, got ' . wp_json_encode( $again ) );
-EhQueue::$ahead = 61 + 121;
+eh_check( false !== wp_next_scheduled( Indexer::DRAIN_HOOK ) && wp_next_scheduled( Indexer::DRAIN_HOOK ) <= $hold['until'], 'and a drain of the site\'s own is planned for that time at the latest' );
+foreach ( [ 2 => 5, 3 => 30 ] as $failed_tries => $minutes ) {
+	EhQueue::$ahead = $queue->row_hold( $first )['until'] - time();
+	eh_answer_jobs( 1 );
+	$result = eh_drain( $queue );
+	$again  = $queue->row_hold( $first );
+	eh_check( 1 === $result['failed'] && (string) $failed_tries === eh_meta( $first, '_twp_attempts' ) && eh_wait_of( $again['until'], time() + EhQueue::$ahead, $minutes ), "when the wait is over the row is tried again, and failure $failed_tries waits about $minutes minutes, got " . wp_json_encode( [ $again['until'] - time() - EhQueue::$ahead ] ) );
+}
+EhQueue::$ahead = $queue->row_hold( $first )['until'] - time();
 eh_answer_jobs( 1 );
 eh_drain( $queue );
-eh_check( 'dead' === eh_meta( $first, '_twp_status' ) && 0 === $queue->row_hold( $first )['until'] && '' === eh_meta( $first, '_twp_held_until' ), 'the third failure ends the row\'s own tries; a dead row carries no wait' );
+eh_check( 4 === IndexQueue::MAX_ATTEMPTS && 'dead' === eh_meta( $first, '_twp_status' ) && '4' === eh_meta( $first, '_twp_attempts' ) && 'job_create_failed' === eh_meta( $first, '_twp_fail_reason' ), 'the fourth failure, the first try and three retries, leaves the row failed with its reason' );
+eh_check( 0 === $queue->row_hold( $first )['until'] && '' === eh_meta( $first, '_twp_held_until' ), 'a dead row carries no wait' );
 remove_filter( 'translatewp_drain_batch_size' );
+
+// The waits are spread, so many sites that failed together do not all come back at one moment.
+$queue = eh_site();
+$ends  = [];
+for ( $page = 0; $page < 40; $page++ ) {
+	$id = (int) $queue->enqueue_push( eh_row( 200 + $page ) );
+	$queue->claim_rows( [ $id ] );
+	$queue->fail( $id, 'remote_failure' );
+	$ends[ $queue->row_hold( $id )['until'] ] = true;
+}
+eh_check( count( $ends ) > 10, 'forty rows failing at one moment do not all wait to the same second, got ' . count( $ends ) . ' different times' );
 
 // A row somebody asks to translate again starts a fresh round: it does not keep the wait of the failed one.
 $queue = eh_site();
@@ -140,6 +170,19 @@ for ( $pass = 0; $pass < 3; $pass++ ) {
 }
 eh_check( 'pending' === eh_meta( $head, '_twp_status' ) && '1' === eh_meta( $head, '_twp_attempts' ) && 1 === count( eh_jobs() ), 'three steps in a row during an outage make one try, not three' );
 
+// A drain already planned for later than a row's wait is brought forward to the end of the wait.
+$queue = eh_site();
+$early = (int) $queue->enqueue_push( eh_row( 34 ) );
+Indexer::schedule_drain( 7200 );
+eh_answer_jobs( 1 );
+eh_drain( $queue );
+eh_check( $queue->row_hold( $early )['until'] === wp_next_scheduled( Indexer::DRAIN_HOOK ), 'a drain planned two hours out is brought forward to the end of the failed row\'s wait' );
+wp_clear_scheduled_hook( Indexer::DRAIN_HOOK );
+Indexer::schedule_drain( 10 );
+$planned = wp_next_scheduled( Indexer::DRAIN_HOOK );
+eh_drain( $queue );
+eh_check( $planned === wp_next_scheduled( Indexer::DRAIN_HOOK ), 'and a drain planned sooner than the wait is kept' );
+
 // The inline drain is a driver too: a row it fails gets its next try planned.
 $queue  = eh_site();
 $inline = (int) $queue->enqueue_push( eh_row( 31, 'fr', '' ) );
@@ -151,11 +194,7 @@ eh_check( [] === $queue->claim_rows( [ $inline ] ), 'and it cannot be claimed by
 // --- 2. A dead row with automatic tries left is not "done": the step names when it is due, revives it then, and ends bounded ---
 $queue = eh_site();
 $dead  = (int) $queue->enqueue_push( eh_row( 4 ) );
-for ( $try = 0; $try < IndexQueue::MAX_ATTEMPTS; $try++ ) {
-	EhQueue::$ahead += 300;
-	eh_answer_jobs( 1 );
-	eh_drain( $queue );
-}
+eh_fail_until_dead( $queue, $dead );
 $died = time() + EhQueue::$ahead;
 eh_check( 'dead' === eh_meta( $dead, '_twp_status' ), 'the row died after its own tries' );
 eh_jobs();
@@ -186,6 +225,34 @@ for ( $idle = 0; $idle < 200; $idle++ ) {
 	$states[ EngineStep::run()['state'] ] = true;
 }
 eh_check( 0 === $revived && [ 'done' => true ] === $states && $before === eh_state(), 'after done, days of idle steps and the readiness pass\'s own revival change nothing: no row, no ledger entry, no request' );
+
+// Any number of dead rows that may not be retried (given up as cold, out of automatic tries, of a language the site no
+// longer translates) cannot hide one that may: the step still names it and puts it back.
+$queue = eh_site( [ 'fr', 'de' ] );
+$died  = time() - ReadinessReconcile::DEAD_BACKOFF_SECONDS - 100;
+$dead  = static function ( int $page, string $language, array $meta ) use ( $queue, $died ): int {
+	$id = (int) $queue->enqueue_push( eh_row( $page, $language ) );
+	foreach ( $meta + [ '_twp_status' => 'dead', '_twp_updated_at' => $died ] as $key => $value ) {
+		update_post_meta( $id, $key, $value );
+	}
+
+	return $id;
+};
+for ( $page = 0; $page < 120; $page++ ) {
+	$dead( 1000 + $page, 'fr', [ '_twp_cold_exhausted' => 1 ] );
+	$dead( 2000 + $page, 'fr', [ '_twp_dead_retries' => ReadinessReconcile::MAX_DEAD_ATTEMPTS ] );
+	$dead( 3000 + $page, 'de', [] );
+}
+Options::update( 'languages.list', array_diff_key( Options::get( 'languages.list' ), [ 'de' => true ] ) );
+$later    = $dead( 4001, 'fr', [ '_twp_updated_at' => $died + 50 ] );
+$eligible = $dead( 4000, 'fr', [ '_twp_dead_retries' => ReadinessReconcile::MAX_DEAD_ATTEMPTS - 1 ] );
+eh_check( $died + ReadinessReconcile::DEAD_BACKOFF_SECONDS === $queue->next_dead_retry( ReadinessReconcile::MAX_DEAD_ATTEMPTS, ReadinessReconcile::DEAD_BACKOFF_SECONDS ), 'behind 360 dead rows that may not be retried, the earliest one that may is found' );
+eh_jobs();
+$step = EngineStep::run();
+$sent = eh_jobs();
+eh_check( 'done' === eh_meta( $eligible, '_twp_status' ) && 'done' === eh_meta( $later, '_twp_status' ) && 1 === count( $sent ), 'and the step puts both rows that may be retried back and sends them, got ' . wp_json_encode( [ $step, eh_meta( $eligible, '_twp_status' ), eh_meta( $later, '_twp_status' ), eh_meta( $eligible, '_twp_stage' ), count( $sent ) ] ) );
+eh_check( null === $queue->next_dead_retry( ReadinessReconcile::MAX_DEAD_ATTEMPTS, ReadinessReconcile::DEAD_BACKOFF_SECONDS ) && 'done' === EngineStep::run()['state'], 'after which only rows that may not be retried are left, and the engine is done' );
+eh_check( 0 === ( new Indexer( '', '', $queue, null, false ) )->retry_dead_automatically( ReadinessReconcile::MAX_DEAD_ATTEMPTS, ReadinessReconcile::DEAD_BACKOFF_SECONDS, time() + 86400 ), 'and the readiness pass finds nothing to revive either' );
 
 // --- 3. A hold the service sets in the middle of a drain stops the background groups that drain has not sent yet ---
 foreach ( [ 'the drain' => false, 'the inline drain' => true ] as $driver => $inline ) {
@@ -232,11 +299,7 @@ eh_check( 'done' === eh_meta( $asked, '_twp_status' ) && null === $queue->next_p
 // --- 5. A visitor's page that is retried unattended is background work in the job that is sent ---
 $queue = eh_site();
 $miss  = (int) $queue->enqueue_push( eh_row( 9, 'fr', '', 'miss' ) );
-for ( $try = 0; $try < IndexQueue::MAX_ATTEMPTS; $try++ ) {
-	EhQueue::$ahead += 300;
-	eh_answer_jobs( 1 );
-	eh_drain( $queue );
-}
+eh_fail_until_dead( $queue, $miss );
 ( new Indexer( '', '', $queue, null, false ) )->retry_dead_automatically( ReadinessReconcile::MAX_DEAD_ATTEMPTS, 0, time() + EhQueue::$ahead );
 eh_jobs();
 eh_drain( $queue );
