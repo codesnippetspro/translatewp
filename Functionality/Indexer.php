@@ -76,6 +76,9 @@ class Indexer {
 	public const SERVICE_DEFERRAL_CODE     = 'background_deferred';
 	private const HOLD_MIN_SECONDS         = 60;
 	private const HOLD_MAX_SECONDS         = 90000;
+	private const HOLD_DEFAULT_SECONDS     = 3600;
+	// Waits the service gives for one page: its row is held, the rest of the work goes on.
+	private const PAGE_HOLD_REASONS        = [ 'allowance_hold', 'spine_claim_busy' ];
 	private const FALLBACK_LINK_CAP = 50;
 	private const TITLE_CONTEXT_KEY = 'seo:title';
 	private const TITLE_MARKER       = '⟪item_0001⟫';
@@ -900,32 +903,73 @@ class Indexer {
 	/**
 	 * The pages of a job the service handed back are put back in line as
 	 * background work, from their reading when the site has one and from a
-	 * fresh extraction when it has not, and wait for the hold with the rest.
+	 * fresh extraction when it has not.
 	 * No repair counter is spent: this is the service asking, not a page failing.
 	 * The job's rows were completed when it was admitted and hold no payload,
 	 * so a page that cannot be read again from here (a page only a visitor
 	 * opened) is left to the visitor path.
+	 *
+	 * A wait that belongs to one page (its allowance, a claim another site holds)
+	 * holds that page's row alone, in its old place in the line; any other wait
+	 * holds the work of that kind. When the service names the pages that wait,
+	 * the job's other pages were translated and are left as they are.
+	 *
+	 * @param string $job_id      The finished job.
+	 * @param int    $retry_after Seconds the job as a whole waits.
+	 * @param string $reason      Why, in the service's word; empty when it gave none.
+	 * @param array  $pages       Page address => [ seconds, reason ] for each page the service named.
 	 */
-	private function requeue_deferred_job( string $job_id, int $retry_after, string $reason = '' ): void {
+	private function requeue_deferred_job( string $job_id, int $retry_after, string $reason = '', array $pages = [] ): void {
 		$held = [];
 		foreach ( $this->queue->remembered_jobs()[ $job_id ] ?? [] as $row_id ) {
 			$row = $this->queue->row_identity( (int) $row_id );
 			if ( '' === $row['language'] || self::MISS_OBJECT_TYPE === $row['object_type'] ) {
 				continue;
 			}
-			$spine            = self::SPINE_PURPOSE === $this->queue->job_purpose( (int) $row_id );
-			$purpose          = $spine ? self::SPINE_PURPOSE : self::BACKGROUND_PURPOSE;
-			$held[ $purpose ] = true;
-			$read             = $this->queue->finished_read_row( $row['object_type'], $row['object_id'] );
-			if ( null !== $read ) {
-				$this->fan_out_read_rows( [ $read ], [ $row['language'] ], true, $purpose, $spine ? [ $row['object_id'] => $row['object_type'] ] : [] );
+			$page = $pages[ TranslationUrl::canonicalize( $row['url'] ) ] ?? null;
+			if ( $pages && null === $page ) {
 				continue;
 			}
-			$this->queue->enqueue_rewarm( [ array_merge( $row, [ 'purpose' => $purpose ] ) ] );
+			[ $wait, $why ] = $page ?? [ $retry_after, $reason ];
+			$spine          = self::SPINE_PURPOSE === $this->queue->job_purpose( (int) $row_id );
+			$purpose        = $spine ? self::SPINE_PURPOSE : self::BACKGROUND_PURPOSE;
+			$read           = $this->queue->finished_read_row( $row['object_type'], $row['object_id'] );
+			if ( null !== $read ) {
+				$this->fan_out_read_rows( [ $read ], [ $row['language'] ], true, $purpose, $spine ? [ $row['object_id'] => $row['object_type'] ] : [] );
+			} else {
+				$this->queue->enqueue_rewarm( [ array_merge( $row, [ 'purpose' => $purpose ] ) ] );
+			}
+			if ( in_array( $why, self::PAGE_HOLD_REASONS, true ) ) {
+				$this->queue->hold_row( (int) $row_id, time() + $wait, $why, $row['priority'] );
+				self::schedule_drain( $wait );
+				continue;
+			}
+			$held[ $purpose ] = [ max( $wait, $held[ $purpose ][0] ?? 0 ), $why ];
 		}
-		foreach ( array_keys( $held ? $held : [ self::BACKGROUND_PURPOSE => true ] ) as $purpose ) {
-			$this->hold_work( $purpose, $retry_after, $reason );
+		if ( ! $held && ! $pages && ! in_array( $reason, self::PAGE_HOLD_REASONS, true ) ) {
+			$held[ self::BACKGROUND_PURPOSE ] = [ $retry_after, $reason ];
 		}
+		foreach ( $held as $purpose => [ $wait, $why ] ) {
+			$this->hold_work( $purpose, $wait, $why );
+		}
+	}
+
+	/** The pages a finished job names as waiting: page address => [ seconds, reason ]. */
+	private static function held_pages( array $failure ): array {
+		$pages = [];
+		foreach ( is_array( $failure['pages'] ?? null ) ? $failure['pages'] : [] as $page ) {
+			$address = is_array( $page ) ? TranslationUrl::canonicalize( (string) ( $page['pageUrl'] ?? '' ) ) : '';
+			if ( '' !== $address ) {
+				$pages[ $address ] = [ self::hold_seconds( $page['retryAfterSeconds'] ?? null ), sanitize_key( (string) ( $page['reason'] ?? '' ) ) ];
+			}
+		}
+
+		return $pages;
+	}
+
+	/** The wait the service asked for, kept inside the bounds a hold may have. */
+	private static function hold_seconds( $seconds ): int {
+		return max( self::HOLD_MIN_SECONDS, min( self::HOLD_MAX_SECONDS, (int) ( $seconds ?? self::HOLD_DEFAULT_SECONDS ) ) );
 	}
 
 	/**
@@ -972,8 +1016,9 @@ class Indexer {
 				$state = 'deferred';
 				$this->requeue_deferred_job(
 					$job_id,
-					max( self::HOLD_MIN_SECONDS, min( self::HOLD_MAX_SECONDS, (int) ( $failure['retryAfterSeconds'] ?? 3600 ) ) ),
-					sanitize_key( (string) ( $failure['reason'] ?? '' ) )
+					self::hold_seconds( $failure['retryAfterSeconds'] ?? null ),
+					sanitize_key( (string) ( $failure['reason'] ?? '' ) ),
+					self::held_pages( $failure )
 				);
 			}
 		}
@@ -1931,7 +1976,7 @@ class Indexer {
 			return null;
 		}
 
-		return max( self::HOLD_MIN_SECONDS, min( self::HOLD_MAX_SECONDS, (int) ( $payload['retryAfterSeconds'] ?? 3600 ) ) );
+		return self::hold_seconds( $payload['retryAfterSeconds'] ?? null );
 	}
 
 	/**

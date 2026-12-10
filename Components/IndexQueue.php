@@ -67,6 +67,10 @@ class IndexQueue {
 	private const META_DEAD_RETRIES = '_twp_dead_retries';
 	private const META_JOB_ID = '_twp_job_id';
 	private const META_JOB_PURPOSE = '_twp_job_purpose';
+	// A push row the service handed back for a reason of its own page waits until this time; other rows are not held by it.
+	private const META_HELD_UNTIL  = '_twp_held_until';
+	private const META_HOLD_REASON = '_twp_hold_reason';
+	private const DUE_HOLDS_BATCH  = 100;
 	private const META_JOB_OUTCOME = '_twp_job_outcome';
 	private const META_TRANSLATED_AT = '_twp_translated_at';
 	private const META_RETRANSLATING = '_twp_retranslating';
@@ -279,7 +283,7 @@ class IndexQueue {
 				update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
 				update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 				update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
-				delete_post_meta( $existing_id, self::META_PURPOSE );
+				$this->forget_purpose( $existing_id );
 				update_post_meta( $existing_id, self::META_URL, (string) $row['url'] );
 				update_post_meta( $existing_id, self::META_PAGE_TITLE, (string) ( $row['page_title'] ?? '' ) );
 				delete_post_meta( $existing_id, self::META_CLAIMED_AT );
@@ -300,7 +304,7 @@ class IndexQueue {
 	/** What the next pass of a row is for: the purpose an automatic producer names, none for work somebody asked for. */
 	private function mark_purpose( int $id, string $purpose ): void {
 		if ( '' === $purpose ) {
-			delete_post_meta( $id, self::META_PURPOSE );
+			$this->forget_purpose( $id );
 		} else {
 			update_post_meta( $id, self::META_PURPOSE, $purpose );
 		}
@@ -738,7 +742,7 @@ class IndexQueue {
 		if ( '' !== (string) ( $row['purpose'] ?? '' ) ) {
 			update_post_meta( $existing_id, self::META_PURPOSE, (string) $row['purpose'] );
 		} else {
-			delete_post_meta( $existing_id, self::META_PURPOSE );
+			$this->forget_purpose( $existing_id );
 		}
 		update_post_meta( $existing_id, self::META_PAGE_TITLE, (string) ( $row['page_title'] ?? '' ) );
 		delete_post_meta( $existing_id, self::META_CLAIMED_AT );
@@ -802,7 +806,7 @@ class IndexQueue {
 			true
 		);
 		// A visitor's groups are waiting in this row now: it is no longer background work.
-		delete_post_meta( $existing_id, self::META_PURPOSE );
+		$this->forget_purpose( $existing_id );
 
 		return is_wp_error( $updated ) ? false : (int) $existing_id;
 	}
@@ -902,6 +906,63 @@ class IndexQueue {
 		);
 	}
 
+	/** Work that is no longer of a held kind is no longer held either. */
+	private function forget_purpose( int $id ): void {
+		delete_post_meta( $id, self::META_PURPOSE );
+		delete_post_meta( $id, self::META_HELD_UNTIL );
+		delete_post_meta( $id, self::META_HOLD_REASON );
+	}
+
+	/**
+	 * Holds one pending row until a time, with the reason the service gave for
+	 * its page, and keeps its place in the line. Rows of other pages are not
+	 * held by it.
+	 */
+	public function hold_row( int $id, int $until, string $reason, int $priority ): void {
+		if ( self::STATUS_PENDING !== $this->row_status( $id ) || '' === (string) get_post_meta( $id, self::META_PURPOSE, true ) ) {
+			return;
+		}
+		update_post_meta( $id, self::META_HELD_UNTIL, $until );
+		update_post_meta( $id, self::META_HOLD_REASON, $reason );
+		update_post_meta( $id, self::META_PRIORITY, $priority );
+	}
+
+	/** The hold on one row: [ until, reason ], until 0 when it is not held. */
+	public function row_hold( int $id ): array {
+		$until = (int) get_post_meta( $id, self::META_HELD_UNTIL, true );
+
+		return [
+			'until'  => $until > $this->now() ? $until : 0,
+			'reason' => $until > $this->now() ? (string) get_post_meta( $id, self::META_HOLD_REASON, true ) : '',
+		];
+	}
+
+	/** Frees the rows whose own hold has ended, so a held row is one that carries a hold. */
+	private function release_due_holds(): void {
+		$due = get_posts(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => self::DUE_HOLDS_BATCH,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded: only rows the service handed back carry the key.
+				'meta_query'     => [
+					[
+						'key'     => self::META_HELD_UNTIL,
+						'value'   => $this->now() + 1,
+						'compare' => '<',
+						'type'    => 'NUMERIC',
+					],
+				],
+			]
+		);
+		foreach ( $due as $id ) {
+			delete_post_meta( (int) $id, self::META_HELD_UNTIL );
+			delete_post_meta( (int) $id, self::META_HOLD_REASON );
+		}
+	}
+
 	/** Where a row is: its page, its language, its address and place in the line. */
 	public function row_identity( int $id ): array {
 		return [
@@ -946,7 +1007,7 @@ class IndexQueue {
 	/** A push row of a kind of work the service has held back; reading a page for it is never held. */
 	private function is_held( int $post_id ): bool {
 		return self::STAGE_PUSH === (string) get_post_meta( $post_id, self::META_STAGE, true )
-			&& in_array( (string) get_post_meta( $post_id, self::META_PURPOSE, true ), $this->held_purposes(), true );
+			&& ( in_array( (string) get_post_meta( $post_id, self::META_PURPOSE, true ), $this->held_purposes(), true ) || $this->row_hold( $post_id )['until'] > 0 );
 	}
 
 	/**
@@ -967,6 +1028,13 @@ class IndexQueue {
 			],
 		];
 		$held = self::STAGE_PUSH === $stage ? $this->held_purposes() : [];
+		if ( self::STAGE_PUSH === $stage ) {
+			$this->release_due_holds();
+			$meta_query[] = [
+				'key'     => self::META_HELD_UNTIL,
+				'compare' => 'NOT EXISTS',
+			];
+		}
 		if ( $held ) {
 			$free = [
 				'relation' => 'OR',
@@ -1050,6 +1118,10 @@ class IndexQueue {
 					[
 						'key'   => self::META_PURPOSE,
 						'value' => Indexer::SPINE_PURPOSE,
+					],
+					[
+						'key'     => self::META_HELD_UNTIL,
+						'compare' => 'NOT EXISTS',
 					],
 				],
 			]
@@ -1659,7 +1731,7 @@ class IndexQueue {
 		update_post_meta( $id, self::META_LEXICON_VERSION, CacheVersions::lexicon_version() );
 		update_post_meta( $id, self::META_LOCALIZER_VERSION, CacheVersions::localizer_version() );
 		delete_post_meta( $id, self::META_RETRANSLATE );
-		delete_post_meta( $id, self::META_PURPOSE );
+		$this->forget_purpose( $id );
 		delete_post_meta( $id, self::META_CLAIMED_AT );
 		wp_update_post(
 			[
@@ -1838,7 +1910,7 @@ class IndexQueue {
 			delete_post_meta( $post_id, self::META_DEAD_RETRIES );
 			delete_post_meta( $post_id, self::META_COLD_RETRIES );
 			delete_post_meta( $post_id, self::META_COLD_EXHAUSTED );
-			delete_post_meta( $post_id, self::META_PURPOSE );
+			$this->forget_purpose( $post_id );
 			$revived++;
 		}
 
@@ -1972,7 +2044,7 @@ class IndexQueue {
 		update_post_meta( $id, self::META_FAIL_REASON, '' );
 		update_post_meta( $id, self::META_CLAIMED_AT, $this->now() );
 		delete_post_meta( $id, self::META_STARTED_AT );
-		delete_post_meta( $id, self::META_PURPOSE );
+		$this->forget_purpose( $id );
 		$this->mark_started( $id );
 		wp_update_post(
 			[
@@ -2044,7 +2116,7 @@ class IndexQueue {
 		$held    = $this->held_purposes();
 
 		foreach ( $this->count_groups() as $group ) {
-			[ $language, $status, $stage, $purpose, $translated, $retranslating, $cold, $retranslate, $rows ] = $group;
+			[ $language, $status, $stage, $purpose, $translated, $retranslating, $cold, $retranslate, $row_held, $rows ] = $group;
 			$targets[ $language ] ??= self::is_target_row_language( $language );
 			if ( ! $targets[ $language ] ) {
 				continue;
@@ -2079,7 +2151,7 @@ class IndexQueue {
 			} else {
 				if ( self::STAGE_EXTRACT === $stage ) {
 					$counts[ $language ]['pending_extract'] += $rows;
-				} elseif ( in_array( $purpose, $held, true ) ) {
+				} elseif ( $row_held || in_array( $purpose, $held, true ) ) {
 					$counts[ $language ]['waiting_push'] += $rows;
 				} else {
 					$counts[ $language ]['pending_push'] += $rows;
@@ -2101,7 +2173,7 @@ class IndexQueue {
 	 * snapshot the database does the grouping and no row is loaded; inside one,
 	 * the rows it already holds are grouped.
 	 *
-	 * @return array<int, array{0:string,1:string,2:string,3:string,4:bool,5:bool,6:bool,7:bool,8:int}>
+	 * @return array<int, array{0:string,1:string,2:string,3:string,4:bool,5:bool,6:bool,7:bool,8:bool,9:int}>
 	 */
 	private function count_groups(): array {
 		if ( null === $this->snapshot ) {
@@ -2122,9 +2194,10 @@ class IndexQueue {
 				(int) $this->meta( $post_id, self::META_RETRANSLATING ) > 0,
 				(int) $this->meta( $post_id, self::META_COLD_RETRIES ) > 0,
 				(int) $this->meta( $post_id, self::META_RETRANSLATE ) > 0,
+				(int) get_post_meta( $post_id, self::META_HELD_UNTIL, true ) > $this->now(),
 			];
 			$key            = wp_json_encode( $tuple );
-			$groups[ $key ] = isset( $groups[ $key ] ) ? [ ...$tuple, $groups[ $key ][8] + 1 ] : [ ...$tuple, 1 ];
+			$groups[ $key ] = isset( $groups[ $key ] ) ? [ ...$tuple, $groups[ $key ][9] + 1 ] : [ ...$tuple, 1 ];
 		}
 
 		return array_values( $groups );
@@ -2138,8 +2211,9 @@ class IndexQueue {
 	 *
 	 * @param array<string,string> $texts   Column name => meta key, kept as stored.
 	 * @param array<string,string> $numbers Column name => meta key, true when above zero.
+	 * @param array<string,int>    $floors  Column name => the number a column must be above instead of zero.
 	 */
-	private static function first_values_sql( array $texts, array $numbers ): string {
+	private static function first_values_sql( array $texts, array $numbers, array $floors = [] ): string {
 		global $wpdb;
 		$keys    = array_merge( array_values( $texts ), array_values( $numbers ) );
 		$in      = implode( ', ', array_map( static fn ( string $key ): string => $wpdb->prepare( '%s', $key ), $keys ) );
@@ -2148,7 +2222,7 @@ class IndexQueue {
 			$columns[] = $wpdb->prepare( "COALESCE(MAX(CASE WHEN x.meta_key = %s THEN x.meta_value END), '') AS {$alias}", $key ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}
 		foreach ( $numbers as $alias => $key ) {
-			$columns[] = $wpdb->prepare( "(COALESCE(MAX(CASE WHEN x.meta_key = %s THEN CAST(COALESCE(NULLIF(x.meta_value, ''), '0') AS SIGNED) END), 0) > 0) AS {$alias}", $key ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$columns[] = $wpdb->prepare( "(COALESCE(MAX(CASE WHEN x.meta_key = %s THEN CAST(COALESCE(NULLIF(x.meta_value, ''), '0') AS SIGNED) END), 0) > %d) AS {$alias}", $key, (int) ( $floors[ $alias ] ?? 0 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}
 
 		return 'SELECT p.ID, ' . implode( ', ', $columns )
@@ -2179,10 +2253,12 @@ class IndexQueue {
 				'retranslating' => self::META_RETRANSLATING,
 				'cold'          => self::META_COLD_RETRIES,
 				'forced'        => self::META_RETRANSLATE,
-			]
+				'held'          => self::META_HELD_UNTIL,
+			],
+			[ 'held' => $this->now() ]
 		);
 		// Grouped by the exact bytes, as the PHP counts are: a differently cased or space-padded value is a group of its own.
-		$sql = "SELECT BINARY language AS language, BINARY status AS status, BINARY stage AS stage, BINARY purpose AS purpose, translated, retranslating, cold, forced, COUNT(*) AS total FROM ({$inner}) rows_ GROUP BY BINARY language, BINARY status, BINARY stage, BINARY purpose, translated, retranslating, cold, forced"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$sql = "SELECT BINARY language AS language, BINARY status AS status, BINARY stage AS stage, BINARY purpose AS purpose, translated, retranslating, cold, forced, held, COUNT(*) AS total FROM ({$inner}) rows_ GROUP BY BINARY language, BINARY status, BINARY stage, BINARY purpose, translated, retranslating, cold, forced, held"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- a read-only aggregate over the private queue, built from prepared parts.
 		$rows = $wpdb->get_results( $sql, ARRAY_A );
@@ -2200,6 +2276,7 @@ class IndexQueue {
 				(bool) (int) $row['retranslating'],
 				(bool) (int) $row['cold'],
 				(bool) (int) $row['forced'],
+				(bool) (int) $row['held'],
 				(int) $row['total'],
 			],
 			$rows
