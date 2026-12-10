@@ -281,6 +281,7 @@ class IndexQueue {
 				update_post_meta( $existing_id, self::META_STATUS, self::STATUS_PENDING );
 				update_post_meta( $existing_id, self::META_PRIORITY, (int) $row['priority'] );
 				update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
+				$this->clear_hold( $existing_id );
 				update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 				update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
 				delete_post_meta( $existing_id, self::META_PURPOSE );
@@ -344,6 +345,7 @@ class IndexQueue {
 			$this->mark_pending( $existing_id );
 			update_post_meta( $existing_id, self::META_PRIORITY, (int) $row['priority'] );
 			update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
+			$this->clear_hold( $existing_id );
 			update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 			update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
 			$this->mark_purpose( $existing_id, (string) ( $row['purpose'] ?? '' ) );
@@ -442,6 +444,7 @@ class IndexQueue {
 			$this->mark_pending( $existing_id );
 			update_post_meta( $existing_id, self::META_PRIORITY, (int) $row['priority'] );
 			update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
+			$this->clear_hold( $existing_id );
 			update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 			update_post_meta( $existing_id, self::META_URL, (string) ( $row['url'] ?? '' ) );
 			delete_post_meta( $existing_id, self::META_CLAIMED_AT );
@@ -737,6 +740,7 @@ class IndexQueue {
 		$this->mark_pending( $existing_id );
 		update_post_meta( $existing_id, self::META_PRIORITY, (int) $row['priority'] );
 		update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
+		$this->clear_hold( $existing_id );
 		update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 		update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
 		if ( '' !== (string) ( $row['purpose'] ?? '' ) ) {
@@ -883,7 +887,7 @@ class IndexQueue {
 		];
 	}
 
-	/** Takes a row's hold off; a row without one costs no write and no query beyond the meta it has already loaded. */
+	/** Takes a row's hold off: on a claim, and wherever a row starts a fresh round of attempts. A row without one costs no write. */
 	private function clear_hold( int $id ): void {
 		if ( '' !== (string) get_post_meta( $id, self::META_HELD_UNTIL, true ) ) {
 			delete_post_meta( $id, self::META_HELD_UNTIL );
@@ -1205,6 +1209,7 @@ class IndexQueue {
 			update_post_meta( $id, self::META_STAGE, self::STAGE_READ );
 			update_post_meta( $id, self::META_STATUS, self::STATUS_DONE );
 			update_post_meta( $id, self::META_ATTEMPTS, 0 );
+			$this->clear_hold( $id );
 			update_post_meta( $id, self::META_FAIL_REASON, '' );
 			update_post_meta( $id, self::META_UPDATED_AT, $this->now() );
 			delete_post_meta( $id, self::META_CLAIMED_AT );
@@ -1215,6 +1220,7 @@ class IndexQueue {
 		update_post_meta( $id, self::META_STAGE, self::STAGE_PUSH );
 		update_post_meta( $id, self::META_STATUS, self::STATUS_PENDING );
 		update_post_meta( $id, self::META_ATTEMPTS, 0 );
+		$this->clear_hold( $id );
 		update_post_meta( $id, self::META_FAIL_REASON, '' );
 		delete_post_meta( $id, self::META_CLAIMED_AT );
 
@@ -1248,6 +1254,7 @@ class IndexQueue {
 			update_post_meta( $existing_id, self::META_STATUS, self::STATUS_PENDING );
 			update_post_meta( $existing_id, self::META_PRIORITY, (int) $row['priority'] );
 			update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
+			$this->clear_hold( $existing_id );
 			update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 			update_post_meta( $existing_id, self::META_URL, (string) $row['url'] );
 			update_post_meta( $existing_id, self::META_PAGE_TITLE, (string) ( $row['page_title'] ?? '' ) );
@@ -1938,6 +1945,7 @@ class IndexQueue {
 			update_post_meta( $post_id, self::META_STAGE, $has_payload ? self::STAGE_PUSH : self::STAGE_EXTRACT );
 			update_post_meta( $post_id, self::META_STATUS, self::STATUS_PENDING );
 			update_post_meta( $post_id, self::META_ATTEMPTS, 0 );
+			$this->clear_hold( $post_id );
 			update_post_meta( $post_id, self::META_FAIL_REASON, '' );
 			delete_post_meta( $post_id, self::META_CLAIMED_AT );
 			delete_post_meta( $post_id, self::META_STARTED_AT );
@@ -2048,6 +2056,7 @@ class IndexQueue {
 			update_post_meta( $post_id, self::META_STAGE, 0 < strlen( trim( $payload ) ) ? self::STAGE_PUSH : self::STAGE_EXTRACT );
 			update_post_meta( $post_id, self::META_STATUS, self::STATUS_PENDING );
 			update_post_meta( $post_id, self::META_ATTEMPTS, 0 );
+			$this->clear_hold( $post_id );
 			update_post_meta( $post_id, self::META_FAIL_REASON, '' );
 			delete_post_meta( $post_id, self::META_CLAIMED_AT );
 			delete_post_meta( $post_id, self::META_STARTED_AT );
@@ -2069,6 +2078,7 @@ class IndexQueue {
 		update_post_meta( $id, self::META_STAGE, self::STAGE_EXTRACT );
 		update_post_meta( $id, self::META_STATUS, self::STATUS_CLAIMED );
 		update_post_meta( $id, self::META_ATTEMPTS, 0 );
+		$this->clear_hold( $id );
 		update_post_meta( $id, self::META_FAIL_REASON, '' );
 		update_post_meta( $id, self::META_CLAIMED_AT, $this->now() );
 		delete_post_meta( $id, self::META_STARTED_AT );
