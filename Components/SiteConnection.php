@@ -819,15 +819,7 @@ class SiteConnection {
 
 		switch_to_blog( (int) $subsite['blog_id'] );
 		try {
-			$response = RemoteApi::post_json(
-				'/v1/connect/exchange',
-				[
-					'code'    => $code,
-					'state'   => $state,
-					'host'    => $host,
-					'homeUrl' => (string) $subsite['homeUrl'],
-				]
-			);
+			$response = self::exchange_request( $code, $state, $host, (string) $subsite['homeUrl'] );
 		} finally {
 			restore_current_blog();
 		}
@@ -944,7 +936,7 @@ class SiteConnection {
 
 	public static function reconnect_as_new_site(): void {
 		ActionLog::record( 'Reconnecting as a new site', 'warning' );
-		self::clear_credentials();
+		self::clear_credentials( self::clone_credential() );
 		Options::update( 'setup.ended', false );
 	}
 
@@ -1041,15 +1033,7 @@ class SiteConnection {
 			return new \WP_Error( 'host_unavailable', 'Site host unavailable' );
 		}
 
-		$response = RemoteApi::post_json(
-			'/v1/connect/exchange',
-			[
-				'code'    => $code,
-				'state'   => $state,
-				'host'    => $host,
-				'homeUrl' => home_url(),
-			]
-		);
+		$response = self::exchange_request( $code, $state, $host, home_url() );
 
 		if ( is_wp_error( $response ) ) {
 			return $response;
@@ -1061,6 +1045,41 @@ class SiteConnection {
 			'accountLabel' => (string) ( $response['accountLabel'] ?? '' ),
 			'reusedSiteId' => ! empty( $response['reusedSiteId'] ),
 		];
+	}
+
+	private static function clone_credential(): array {
+		$site_id = Sites::registered_id();
+		$token   = self::stored_token();
+		if ( ! self::is_uuid( $site_id ) || '' === $token ) {
+			$proof_key = Options::get( 'site.clone_lineage', [] );
+			return is_array( $proof_key ) ? $proof_key : [];
+		}
+
+		return [
+			'siteId' => $site_id,
+			'key'    => hash_hmac( 'sha256', 'clone-lineage-v1', hash( 'sha256', $token ) ),
+		];
+	}
+
+	private static function exchange_request( string $code, string $state, string $host, string $home_url ) {
+		$body = [
+			'code'    => $code,
+			'state'   => $state,
+			'host'    => $host,
+			'homeUrl' => $home_url,
+		];
+		$credential = 'connected' !== self::connection_status() ? self::clone_credential() : [];
+		if ( ! empty( $credential['siteId'] ) && ! empty( $credential['key'] ) ) {
+			$message = wp_json_encode( [ $credential['siteId'], $home_url, $code, $state ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS );
+			if ( is_string( $message ) ) {
+				$body['cloneProof'] = [
+					'siteId'    => $credential['siteId'],
+					'signature' => rtrim( strtr( base64_encode( hash_hmac( 'sha256', $message, $credential['key'], true ) ), '+/', '-_' ), '=' ),
+				];
+			}
+		}
+
+		return RemoteApi::post_json( '/v1/connect/exchange', $body );
 	}
 
 	public static function notice_message( string $notice ): string {
@@ -1241,7 +1260,7 @@ class SiteConnection {
 		self::mark_connected();
 	}
 
-	private static function clear_credentials(): void {
+	private static function clear_credentials( array $clone_lineage = [] ): void {
 		update_option(
 			'translatewp_' . self::SITE_OPTION,
 			[
@@ -1249,7 +1268,7 @@ class SiteConnection {
 				'token'         => '',
 				'home_url'      => '',
 				'account_label' => '',
-			]
+			] + ( $clone_lineage ? [ 'clone_lineage' => $clone_lineage ] : [] )
 		);
 		delete_option( EngineSignature::KEY_OPTION );
 		self::mark_disconnected();

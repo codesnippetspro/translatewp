@@ -35,7 +35,7 @@ class CleanupInventory {
 
 	// Rows that only describe what is in flight: the claims of the translation proxy, and the hold on background work.
 	private const RUNTIME_ROW_PREFIXES = [ 'twp_px_claims_' ];
-	private const RUNTIME_OPTIONS      = [ IndexQueue::HOLD_OPTION ];
+	private const RUNTIME_OPTIONS      = [ IndexQueue::HOLD_OPTION, IndexQueue::SPINE_HOLD_OPTION ];
 
 	/**
 	 * Rows under the plugin's prefixes that only TranslateWP Pro writes. While

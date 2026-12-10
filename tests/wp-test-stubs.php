@@ -1187,7 +1187,7 @@ function get_posts( array $args = [] ) {
 							foreach ( $meta_query as $clause ) {
 								if ( 'OR' === ( $clause['relation'] ?? '' ) ) {
 									unset( $clause['relation'] );
-									if ( ! array_filter( $clause, static fn ( array $alt ): bool => (string) ( $post['meta_input'][ $alt['key'] ] ?? '' ) === (string) $alt['value'] ) ) {
+									if ( ! array_filter( $clause, static fn ( array $alt ): bool => (string) ( $post['meta_input'][ $alt['key'] ] ?? '' ) === (string) ( $alt['value'] ?? '' ) ) ) {
 										return false;
 									}
 									continue;
@@ -1668,6 +1668,13 @@ function wp_remote_request( string $url, array $args = [] ) {
 			'blog_id' => get_current_blog_id(),
 		];
 
+		if ( ! empty( $GLOBALS['wp_test_spine_catalog_refused'] ) && isset( $body['spineSources'] ) ) {
+			return [
+				'response' => [ 'code' => 400 ],
+				'body'     => wp_json_encode( [ 'error' => 'Invalid site languages request', 'code' => 'validation_error' ] ),
+			];
+		}
+
 		if ( ! empty( $GLOBALS['wp_test_site_language_sync_fail'] ) ) {
 			return [
 				'response' => [ 'code' => 503 ],
@@ -1943,6 +1950,18 @@ function wp_remote_request( string $url, array $args = [] ) {
 					'accepted' => count( $body['items'] ?? [] ),
 				]
 			),
+		];
+	}
+
+	if ( 'POST' === $method && '/v1/site/spine-publication' === $path ) {
+		$GLOBALS['wp_test_remote_posts'][] = [
+			'path' => $path,
+			'body' => is_array( $body ) ? $body : [],
+		];
+
+		return [
+			'response' => [ 'code' => 200 ],
+			'body'     => wp_json_encode( [ 'settled' => $GLOBALS['wp_test_spine_settled'] ?? true ] ),
 		];
 	}
 

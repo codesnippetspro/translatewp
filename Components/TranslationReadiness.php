@@ -83,6 +83,11 @@ class TranslationReadiness {
 		return self::scope( $language ) === ( $manifest['scope'] ?? '' ) ? 'current' : 'stale';
 	}
 
+	public static function spine_manifest( int $id, string $language ): string {
+		$groups = self::groups( $id, $language );
+		return $groups ? hash( 'sha256', (string) wp_json_encode( [ self::scope( $language ), $groups ] ) ) : '';
+	}
+
 	public static function sweep_incomplete( array $row ): bool {
 		$language = (string) ( $row['language'] ?? '' );
 		$groups   = self::groups( (int) ( $row['id'] ?? 0 ), $language );

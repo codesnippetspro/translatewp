@@ -104,9 +104,14 @@ assert_true(
 	'Sync must PUT /v1/site/languages'
 );
 assert_deep_equal(
-	$put['body'],
-	[ 'languages' => [ 'en', 'fr', 'pt-BR' ] ],
+	$put['body']['languages'],
+	[ 'en', 'fr', 'pt-BR' ],
 	'Sync must send active locale values only'
+);
+assert_deep_equal(
+	array_keys( $put['body'] ),
+	[ 'languages', 'spineSources' ],
+	'Sync sends the languages and the list of spine pages, nothing else'
 );
 $lookup_language = 'pt-BR';
 assert_true(
@@ -148,8 +153,8 @@ $empty_sync = SiteLanguageSync::sync_active_languages();
 assert_true( true === $empty_sync, 'All-inactive sync must still attempt PUT' );
 assert_true( 1 === count( $GLOBALS['wp_test_remote_puts'] ), 'All-inactive sync must issue one PUT request' );
 assert_deep_equal(
-	$GLOBALS['wp_test_remote_puts'][0]['body'],
-	[ 'languages' => [] ],
+	$GLOBALS['wp_test_remote_puts'][0]['body']['languages'],
+	[],
 	'All-inactive sync must send an empty replace-set so stale rows die'
 );
 
@@ -270,8 +275,8 @@ assert_deep_equal(
 );
 assert_true( 1 === count( $GLOBALS['wp_test_remote_puts'] ), 'Languages settings save must trigger sync while failure flag is enabled' );
 assert_deep_equal(
-	$GLOBALS['wp_test_remote_puts'][0]['body'],
-	[ 'languages' => [ 'en' ] ],
+	$GLOBALS['wp_test_remote_puts'][0]['body']['languages'],
+	[ 'en' ],
 	'Updated languages list must remove inactive locales from sync payload'
 );
 $GLOBALS['wp_test_site_language_sync_fail'] = false;
@@ -323,8 +328,8 @@ assert_true(
 );
 assert_true( 1 === count( $GLOBALS['wp_test_remote_puts'] ), 'Finish setup must trigger language sync' );
 assert_deep_equal(
-	$GLOBALS['wp_test_remote_puts'][0]['body'],
-	[ 'languages' => [ 'en', 'fr' ] ],
+	$GLOBALS['wp_test_remote_puts'][0]['body']['languages'],
+	[ 'en', 'fr' ],
 	'Finish setup must sync the newly saved active language set'
 );
 

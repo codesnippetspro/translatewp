@@ -4,6 +4,7 @@ namespace TranslateWP\Functionality;
 
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\SiteConnection;
+use TranslateWP\Components\SpinePublication;
 use TranslateWP\Components\TranslationStore;
 
 /**
@@ -107,6 +108,7 @@ class TranslationStoreSync {
 		$language    = (string) $language;
 		$source_lang = (string) $source_lang;
 		$recorded    = false;
+		$spine       = false;
 
 		foreach ( $rows as $row ) {
 			if ( ! is_array( $row ) ) {
@@ -146,8 +148,13 @@ class TranslationStoreSync {
 				];
 			}
 
-			if ( $segments && TranslationStore::record_pending( $url, $object_id, $language, $source_lang, $segments ) ) {
+			$job_id = (string) ( $row['spine_job_id'] ?? '' );
+			if ( $segments && TranslationStore::record_pending( $url, $object_id, $language, $source_lang, $segments, $job_id ) ) {
 				$recorded = true;
+				if ( '' !== $job_id ) {
+					SpinePublication::track( $row, $object_id, $language, array_column( $segments, 'hash' ) );
+					$spine = true;
+				}
 
 				if ( ! empty( $row['retranslate'] ) ) {
 					TranslationStore::hold_overwrite( $url, $object_id, $language, self::OVERWRITE_HOLD_SECONDS );
@@ -156,7 +163,7 @@ class TranslationStoreSync {
 		}
 
 		if ( $recorded ) {
-			self::schedule_backfill( self::BACKFILL_DELAY_SECONDS );
+			self::schedule_backfill( $spine ? 0 : self::BACKFILL_DELAY_SECONDS );
 		}
 	}
 
@@ -172,8 +179,9 @@ class TranslationStoreSync {
 		$reschedule = max( 0, (int) apply_filters( 'translatewp_store_backfill_reschedule', self::BACKFILL_RESCHEDULE_SECONDS ) );
 
 		$result = TranslationStore::run_backfill_batch( $batch );
-		if ( $result['remaining'] > 0 ) {
-			self::schedule_backfill( $reschedule );
+		$receipts = SpinePublication::report();
+		if ( $result['remaining'] > 0 || $receipts ) {
+			self::schedule_backfill( $receipts ? min( 30, $reschedule ) : $reschedule );
 		}
 	}
 
