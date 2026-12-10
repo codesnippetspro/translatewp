@@ -159,6 +159,36 @@ $jobs   = sf_posts( '/v1/translation/jobs' );
 sf_check( 2 === $result['processed'] && 1 === count( $jobs ) && 'spine' === ( $jobs[0]['body']['purpose'] ?? '' ), 'when the hold is over the spine rows go, as spine work: ' . wp_json_encode( $result ) );
 sf_check( 0 === $queue->spine_hold()['until'] && '' === $queue->spine_hold()['reason'], 'and nothing is held any more' );
 
+// --- The spine hold is a due time: the engine names its end and the drain is planned for it ---
+$queue = sf_site();
+$id    = (int) $queue->enqueue_push( sf_row( 6, 'spine' ) );
+$GLOBALS['wp_test_translation_job_responses'] = [ [ 'response' => [ 'code' => 429 ], 'body' => wp_json_encode( [ 'error' => 'Held', 'code' => 'background_deferred', 'cause' => 'operator_pause', 'retryAfterSeconds' => 900 ] ) ] ];
+$GLOBALS['wp_test_scheduled']                 = [];
+sf_drain( $queue );
+$until = $queue->spine_hold()['until'];
+sf_check( $until > time() + 800 && 'pending' === get_post_meta( $id, '_twp_status', true ), 'the refused spine row waits under the spine hold' );
+sf_check( $until === $queue->next_push_due() && $until >= (int) wp_next_scheduled( Indexer::DRAIN_HOOK ), 'the end of the spine hold is when the waiting spine work is due, and a drain is planned for it at the latest' );
+$step = \TranslateWP\Components\EngineStep::run();
+sf_check( 'more' === $step['state'] && $until === ( $step['nextDue'] ?? 0 ), 'the step does not say done while spine work waits, got ' . wp_json_encode( $step ) );
+
+// --- A spine hold the service sets in the middle of a drain stops that drain's other spine groups ---
+$queue = sf_site();
+Options::update( 'languages.list', Options::get( 'languages.list' ) + [ 'de' => [ 'locale' => 'de', 'slug' => 'de', 'active' => true, 'default' => false ] ] );
+$rows = [ (int) $queue->enqueue_push( sf_row( 8, 'spine' ) ), (int) $queue->enqueue_push( array_merge( sf_row( 8, 'spine' ), [ 'language' => 'de' ] ) ) ];
+$GLOBALS['wp_test_translation_job_responses'] = [ [ 'response' => [ 'code' => 429 ], 'body' => wp_json_encode( [ 'error' => 'Held', 'code' => 'background_deferred', 'cause' => 'operator_pause', 'retryAfterSeconds' => 900 ] ) ] ];
+$result = sf_drain( $queue );
+sf_check( 1 === count( sf_posts( '/v1/translation/jobs' ) ) && 2 === $result['deferred'] && 'pending' === get_post_meta( $rows[1], '_twp_status', true ) && '0' === (string) get_post_meta( $rows[1], '_twp_attempts', true ), 'after the first spine job is refused, the second language is not asked for: ' . wp_json_encode( $result ) );
+
+// --- A visitor who takes over a row that waits after a failed push does not cut its wait short ---
+$queue = sf_site( false );
+$row   = sf_row( 9, 'background_refresh' );
+$id    = (int) $queue->enqueue_push( $row );
+$GLOBALS['wp_test_translation_job_responses'] = [ [ 'response' => [ 'code' => 500 ], 'body' => wp_json_encode( [ 'error' => 'Internal' ] ) ] ];
+sf_drain( $queue );
+$wait = $queue->row_hold( $id );
+$queue->enqueue_miss_page( array_merge( $row, [ 'purpose' => '' ] ), json_decode( $row['payload'], true ) );
+sf_check( IndexQueue::RETRY_REASON === $wait['reason'] && '' === get_post_meta( $id, '_twp_purpose', true ) && $wait === $queue->row_hold( $id ), 'the row is the visitor\'s now and still waits out its retry' );
+
 // --- A hold on background work does not hold spine work ---
 $queue = sf_site();
 $queue->hold_background( time() + 3600 );
@@ -206,9 +236,11 @@ $GLOBALS['wp_test_job_failures'][ SF_JOB ] = [
 		[ 'pageUrl' => 'https://example.com/p43', 'reason' => 'spine_claim_busy', 'retryAfterSeconds' => 300 ],
 	],
 ];
+$GLOBALS['wp_test_scheduled'] = [];
 $indexer->poll_remembered_jobs( new ReadinessBudget() );
 $allowance = $queue->row_hold( $rows[42] );
 $busy      = $queue->row_hold( $rows[43] );
+sf_check( $busy['until'] === wp_next_scheduled( Indexer::DRAIN_HOOK ), 'a drain is planned for the end of the shortest page wait' );
 sf_check( 'done' === get_post_meta( $rows[41], '_twp_status', true ), 'the page the job translated stays done' );
 sf_check( 'pending' === get_post_meta( $rows[42], '_twp_status', true ) && 'allowance_hold' === $allowance['reason'] && $allowance['until'] > time() + 10700, 'the page that waits for the allowance is held for it until the time named, got ' . wp_json_encode( $allowance ) );
 sf_check( 'spine_claim_busy' === $busy['reason'] && $busy['until'] > time() + 200 && $busy['until'] <= time() + 300, 'the page another site works on has its own reason and time, got ' . wp_json_encode( $busy ) );
