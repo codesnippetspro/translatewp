@@ -1965,6 +1965,13 @@ function wp_remote_request( string $url, array $args = [] ) {
 			'path' => $path,
 			'body' => is_array( $body ) ? $body : [],
 		];
+		// Any other answer a test wants the receipt request to get: [ status, body ].
+		if ( is_array( $GLOBALS['wp_test_spine_response'] ?? null ) ) {
+			return [
+				'response' => [ 'code' => (int) $GLOBALS['wp_test_spine_response'][0] ],
+				'body'     => (string) $GLOBALS['wp_test_spine_response'][1],
+			];
+		}
 		// The receipt request failing on the way, or the ledger not readable: either way no answer about the receipt.
 		if ( 'transport' === ( $GLOBALS['wp_test_spine_outage'] ?? '' ) ) {
 			return new WP_Error( 'http_request_failed', 'Receipt request failed' );

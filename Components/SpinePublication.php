@@ -25,6 +25,7 @@ class SpinePublication {
 	private const REPORT_SECONDS = 4;
 	private const POST_TIMEOUT_SECONDS = 2;
 	private const UNREADABLE_STATUS = 400;
+	private const UNREADABLE_CODE   = 'validation_error';
 	private const HOME_OBJECT_TYPE = 'home';
 	private const MISS_OBJECT_TYPE = 'miss';
 
@@ -155,15 +156,32 @@ class SpinePublication {
 				],
 				$timeout
 			);
-			// Only an answer ends a receipt: settled, refused because the service no longer holds this job's claim, or not a receipt it can read.
-			if ( is_wp_error( $answer ) && self::UNREADABLE_STATUS !== (int) ( ( (array) $answer->get_error_data() )['status'] ?? 0 ) ) {
-				self::look_again( $id, $receipt );
-			} else {
+			if ( self::answered( $answer ) ) {
 				self::drop( $id, $receipt );
+			} else {
+				self::look_again( $id, $receipt );
 			}
 		}
 
 		return self::seconds_to_next();
+	}
+
+	/**
+	 * Only the service's own typed answer ends a receipt: settled true or false
+	 * (false: it no longer holds this job's claim), or its refusal of a receipt
+	 * it cannot read. Anything else, a failed request, an error, or a success
+	 * that does not say so, leaves the receipt owed.
+	 *
+	 * @param array|\WP_Error $answer What the request returned.
+	 */
+	private static function answered( $answer ): bool {
+		if ( is_wp_error( $answer ) ) {
+			$data = (array) $answer->get_error_data();
+
+			return self::UNREADABLE_STATUS === (int) ( $data['status'] ?? 0 ) && self::UNREADABLE_CODE === (string) ( $data['payload']['code'] ?? '' );
+		}
+
+		return is_array( $answer ) && is_bool( $answer['settled'] ?? null );
 	}
 
 	/** Keeps a receipt for a later look: soon for the first few, then after a wait that doubles up to the longest. */

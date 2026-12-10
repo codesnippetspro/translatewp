@@ -65,6 +65,7 @@ function sf_site( bool $lane = true ): IndexQueue {
 	$GLOBALS['wp_test_spine_catalog_refused'] = false;
 	$GLOBALS['wp_test_spine_settled']        = true;
 	$GLOBALS['wp_test_spine_outage']         = '';
+	unset( $GLOBALS['wp_test_spine_response'] );
 
 	return $queue;
 }
@@ -369,6 +370,29 @@ foreach ( [ 'transport', 'ledger' ] as $outage ) {
 	$next = SpinePublication::report();
 	$sent = sf_posts( '/v1/site/spine-publication' );
 	sf_check( 9 === count( $sent ) && [ 'jobId' => SF_JOB, 'sourceKey' => 'post:page:' . $page, 'language' => 'fr' ] === end( $sent )['body'] && '' === get_post_meta( $id, SF_RECEIPT, true ) && 0 === $next, "when the service answers again the receipt is sent and settled ($outage)" );
+}
+
+// --- An answer that does not say settled or refused in the service's own terms is no answer: the receipt stays owed ---
+$not_answers = [
+	'an empty success'                     => [ 200, '{}' ],
+	'a page that is not the service'       => [ 200, '<html>Temporary service interruption</html>' ],
+	'a success with a settled that is not yes or no' => [ 200, '{"settled":"true"}' ],
+	'a success with no settled at all'     => [ 200, '{"ok":true}' ],
+	'a refusal that is not the service\'s' => [ 400, '<html>Bad Request</html>' ],
+	'a refusal with another code'          => [ 400, '{"error":"Bad","code":"something_else"}' ],
+	'a server error'                       => [ 500, '{"error":"Internal"}' ],
+];
+foreach ( $not_answers as $what => $response ) {
+	$queue = sf_site( false );
+	new TranslationStoreSync( 'translatewp', '1.0' );
+	[ $id, $page ]                     = sf_stored_catalog_page( $queue );
+	$GLOBALS['wp_test_spine_response'] = $response;
+	SpinePublication::report();
+	sf_check( is_array( get_post_meta( $id, SF_RECEIPT, true ) ) && 1 === ( get_post_meta( $id, SF_RECEIPT, true )['attempts'] ?? 0 ), "the receipt is kept after $what" );
+	unset( $GLOBALS['wp_test_spine_response'] );
+	SpinePublication::report();
+	$sent = sf_posts( '/v1/site/spine-publication' );
+	sf_check( 2 === count( $sent ) && '' === get_post_meta( $id, SF_RECEIPT, true ), "and is sent again and settled when the service answers ($what)" );
 }
 
 // --- A receipt whose translation can no longer arrive is not kept for ever ---
