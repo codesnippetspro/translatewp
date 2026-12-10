@@ -26,7 +26,7 @@ class ReadinessReconcile {
 	private const ARCHIVE_SECONDS = 10;
 	private const SHARED_MAP_SECONDS = 10;
 	private const GRACE_SECONDS = 120;
-	private const DEAD_BACKOFF_SECONDS = 600;
+	public const DEAD_BACKOFF_SECONDS = 600;
 
 	private Indexer $indexer;
 	private $lookup;

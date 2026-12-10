@@ -39,7 +39,7 @@ class IndexQueue {
 	public const STATUS_DONE    = 'done';
 	public const STATUS_DEAD    = 'dead';
 
-	public const MAX_ATTEMPTS = 3;
+	public const MAX_ATTEMPTS = 4;
 	public const STALE_CLAIM_SECONDS = 300;
 
 	private const META_OBJECT_TYPE = '_twp_object_type';
@@ -67,10 +67,15 @@ class IndexQueue {
 	private const META_DEAD_RETRIES = '_twp_dead_retries';
 	private const META_JOB_ID = '_twp_job_id';
 	private const META_JOB_PURPOSE = '_twp_job_purpose';
-	// A push row the service handed back for a reason of its own page waits until this time; other rows are not held by it.
+	// A pending push row that is not to be sent before this time, and why; other rows are not held by it.
 	private const META_HELD_UNTIL  = '_twp_held_until';
 	private const META_HOLD_REASON = '_twp_hold_reason';
 	private const DUE_HOLDS_BATCH  = 100;
+	// A failed push waits before its next try: 1, 5, then 30 minutes, each spread by a fifth either way so sites do not retry in step.
+	public const RETRY_REASON          = 'retry';
+	public const RETRY_WAIT_SECONDS    = [ 60, 300, 1800 ];
+	public const RETRY_JITTER_PERCENT  = 20;
+	private const PERCENT              = 100;
 	private const META_JOB_OUTCOME = '_twp_job_outcome';
 	private const META_TRANSLATED_AT = '_twp_translated_at';
 	private const META_RETRANSLATING = '_twp_retranslating';
@@ -281,6 +286,7 @@ class IndexQueue {
 				update_post_meta( $existing_id, self::META_STATUS, self::STATUS_PENDING );
 				update_post_meta( $existing_id, self::META_PRIORITY, (int) $row['priority'] );
 				update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
+				$this->clear_hold( $existing_id );
 				update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 				update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
 				$this->forget_purpose( $existing_id );
@@ -344,6 +350,7 @@ class IndexQueue {
 			$this->mark_pending( $existing_id );
 			update_post_meta( $existing_id, self::META_PRIORITY, (int) $row['priority'] );
 			update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
+			$this->clear_hold( $existing_id );
 			update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 			update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
 			$this->mark_purpose( $existing_id, (string) ( $row['purpose'] ?? '' ) );
@@ -442,6 +449,7 @@ class IndexQueue {
 			$this->mark_pending( $existing_id );
 			update_post_meta( $existing_id, self::META_PRIORITY, (int) $row['priority'] );
 			update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
+			$this->clear_hold( $existing_id );
 			update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 			update_post_meta( $existing_id, self::META_URL, (string) ( $row['url'] ?? '' ) );
 			delete_post_meta( $existing_id, self::META_CLAIMED_AT );
@@ -737,6 +745,7 @@ class IndexQueue {
 		$this->mark_pending( $existing_id );
 		update_post_meta( $existing_id, self::META_PRIORITY, (int) $row['priority'] );
 		update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
+		$this->clear_hold( $existing_id );
 		update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 		update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
 		if ( '' !== (string) ( $row['purpose'] ?? '' ) ) {
@@ -899,18 +908,19 @@ class IndexQueue {
 	}
 
 	/** The purposes whose push rows wait now. */
-	private function held_purposes(): array {
+	public function held_purposes(): array {
 		return array_merge(
 			$this->background_held() ? [ Indexer::BACKGROUND_PURPOSE ] : [],
 			$this->spine_hold()['until'] > 0 ? [ Indexer::SPINE_PURPOSE ] : []
 		);
 	}
 
-	/** Work that is no longer of a held kind is no longer held either. */
+	/** Work that is no longer of a held kind is no longer held for its kind; a failed push still waits out its retry. */
 	private function forget_purpose( int $id ): void {
 		delete_post_meta( $id, self::META_PURPOSE );
-		delete_post_meta( $id, self::META_HELD_UNTIL );
-		delete_post_meta( $id, self::META_HOLD_REASON );
+		if ( self::RETRY_REASON !== (string) get_post_meta( $id, self::META_HOLD_REASON, true ) ) {
+			$this->clear_hold( $id );
+		}
 	}
 
 	/**
@@ -927,6 +937,14 @@ class IndexQueue {
 		update_post_meta( $id, self::META_PRIORITY, $priority );
 	}
 
+	/** The seconds a push waits after its nth failure. */
+	private static function retry_wait( int $failures ): int {
+		$wait   = self::RETRY_WAIT_SECONDS[ min( $failures, count( self::RETRY_WAIT_SECONDS ) ) - 1 ];
+		$spread = intdiv( $wait * self::RETRY_JITTER_PERCENT, self::PERCENT );
+
+		return $wait + random_int( -$spread, $spread );
+	}
+
 	/** The hold on one row: [ until, reason ], until 0 when it is not held. */
 	public function row_hold( int $id ): array {
 		$until = (int) get_post_meta( $id, self::META_HELD_UNTIL, true );
@@ -935,6 +953,14 @@ class IndexQueue {
 			'until'  => $until > $this->now() ? $until : 0,
 			'reason' => $until > $this->now() ? (string) get_post_meta( $id, self::META_HOLD_REASON, true ) : '',
 		];
+	}
+
+	/** Takes a row's hold off: on a claim, and wherever a row starts a fresh round of attempts. A row without one costs no write. */
+	private function clear_hold( int $id ): void {
+		if ( '' !== (string) get_post_meta( $id, self::META_HELD_UNTIL, true ) ) {
+			delete_post_meta( $id, self::META_HELD_UNTIL );
+			delete_post_meta( $id, self::META_HOLD_REASON );
+		}
 	}
 
 	/** Frees the rows whose own hold has ended, so a held row is one that carries a hold. */
@@ -946,7 +972,7 @@ class IndexQueue {
 				'posts_per_page' => self::DUE_HOLDS_BATCH,
 				'fields'         => 'ids',
 				'no_found_rows'  => true,
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded: only rows the service handed back carry the key.
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded: only rows that failed or were handed back carry the key.
 				'meta_query'     => [
 					[
 						'key'     => self::META_HELD_UNTIL,
@@ -958,9 +984,144 @@ class IndexQueue {
 			]
 		);
 		foreach ( $due as $id ) {
-			delete_post_meta( (int) $id, self::META_HELD_UNTIL );
-			delete_post_meta( (int) $id, self::META_HOLD_REASON );
+			$this->clear_hold( (int) $id );
 		}
+	}
+
+	/**
+	 * The earliest time waiting push work can go: the end of the nearest row
+	 * hold, and the end of the background or spine hold while rows of that
+	 * kind wait under it. Null when no push row waits for a time.
+	 */
+	public function next_push_due(): ?int {
+		$times = [];
+		$held  = ( new \WP_Query(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- bounded: only rows that failed or were handed back carry the key.
+				'meta_key'       => self::META_HELD_UNTIL,
+				'orderby'        => 'meta_value_num',
+				'order'          => 'ASC',
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- the same bounded set, narrowed to rows still waiting to be pushed.
+				'meta_query'     => [
+					[
+						'key'   => self::META_STATUS,
+						'value' => self::STATUS_PENDING,
+					],
+					[
+						'key'   => self::META_STAGE,
+						'value' => self::STAGE_PUSH,
+					],
+				],
+			]
+		) )->posts;
+		if ( $held ) {
+			$times[] = (int) get_post_meta( (int) $held[0], self::META_HELD_UNTIL, true );
+		}
+		$background = $this->background_hold_until();
+		if ( $background > 0 && $this->has_waiting( Indexer::BACKGROUND_PURPOSE ) ) {
+			$times[] = $background;
+		}
+		$spine = $this->spine_hold()['until'];
+		if ( $spine > 0 && $this->has_waiting( Indexer::SPINE_PURPOSE ) ) {
+			$times[] = $spine;
+		}
+
+		return $times ? min( $times ) : null;
+	}
+
+	/**
+	 * The earliest time a dead row may be tried again on its own: a row of a
+	 * language the site translates, with automatic tries left and not given up
+	 * as cold, that long after it died. One query selects exactly those rows,
+	 * oldest first, so no number of other dead rows can hide one. Null when no
+	 * dead row has a try left.
+	 */
+	public function next_dead_retry( int $max_attempts, int $backoff_seconds ): ?int {
+		$language = $this->target_language_clause();
+		if ( null === $language ) {
+			return null;
+		}
+
+		$oldest = ( new \WP_Query(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- one row: the oldest of the dead rows that may still be retried.
+				'meta_key'       => self::META_UPDATED_AT,
+				'orderby'        => 'meta_value_num',
+				'order'          => 'ASC',
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded to one row by the query itself.
+				'meta_query'     => [
+					[
+						'key'   => self::META_STATUS,
+						'value' => self::STATUS_DEAD,
+					],
+					[
+						'relation' => 'OR',
+						[
+							'key'     => self::META_DEAD_RETRIES,
+							'compare' => 'NOT EXISTS',
+						],
+						[
+							'key'     => self::META_DEAD_RETRIES,
+							'value'   => $max_attempts,
+							'compare' => '<',
+							'type'    => 'NUMERIC',
+						],
+					],
+					[
+						'relation' => 'OR',
+						[
+							'key'     => self::META_COLD_EXHAUSTED,
+							'compare' => 'NOT EXISTS',
+						],
+						[
+							'key'     => self::META_COLD_EXHAUSTED,
+							'value'   => '1',
+							'compare' => '!=',
+						],
+					],
+					$language,
+				],
+			]
+		) )->posts;
+
+		return $oldest ? (int) get_post_meta( (int) $oldest[0], self::META_UPDATED_AT, true ) + $backoff_seconds : null;
+	}
+
+	private function has_waiting( string $purpose ): bool {
+		return [] !== get_posts(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- stops at the first match.
+				'meta_query'     => [
+					[
+						'key'   => self::META_STATUS,
+						'value' => self::STATUS_PENDING,
+					],
+					[
+						'key'   => self::META_STAGE,
+						'value' => self::STAGE_PUSH,
+					],
+					[
+						'key'   => self::META_PURPOSE,
+						'value' => $purpose,
+					],
+				],
+			]
+		);
 	}
 
 	/** Where a row is: its page, its language, its address and place in the line. */
@@ -981,6 +1142,7 @@ class IndexQueue {
 			if ( $this->is_held( $post_id ) || ! $this->take_pending_row( $post_id, $stage ) ) {
 				continue;
 			}
+			$this->clear_hold( $post_id );
 
 			update_post_meta( $post_id, self::META_CLAIMED_AT, $this->now() );
 			$this->mark_started( (int) $post_id );
@@ -1176,6 +1338,7 @@ class IndexQueue {
 			update_post_meta( $id, self::META_STAGE, self::STAGE_READ );
 			update_post_meta( $id, self::META_STATUS, self::STATUS_DONE );
 			update_post_meta( $id, self::META_ATTEMPTS, 0 );
+			$this->clear_hold( $id );
 			update_post_meta( $id, self::META_FAIL_REASON, '' );
 			update_post_meta( $id, self::META_UPDATED_AT, $this->now() );
 			delete_post_meta( $id, self::META_CLAIMED_AT );
@@ -1186,6 +1349,7 @@ class IndexQueue {
 		update_post_meta( $id, self::META_STAGE, self::STAGE_PUSH );
 		update_post_meta( $id, self::META_STATUS, self::STATUS_PENDING );
 		update_post_meta( $id, self::META_ATTEMPTS, 0 );
+		$this->clear_hold( $id );
 		update_post_meta( $id, self::META_FAIL_REASON, '' );
 		delete_post_meta( $id, self::META_CLAIMED_AT );
 
@@ -1219,6 +1383,7 @@ class IndexQueue {
 			update_post_meta( $existing_id, self::META_STATUS, self::STATUS_PENDING );
 			update_post_meta( $existing_id, self::META_PRIORITY, (int) $row['priority'] );
 			update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
+			$this->clear_hold( $existing_id );
 			update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
 			update_post_meta( $existing_id, self::META_URL, (string) $row['url'] );
 			update_post_meta( $existing_id, self::META_PAGE_TITLE, (string) ( $row['page_title'] ?? '' ) );
@@ -1820,12 +1985,18 @@ class IndexQueue {
 		}
 
 		$attempts = (int) get_post_meta( $id, self::META_ATTEMPTS, true ) + 1;
+		$dead     = $attempts >= self::MAX_ATTEMPTS;
 
 		update_post_meta( $id, self::META_ATTEMPTS, $attempts );
-		update_post_meta( $id, self::META_STATUS, $attempts >= self::MAX_ATTEMPTS ? self::STATUS_DEAD : self::STATUS_PENDING );
+		update_post_meta( $id, self::META_STATUS, $dead ? self::STATUS_DEAD : self::STATUS_PENDING );
 		update_post_meta( $id, self::META_FAIL_REASON, substr( $reason, 0, 255 ) );
 		update_post_meta( $id, self::META_UPDATED_AT, $this->now() );
 		delete_post_meta( $id, self::META_CLAIMED_AT );
+		// A push that failed is not tried again at once: the rows behind it go first, and a short outage does not spend every attempt.
+		if ( ! $dead && self::STAGE_PUSH === (string) get_post_meta( $id, self::META_STAGE, true ) ) {
+			update_post_meta( $id, self::META_HELD_UNTIL, $this->now() + self::retry_wait( $attempts ) );
+			update_post_meta( $id, self::META_HOLD_REASON, self::RETRY_REASON );
+		}
 
 		return true;
 	}
@@ -1904,6 +2075,7 @@ class IndexQueue {
 			update_post_meta( $post_id, self::META_STAGE, $has_payload ? self::STAGE_PUSH : self::STAGE_EXTRACT );
 			update_post_meta( $post_id, self::META_STATUS, self::STATUS_PENDING );
 			update_post_meta( $post_id, self::META_ATTEMPTS, 0 );
+			$this->clear_hold( $post_id );
 			update_post_meta( $post_id, self::META_FAIL_REASON, '' );
 			delete_post_meta( $post_id, self::META_CLAIMED_AT );
 			delete_post_meta( $post_id, self::META_STARTED_AT );
@@ -2020,6 +2192,7 @@ class IndexQueue {
 			update_post_meta( $post_id, self::META_STAGE, 0 < strlen( trim( $payload ) ) ? self::STAGE_PUSH : self::STAGE_EXTRACT );
 			update_post_meta( $post_id, self::META_STATUS, self::STATUS_PENDING );
 			update_post_meta( $post_id, self::META_ATTEMPTS, 0 );
+			$this->clear_hold( $post_id );
 			update_post_meta( $post_id, self::META_FAIL_REASON, '' );
 			delete_post_meta( $post_id, self::META_CLAIMED_AT );
 			delete_post_meta( $post_id, self::META_STARTED_AT );
@@ -2041,6 +2214,7 @@ class IndexQueue {
 		update_post_meta( $id, self::META_STAGE, self::STAGE_EXTRACT );
 		update_post_meta( $id, self::META_STATUS, self::STATUS_CLAIMED );
 		update_post_meta( $id, self::META_ATTEMPTS, 0 );
+		$this->clear_hold( $id );
 		update_post_meta( $id, self::META_FAIL_REASON, '' );
 		update_post_meta( $id, self::META_CLAIMED_AT, $this->now() );
 		delete_post_meta( $id, self::META_STARTED_AT );
