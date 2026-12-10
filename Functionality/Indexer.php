@@ -1097,9 +1097,8 @@ class Indexer {
 
 		if ( $this->has_pending( $counts ) ) {
 			self::schedule_drain( self::drain_reschedule_delay() );
-		} else {
-			$this->schedule_wake();
 		}
+		$this->schedule_wake();
 
 		return $result;
 	}
@@ -1122,15 +1121,20 @@ class Indexer {
 
 	/**
 	 * Work that waits for a time (a hold, a failed push backing off) has a
-	 * drain planned for that time, so it is driven again without anybody
-	 * asking. Called when no event is planned: the running one has been taken
-	 * off the schedule.
+	 * drain planned for that time at the latest, so it is driven again without
+	 * anybody asking: a drain planned later is brought forward, one planned
+	 * sooner is kept.
 	 */
 	private function schedule_wake(): void {
 		$due = $this->queue->next_push_due();
-		if ( null !== $due ) {
-			self::schedule_drain( max( 0, $due - time() ) );
+		if ( null === $due ) {
+			return;
 		}
+		$planned = wp_next_scheduled( self::DRAIN_HOOK );
+		if ( false !== $planned && (int) $planned > $due ) {
+			wp_unschedule_event( (int) $planned, self::DRAIN_HOOK );
+		}
+		self::schedule_drain( max( 0, $due - time() ) );
 	}
 
 	/**
