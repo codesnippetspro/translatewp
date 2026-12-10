@@ -12,6 +12,10 @@ namespace TranslateWP\Components;
  */
 class TranslationUrl {
 
+	// The characters that separate the parts of an address, and the escape sign itself.
+	private const KEPT_ESCAPED    = ":/?#[]@!$&'()*+,;=%";
+	private const FIRST_PRINTABLE = 0x21;
+
 	public const LANG_QUERY_PARAM = 'lang';
 
 	private const BLOCKED_FIRST_PATH_SEGMENTS = [ 'wp-admin', 'wp-login.php' ];
@@ -115,17 +119,24 @@ class TranslationUrl {
 		}
 
 		$canonical = (string) preg_replace( '#^https://([^/:]+):(?:80|443)(?=/|$)#', 'https://$1', $canonical );
-		$decoded   = rawurldecode( $canonical );
+		// An escaped delimiter is part of a name, not a separator: it stays escaped, so two different pages never share a key.
+		$decoded = (string) preg_replace_callback(
+			'/%[0-9A-Fa-f]{2}/',
+			static function ( array $octet ): string {
+				$char = rawurldecode( $octet[0] );
+
+				return false !== strpos( self::KEPT_ESCAPED, $char ) || ord( $char ) < self::FIRST_PRINTABLE ? strtoupper( $octet[0] ) : $char;
+			},
+			$canonical
+		);
 		if ( class_exists( '\Normalizer' ) ) {
 			$composed = \Normalizer::normalize( $decoded, \Normalizer::FORM_C );
 
 			return false === $composed ? $decoded : $composed;
 		}
 
-		// Without the intl extension: compare the letters without their accents, decomposed or not.
-		$bare = (string) preg_replace( '/\p{Mn}+/u', '', $decoded );
-
-		return function_exists( 'remove_accents' ) ? remove_accents( $bare ) : $bare;
+		// Without the intl extension the letters are compared as written: an accent is part of the address.
+		return $decoded;
 	}
 
 	/**
