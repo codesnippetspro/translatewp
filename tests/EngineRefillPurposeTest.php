@@ -57,6 +57,8 @@ function rp_done( IndexQueue $queue, int $id = 7, string $language = 'fr' ): int
 /** A page that failed its last attempt: dead. */
 function rp_dead( IndexQueue $queue, int $row ): void {
 	for ( $attempt = 0; $attempt < IndexQueue::MAX_ATTEMPTS; $attempt++ ) {
+		// Each failure is followed by a wait; the wait is over before the next attempt.
+		delete_post_meta( $row, '_twp_held_until' );
 		$queue->claim_rows( [ $row ] );
 		$queue->fail( $row, 'job_create_failed' );
 	}
@@ -177,7 +179,8 @@ rp_check( 'read' === $queue->read_state( 'post', 7 ) && DemandReads::READ === De
 rp_check( 'background_refresh' === rp_purpose( $row ) && 1 === ( $queue->counts()['fr']['waiting_push'] ?? 0 ), 'the refreshed translation waits for the budget instead of being sent or marked done' );
 rp_check( DemandReads::DAILY_CAP === DemandReads::ledger()['taken'], 'the re-read did not spend another crawler slot' );
 $step = EngineStep::run();
-rp_check( 'done' === $step['state'] && empty( $step['want'] ), 'the next heartbeat does not request the completed re-read again' );
+rp_check( empty( $step['want'] ), 'the next heartbeat does not request the completed re-read again' );
+rp_check( 'more' === $step['state'] && $queue->background_hold_until() === ( $step['nextDue'] ?? 0 ), 'and names the end of the hold as the time the waiting translation is due, got ' . wp_json_encode( $step ) );
 
 // --- Repair the site starts itself: a cold page, a page that died ---
 foreach ( [ 'engine on' => true, 'engine off' => false ] as $label => $engine ) {

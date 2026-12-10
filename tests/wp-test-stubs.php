@@ -256,12 +256,18 @@ class WP_Testwpdb {
 		return addcslashes( $text, '_%\\' );
 	}
 
+	private int $held_after = 0;
+
 	public function prepare( string $query, ...$args ): string {
 		if ( 1 === count( $args ) && is_array( $args[0] ) ) {
 			$args = $args[0];
 		}
 		$this->prepared_args = $args;
 		$this->last_query      = $query;
+		// The grouped queue count asks which rows are held after a time: keep that time for the grouping below.
+		if ( 2 === count( $args ) && '_twp_held_until' === $args[0] ) {
+			$this->held_after = (int) $args[1];
+		}
 		return 'prepared-query';
 	}
 
@@ -343,7 +349,7 @@ class WP_Testwpdb {
 		}
 
 		// The one-row lock statements: create only when absent, replace only the value read.
-		if ( ! empty( $GLOBALS['wp_test_option_update_fail'] ) && 1 === preg_match( '/^(INSERT IGNORE INTO|UPDATE) wp_options/', $this->last_query ) ) {
+		if ( in_array( $GLOBALS['wp_test_option_update_fail'] ?? false, [ true, 1 ], true ) && 1 === preg_match( '/^(INSERT IGNORE INTO|UPDATE) wp_options/', $this->last_query ) ) {
 			return false;
 		}
 		if ( 0 === strpos( $this->last_query, 'INSERT IGNORE INTO wp_options' ) ) {
@@ -506,6 +512,7 @@ class WP_Testwpdb {
 					'retranslating' => (int) $number( $meta['_twp_retranslating'] ?? '' ),
 					'cold'          => (int) $number( $meta['_twp_cold_retries'] ?? '' ),
 					'forced'        => (int) $number( $meta['_twp_retranslate'] ?? '' ),
+					'held'          => (int) ( (int) ( $meta['_twp_held_until'] ?? 0 ) > $this->held_after ),
 				];
 				$key            = implode( '|', $tuple );
 				$groups[ $key ] = isset( $groups[ $key ] ) ? array_merge( $tuple, [ 'total' => $groups[ $key ]['total'] + 1 ] ) : array_merge( $tuple, [ 'total' => 1 ] );
@@ -729,12 +736,16 @@ function wp_test_reset( array $options ): void {
 
 function wp_test_set_filter( string $tag, callable $callback ): void {
 	$GLOBALS['wp_test_filters'][ $tag ] = $callback;
+	unset( $GLOBALS['wp_test_action_accepts'][ $tag ] );
 }
 
 function do_action( $tag, ...$args ) {
 	$callback = $GLOBALS['wp_test_filters'][ (string) $tag ] ?? null;
 	if ( is_callable( $callback ) ) {
-		$callback( ...$args );
+		// As WordPress does: an action run without arguments hands its callbacks an empty string, and each callback gets
+		// only as many arguments as it was registered for.
+		$accepted = $GLOBALS['wp_test_action_accepts'][ (string) $tag ] ?? null;
+		$callback( ...( null === $accepted ? $args : array_slice( $args ? $args : [ '' ], 0, $accepted ) ) );
 	}
 	$GLOBALS['wp_test_actions_fired'][] = [ 'tag' => (string) $tag, 'args' => $args ];
 }
@@ -745,9 +756,9 @@ function add_filter( $tag, $callback, $priority = 10, $accepted_args = 1 ) {
 }
 
 function add_action( $tag, $callback, $priority = 10, $accepted_args = 1 ) {
-	unset( $accepted_args );
 	$GLOBALS['wp_test_action_registrations'][] = [ 'tag' => (string) $tag, 'callback' => $callback, 'priority' => (int) $priority ];
 	wp_test_set_filter( (string) $tag, $callback );
+	$GLOBALS['wp_test_action_accepts'][ (string) $tag ] = (int) $accepted_args;
 }
 
 function remove_filter( $tag, $callback = null, $priority = 10 ) {
@@ -898,7 +909,9 @@ function get_option( $name, $default = false ) {
 }
 
 function update_option( $name, $value, $autoload = null ) {
-	if ( ! empty( $GLOBALS['wp_test_option_update_fail'] ) ) {
+	// True fails every option write; a name fails only that option's.
+	$failing = $GLOBALS['wp_test_option_update_fail'] ?? false;
+	if ( true === $failing || 1 === $failing || ( is_string( $failing ) && $failing === (string) $name ) ) {
 		return false;
 	}
 	$GLOBALS['wp_test_option_autoload'][ (string) $name ] = $autoload;
@@ -1000,6 +1013,9 @@ if ( ! class_exists( 'WP_Query' ) ) {
 			if ( '' !== $key ) {
 				$ids = array_values( array_filter( $ids, static fn ( int $id ): bool => '' !== (string) get_post_meta( $id, $key, true ) ) );
 				usort( $ids, static fn ( int $a, int $b ): int => [ (int) get_post_meta( $a, $key, true ), $a ] <=> [ (int) get_post_meta( $b, $key, true ), $b ] );
+				if ( 'DESC' === strtoupper( (string) ( $args['order'] ?? 'ASC' ) ) ) {
+					$ids = array_reverse( $ids );
+				}
 			}
 			$this->found_posts = empty( $args['no_found_rows'] ) ? count( $ids ) : 0;
 			$limit = (int) ( $args['posts_per_page'] ?? -1 );
@@ -1187,7 +1203,21 @@ function get_posts( array $args = [] ) {
 							foreach ( $meta_query as $clause ) {
 								if ( 'OR' === ( $clause['relation'] ?? '' ) ) {
 									unset( $clause['relation'] );
-									if ( ! array_filter( $clause, static fn ( array $alt ): bool => (string) ( $post['meta_input'][ $alt['key'] ] ?? '' ) === (string) $alt['value'] ) ) {
+									$meta    = (array) $post['meta_input'];
+									$matches = static function ( array $alt ) use ( $meta ): bool {
+										$has = array_key_exists( $alt['key'], $meta );
+										switch ( strtoupper( (string) ( $alt['compare'] ?? '=' ) ) ) {
+											case 'NOT EXISTS':
+												return ! $has;
+											case '<':
+												return $has && (float) $meta[ $alt['key'] ] < (float) $alt['value'];
+											case '!=':
+												return $has && (string) $meta[ $alt['key'] ] !== (string) $alt['value'];
+											default:
+												return (string) ( $meta[ $alt['key'] ] ?? '' ) === (string) ( $alt['value'] ?? '' );
+										}
+									};
+									if ( ! array_filter( $clause, $matches ) ) {
 										return false;
 									}
 									continue;
