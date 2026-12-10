@@ -159,21 +159,24 @@ class DemandReads {
 		return array_filter( $ledger['entries'], static fn ( array $entry ): bool => in_array( $entry['state'], [ self::QUEUED, self::WANTED ], true ) );
 	}
 
-	/** Reads the ledger fresh under the lock, lets the callback change it, and saves it when it changed. False when the lock stayed busy. */
+	/** Reads the ledger fresh under the lock, lets the callback change it, and saves it when it changed. False when the lock stayed busy or the changed ledger could not be saved. */
 	public static function update( callable $change ): bool {
-		return EngineLock::run(
+		$saved  = true;
+		$locked = EngineLock::run(
 			self::LEDGER_LOCK,
-			static function () use ( $change ): void {
+			static function () use ( $change, &$saved ): void {
 				$ledger = self::ledger( true );
 				$before = wp_json_encode( $ledger );
 				$change( $ledger );
 				if ( wp_json_encode( $ledger ) !== $before ) {
-					self::save( $ledger );
+					$saved = self::save( $ledger );
 				}
 			},
 			10,
 			250
 		);
+
+		return $locked && $saved;
 	}
 
 	/** Entries that ended their time in the ledger: read ones after a day (the read row remembers them), dead ones after a week. */
@@ -268,8 +271,9 @@ class DemandReads {
 		];
 	}
 
-	public static function save( array $ledger ): void {
-		update_option( self::OPTION, $ledger, false );
+	/** False when the ledger could not be written: what a step did with it is then not done. */
+	public static function save( array $ledger ): bool {
+		return (bool) update_option( self::OPTION, $ledger, false );
 	}
 
 	/** An entry charged for a failed or unanswered attempt: back-off, or dead at the cap. */
