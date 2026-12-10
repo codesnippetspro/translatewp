@@ -36,7 +36,7 @@ class IndexQueue {
 	public const STATUS_DONE    = 'done';
 	public const STATUS_DEAD    = 'dead';
 
-	public const MAX_ATTEMPTS = 3;
+	public const MAX_ATTEMPTS = 4;
 	public const STALE_CLAIM_SECONDS = 300;
 
 	private const META_OBJECT_TYPE = '_twp_object_type';
@@ -67,10 +67,11 @@ class IndexQueue {
 	private const META_HELD_UNTIL  = '_twp_held_until';
 	private const META_HOLD_REASON = '_twp_hold_reason';
 	private const DUE_HOLDS_BATCH  = 100;
-	private const DEAD_SCAN_LIMIT  = 100;
-	// A failed push waits before its next try, longer after each failure.
-	public const RETRY_REASON        = 'retry';
-	private const RETRY_BASE_SECONDS = 60;
+	// A failed push waits before its next try: 1, 5, then 30 minutes, each spread by a fifth either way so sites do not retry in step.
+	public const RETRY_REASON          = 'retry';
+	public const RETRY_WAIT_SECONDS    = [ 60, 300, 1800 ];
+	public const RETRY_JITTER_PERCENT  = 20;
+	private const PERCENT              = 100;
 	private const META_JOB_OUTCOME = '_twp_job_outcome';
 	private const META_TRANSLATED_AT = '_twp_translated_at';
 	private const META_RETRANSLATING = '_twp_retranslating';
@@ -877,6 +878,14 @@ class IndexQueue {
 		return $until > $this->now() ? $until : 0;
 	}
 
+	/** The seconds a push waits after its nth failure. */
+	private static function retry_wait( int $failures ): int {
+		$wait   = self::RETRY_WAIT_SECONDS[ min( $failures, count( self::RETRY_WAIT_SECONDS ) ) - 1 ];
+		$spread = intdiv( $wait * self::RETRY_JITTER_PERCENT, self::PERCENT );
+
+		return $wait + random_int( -$spread, $spread );
+	}
+
 	/** The hold on one row: [ until, reason ], until 0 when it is not held. */
 	public function row_hold( int $id ): array {
 		$until = (int) get_post_meta( $id, self::META_HELD_UNTIL, true );
@@ -963,19 +972,30 @@ class IndexQueue {
 	}
 
 	/**
-	 * The earliest time a dead row of a language the site translates may be
-	 * tried again on its own: a row with automatic tries left, that long after
-	 * it died. Null when no dead row has a try left.
+	 * The earliest time a dead row may be tried again on its own: a row of a
+	 * language the site translates, with automatic tries left and not given up
+	 * as cold, that long after it died. One query selects exactly those rows,
+	 * oldest first, so no number of other dead rows can hide one. Null when no
+	 * dead row has a try left.
 	 */
 	public function next_dead_retry( int $max_attempts, int $backoff_seconds ): ?int {
-		$dead = get_posts(
+		$language = $this->target_language_clause();
+		if ( null === $language ) {
+			return null;
+		}
+
+		$oldest = ( new \WP_Query(
 			[
 				'post_type'      => self::POST_TYPE,
 				'post_status'    => 'private',
-				'posts_per_page' => self::DEAD_SCAN_LIMIT,
+				'posts_per_page' => 1,
 				'fields'         => 'ids',
 				'no_found_rows'  => true,
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded: dead rows with automatic tries left.
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- one row: the oldest of the dead rows that may still be retried.
+				'meta_key'       => self::META_UPDATED_AT,
+				'orderby'        => 'meta_value_num',
+				'order'          => 'ASC',
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded to one row by the query itself.
 				'meta_query'     => [
 					[
 						'key'   => self::META_STATUS,
@@ -994,20 +1014,24 @@ class IndexQueue {
 							'type'    => 'NUMERIC',
 						],
 					],
+					[
+						'relation' => 'OR',
+						[
+							'key'     => self::META_COLD_EXHAUSTED,
+							'compare' => 'NOT EXISTS',
+						],
+						[
+							'key'     => self::META_COLD_EXHAUSTED,
+							'value'   => '1',
+							'compare' => '!=',
+						],
+					],
+					$language,
 				],
 			]
-		);
-		$next = null;
-		foreach ( $dead as $id ) {
-			$id = (int) $id;
-			if ( ! $this->is_target_row( $id ) || 1 === (int) get_post_meta( $id, self::META_COLD_EXHAUSTED, true ) ) {
-				continue;
-			}
-			$due  = (int) get_post_meta( $id, self::META_UPDATED_AT, true ) + $backoff_seconds;
-			$next = null === $next ? $due : min( $next, $due );
-		}
+		) )->posts;
 
-		return $next;
+		return $oldest ? (int) get_post_meta( (int) $oldest[0], self::META_UPDATED_AT, true ) + $backoff_seconds : null;
 	}
 
 	private function has_waiting_background(): bool {
@@ -1864,7 +1888,7 @@ class IndexQueue {
 		delete_post_meta( $id, self::META_CLAIMED_AT );
 		// A push that failed is not tried again at once: the rows behind it go first, and a short outage does not spend every attempt.
 		if ( ! $dead && self::STAGE_PUSH === (string) get_post_meta( $id, self::META_STAGE, true ) ) {
-			update_post_meta( $id, self::META_HELD_UNTIL, $this->now() + self::RETRY_BASE_SECONDS * ( 2 ** ( $attempts - 1 ) ) );
+			update_post_meta( $id, self::META_HELD_UNTIL, $this->now() + self::retry_wait( $attempts ) );
 			update_post_meta( $id, self::META_HOLD_REASON, self::RETRY_REASON );
 		}
 
