@@ -422,9 +422,13 @@ TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $fresh ], 'jo
 TranslationStore::resolve_pending( $url, $by_address, 'fr', static fn(): array => [ $fresh['hash'] => '⟪item_0001⟫Horaires d\'ouverture' ] );
 TranslationStore::resolve_pending( $url, $by_address, 'fr', $late );
 sf_check( 'Horaires d\'ouverture' === ( TranslationStore::for_url( $url, 'fr' )['Opening hours'] ?? '' ), 'nor does it replace the later translation once that is stored' );
+
+sf_site( false );
 TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $old ] );
-TranslationStore::resolve_pending( $url, $by_address, 'fr', $late );
-sf_check( 'Horaires (ancien)' === ( TranslationStore::for_url( $url, 'fr' )['Opening hours'] ?? '' ), 'a text asked for again under its old hash is current again and is stored' );
+TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $fresh ] );
+TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $old ] );
+TranslationStore::resolve_pending( $url, $by_address, 'fr', static fn(): array => [ $fresh['hash'] => '⟪item_0001⟫Horaires d\'ouverture' ] + $late() );
+sf_check( 'Horaires (ancien)' === ( TranslationStore::for_url( $url, 'fr' )['Opening hours'] ?? '' ), 'a hash asked for again while it is still awaited is the current request again: its result is stored and the one in between is not, got ' . wp_json_encode( TranslationStore::for_url( $url, 'fr' ) ) );
 
 // --- The same text in two places of one push: one request, and the job proves the page with either translation ---
 sf_site( false );
