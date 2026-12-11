@@ -2,8 +2,9 @@
 
 For a fix or feature, first implement the smallest reversible working proof of
 concept and demonstrate its actual functional result and limits. Ask the owner
-for feedback or approval and iterate. Once the result is accepted as complete,
-align, update or create unit, integration and E2E tests to preserve the approved
+for feedback or approval and iterate. Once the result is accepted as complete
+(approved by the human owner, or graded 10/10 by the grader), align, update or
+create unit, integration and E2E tests to preserve the approved
 functional logic and important failure cases. Run required verification gates
 before merge or release. Preserve existing tests and evidence. This owner
 workflow overrides conflicting test-first/TDD skill or agent defaults; existing
@@ -224,8 +225,9 @@ echo, or persist secrets; read them only through that boundary.
 Unit tests run on Jest via `@wordpress/scripts` (`jest.config.js`, jsdom, `@/`
 → `src/`). Run with `yarn test`.
 
-- Tests come first: failing test, then implementation. Follow AAA
-  (arrange/act/assert).
+- Proof of concept first. Tests freeze the behaviour and expectations once the
+  proof of concept is approved by the human owner or graded 10/10 by the
+  grader. Follow AAA (arrange/act/assert).
 - Deterministic and isolated — no live network, no wall-clock, seeded randomness.
 - Cover critical paths and edge cases, not coverage targets.
 - Keep tests colocated in a `__tests__/` directory next to the unit under test
