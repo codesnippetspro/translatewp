@@ -67,8 +67,7 @@ class SiteLanguageSync {
 	}
 
 	/**
-	 * Sends the languages with the spine catalog. A service that does not
-	 * take a catalog answers 400: the languages are then sent alone.
+	 * Sends the languages with the spine catalog.
 	 */
 	private static function send( array $languages ) {
 		$response = SiteRequests::put(

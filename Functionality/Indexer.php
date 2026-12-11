@@ -72,7 +72,6 @@ class Indexer {
 	private const JOB_POST_TIMEOUT_SECONDS = 30;
 	private const CANCEL_TIMEOUT_SECONDS   = 2;
 	private const SLOW_JOB_REASON          = 'deadline_after_job';
-	// The service's deferral code and how long a hold may last: at least a minute, at most a day and an hour.
 	public const SERVICE_DEFERRAL_CODE     = 'background_deferred';
 	private const HOLD_MIN_SECONDS         = 60;
 	private const HOLD_MAX_SECONDS         = 90000;
@@ -905,15 +904,10 @@ class Indexer {
 	 * The pages of a job the service handed back are put back in line as
 	 * background work, from their reading when the site has one and from a
 	 * fresh extraction when it has not.
-	 * No repair counter is spent: this is the service asking, not a page failing.
-	 * The job's rows were completed when it was admitted and hold no payload,
-	 * so a page that cannot be read again from here (a page only a visitor
-	 * opened) is left to the visitor path.
+	 * No repair counter is spent. A page that cannot be read again from here
+	 * is left to the visitor path.
 	 *
-	 * A wait that belongs to one page (its allowance, a claim another site holds)
-	 * holds that page's row alone, in its old place in the line; any other wait
-	 * holds the work of that kind. When the service names the pages that wait,
-	 * the job's other pages were translated and are left as they are.
+	 * A wait that belongs to one page holds only that page's row.
 	 *
 	 * @param string $job_id      The finished job.
 	 * @param int    $retry_after Seconds the job as a whole waits.
@@ -2001,7 +1995,7 @@ class Indexer {
 		return is_array( $data['payload'] ?? null ) ? $data['payload'] : [];
 	}
 
-	/** The service runs no spine lane for this site (outside the rollout, or a service without one): the pages go as ordinary work. */
+	/** Whether the pages go as ordinary work. */
 	private static function lane_refused( \WP_Error $error ): bool {
 		$status = (int) ( ( (array) $error->get_error_data() )['status'] ?? 0 );
 
@@ -2009,8 +2003,8 @@ class Indexer {
 	}
 
 	/**
-	 * The seconds the service asks background work to wait, when its answer is
-	 * the explicit deferral for a spent budget or capacity; null for anything else.
+	 * The seconds background work waits, when the answer is an explicit deferral;
+	 * null for anything else.
 	 */
 	public static function service_deferral( \WP_Error $error ): ?int {
 		$data    = (array) $error->get_error_data();

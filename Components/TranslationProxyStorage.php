@@ -20,7 +20,6 @@ class TranslationProxyStorage {
 	private const CACHE_GROUP = 'translatewp_proxy';
 	// The claims of one site and language: [ segment hash => time its claim ends ], never autoloaded, pruned at every write.
 	private const CLAIMS_PREFIX = 'twp_px_claims_';
-	// More live claims than this means the oldest give way: the window is a couple of minutes, so this is far above any real push rate.
 	private const CLAIMS_MAX = 5000;
 	// A change that keeps meeting another request's change gives up after this many reads of the map.
 	private const CLAIMS_TRIES = 30;

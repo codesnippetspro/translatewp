@@ -41,7 +41,7 @@ class DemandReads {
 		return self::$queue ?? new IndexQueue();
 	}
 
-	/** The service read of unread pages is switched on per site; off until the rollout. */
+	/** Whether demand reads are switched on for this site. */
 	public static function enabled(): bool {
 		if ( defined( 'TRANSLATEWP_DEMAND_READS' ) ) {
 			return (bool) constant( 'TRANSLATEWP_DEMAND_READS' );
@@ -54,10 +54,8 @@ class DemandReads {
 
 	/**
 	 * A crawler was answered in the original for this page: remember it, once,
-	 * when it is a page that may be read. The whole read, check and save runs
-	 * under the ledger lock, so arrivals never overwrite each other and the
-	 * daily cap holds; a request that cannot get the lock in a moment does not
-	 * queue the page (the crawler will come back).
+	 * when it is a page that may be read. The read, check and save run under
+	 * the ledger lock; a request that cannot get the lock does not queue the page.
 	 */
 	public static function note( int $post_id ): bool {
 		if ( ! self::enabled() || ! self::eligible( $post_id ) ) {
@@ -198,7 +196,7 @@ class DemandReads {
 			return false;
 		}
 
-		// The service reads as an anonymous visitor, who would only meet the password form of a protected page.
+		// Protected pages are skipped.
 		if ( '' !== (string) get_post_field( 'post_password', $post_id ) ) {
 			return false;
 		}
@@ -216,7 +214,7 @@ class DemandReads {
 		return ! $unread_only || ! self::queue()->has_read_row( $type, $post_id );
 	}
 
-	/** The service reads only the registered home's own origin and ignores a whole request that names another. */
+	/** Whether the URL is on the home's own origin. */
 	private static function same_origin( string $url ): bool {
 		$page = wp_parse_url( $url );
 		$home = wp_parse_url( home_url( '/' ) );

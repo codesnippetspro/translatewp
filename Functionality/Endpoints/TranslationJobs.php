@@ -273,8 +273,7 @@ class TranslationJobs extends BaseApiEndpoints {
 			);
 		}
 
-		// One claim for the whole request. A segment already held, or met earlier in this request, is not asked for again;
-		// claims that could not be stored hold nothing back, since the service answers a repeated segment from its cache.
+		// One claim for the whole request. A segment already held, or met earlier in this request, is not asked for again.
 		$candidate_hashes = array_map( static fn( array $item ): string => $item['cache']['hash'], $candidates );
 		$claimed          = TranslationProxyDedupe::claim_segments( $site_id, $language, $candidate_hashes );
 		$free             = array_flip( $claimed ?? $candidate_hashes );

@@ -7,12 +7,7 @@ use TranslateWP\Functionality\ReadinessReconcile;
 
 /**
  * One bounded step of the background engine for the pages search engines
- * asked for. Progress laws: a step with due work ends with at least one entry
- * changed (a phase that selects nothing falls through to the next), every
- * selected entry leaves in a new state or charged with a not-before, entries
- * are chosen by due time so a charged one goes to the back, three steps that
- * change nothing while work is due say so (`stalled`), and with all work
- * finished a step writes nothing.
+ * asked for.
  */
 class EngineStep {
 
@@ -43,7 +38,7 @@ class EngineStep {
 		if ( EngineSwitch::off() ) {
 			return self::answer( 'paused', $zero );
 		}
-		// With the rollout off the endpoint does no work: no ledger, no queue, no push.
+		// When switched off the endpoint does no work.
 		if ( ! DemandReads::enabled() ) {
 			return self::answer( 'done', $zero );
 		}
@@ -237,7 +232,7 @@ class EngineStep {
 	/** An answer for one wanted entry: handed to the queue, or charged. */
 	private static function accept( int $id, array $entry, $page, callable $handoff, int &$handed ): array {
 		if ( is_array( $page ) && 'deferred' === (string) ( $page['error'] ?? '' ) ) {
-			// The service is busy, not the page failing: wait as long as it said, charge nothing.
+			// Waits as asked; no attempt is charged.
 			$entry['state']      = DemandReads::QUEUED;
 			$entry['wanted_at']  = 0;
 			$entry['not_before'] = EngineLock::now() + max( self::MIN_DEFER_SECONDS, min( self::MAX_DEFER_SECONDS, (int) ( $page['retry_after'] ?? 0 ) ) );
@@ -380,8 +375,7 @@ class EngineStep {
 	}
 
 	/**
-	 * Law 4: three steps in a row that changed nothing while work was due
-	 * report a stall. Nothing is written while nothing is due.
+	 * Reports a stall after STALL_THRESHOLD idle steps while work is due.
 	 */
 	private static function watch( array $response, bool $work_was_due, int $rows, string $phase, array $ledger, int $now ): array {
 		$count = (int) get_option( self::STALL_OPTION, 0 );
