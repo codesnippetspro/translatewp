@@ -258,7 +258,7 @@ sandbox and pass outside it are sandbox artifacts.
   integration branch — branch from it and merge back into it. `main` is the
   production/release branch and receives releases from `beta`. Never create a
   `main-beta` convention. Hotfixes branch from `main` and merge back into both.
-- **Never push, open PRs, or merge without explicit human confirmation.** Standing exception from the owner: the TranslateWP coordinator agent pushes feature branches, opens PRs and merges into `beta` after the independent grade (9/10 or more, no blocker) and the merge check; `main` and releases need the owner's explicit go every time.
+- **Never push, open PRs, or merge without explicit human confirmation.** The owner's standing approval covers integration-branch merges by the project coordinator; `main` and releases need the owner's explicit go every time.
 
 ## Pull requests
 
