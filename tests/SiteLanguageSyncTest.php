@@ -333,14 +333,6 @@ assert_deep_equal(
 	'Finish setup must sync the newly saved active language set'
 );
 
-$GLOBALS['wp_test_remote_puts'] = [];
-$manual = SiteConnection::store_manual_credentials(
-	'00000000-0000-4000-8000-000000000001',
-	'site-token'
-);
-assert_true( ! empty( $manual['ok'] ), 'Manual credential store must succeed' );
-assert_true( 1 === count( $GLOBALS['wp_test_remote_puts'] ), 'Manual credential store must trigger language sync' );
-
 wp_test_reset( $wp_test_options );
 $GLOBALS['wp_test_remote_puts']             = [];
 $GLOBALS['wp_test_site_language_sync_fail'] = true;

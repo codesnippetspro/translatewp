@@ -25,10 +25,6 @@ class TranslationProxyStorage {
 	// A change that keeps meeting another request's change gives up after this many reads of the map.
 	private const CLAIMS_TRIES = 30;
 
-	public static function purge_expired(): void {
-		// Core purges expired transients (on access + daily cleanup).
-	}
-
 	public static function claim_segment( string $site_id, string $target_lang, string $segment_hash ) {
 		if ( '' === $site_id || '' === $target_lang || '' === $segment_hash ) {
 			return new \WP_Error(

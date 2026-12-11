@@ -316,9 +316,9 @@ class TranslationStore {
 			return TranslationWhitespace::trim( (string) $map[ $source_string ] );
 		}
 
-		$needle = self::normalize( $source_string );
+		$needle = PlainText::collapse( $source_string );
 		foreach ( $map as $stored_source => $translated ) {
-			if ( self::normalize( (string) $stored_source ) === $needle ) {
+			if ( PlainText::collapse( (string) $stored_source ) === $needle ) {
 				return TranslationWhitespace::trim( (string) $translated );
 			}
 		}
@@ -356,9 +356,9 @@ class TranslationStore {
 			return TranslationWhitespace::trim( (string) $map[ $source_string ] );
 		}
 
-		$needle = self::normalize( $source_string );
+		$needle = PlainText::collapse( $source_string );
 		foreach ( $map as $stored_source => $translated ) {
-			if ( self::normalize( (string) $stored_source ) === $needle ) {
+			if ( PlainText::collapse( (string) $stored_source ) === $needle ) {
 				return TranslationWhitespace::trim( (string) $translated );
 			}
 		}
@@ -385,10 +385,10 @@ class TranslationStore {
 			return 'stored';
 		}
 
-		$needle = self::normalize( $title );
+		$needle = PlainText::collapse( $title );
 		foreach ( $map as $stored_source => $translated ) {
 			unset( $translated );
-			if ( self::normalize( (string) $stored_source ) === $needle ) {
+			if ( PlainText::collapse( (string) $stored_source ) === $needle ) {
 				return 'stored';
 			}
 		}
@@ -895,12 +895,6 @@ class TranslationStore {
 		}
 
 		return $pairs;
-	}
-
-	private static function normalize( string $value ): string {
-		$collapsed = preg_replace( '/\s+/u', ' ', $value );
-
-		return trim( is_string( $collapsed ) ? $collapsed : $value );
 	}
 
 	/**

@@ -78,7 +78,7 @@ class Indexer {
 	private const HOLD_MAX_SECONDS         = 90000;
 	private const HOLD_DEFAULT_SECONDS     = 3600;
 	// Waits the service gives for one page: its row is held, the rest of the work goes on.
-	private const PAGE_HOLD_REASONS        = [ 'allowance_hold', 'spine_claim_busy' ];
+	private const PAGE_HOLD_REASONS        = [ 'allowance_hold' ];
 	private const FALLBACK_LINK_CAP = 50;
 	private const TITLE_CONTEXT_KEY = 'seo:title';
 	private const TITLE_MARKER       = '⟪item_0001⟫';

@@ -26,6 +26,13 @@ class PlainText {
 		return self::decode( (string) ( $site->blogname ?? '' ) );
 	}
 
+	/** Runs of whitespace become one space, and the ends are trimmed. */
+	public static function collapse( string $text ): string {
+		$collapsed = preg_replace( '/\s+/u', ' ', $text );
+
+		return trim( is_string( $collapsed ) ? $collapsed : $text );
+	}
+
 	public static function has_letters( string $text ): bool {
 		return 1 === preg_match( '/\p{L}/u', $text );
 	}

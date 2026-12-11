@@ -163,11 +163,11 @@ $id      = (int) $queue->enqueue_push( sf_row( 7, 'spine' ) );
 $indexer = new Indexer( '', '', $queue, null, false );
 $indexer->drain_tick( 8.0 );
 $GLOBALS['wp_test_job_states'][ SF_JOB ]   = 'done';
-$GLOBALS['wp_test_job_failures'][ SF_JOB ] = [ 'code' => 'background_deferred', 'reason' => 'spine_ledger_unavailable', 'retryAfterSeconds' => 300, 'pages' => [ [ 'pageUrl' => 'https://example.com/p7', 'reason' => 'spine_ledger_unavailable', 'retryAfterSeconds' => 300 ] ] ];
+$GLOBALS['wp_test_job_failures'][ SF_JOB ] = [ 'code' => 'background_deferred', 'retryAfterSeconds' => 300, 'pages' => [ [ 'pageUrl' => 'https://example.com/p7', 'retryAfterSeconds' => 300 ] ] ];
 $indexer->poll_remembered_jobs( new ReadinessBudget() );
 $hold = $queue->spine_hold();
 sf_check( 'pending' === get_post_meta( $id, '_twp_status', true ) && 'spine' === get_post_meta( $id, '_twp_purpose', true ), 'the handed-back page is pending again and is still spine work' );
-sf_check( $hold['until'] > time() + 200 && $hold['until'] <= time() + 300 && 'spine_ledger_unavailable' === $hold['reason'], 'spine work waits for the time and the reason the job reported, got ' . wp_json_encode( $hold ) );
+sf_check( $hold['until'] > time() + 200 && $hold['until'] <= time() + 300 && '' === $hold['reason'], 'spine work waits for the time the job reported, got ' . wp_json_encode( $hold ) );
 sf_check( ! $queue->background_held() && 0 === $queue->row_hold( $id )['until'], 'background work is not held for it, and the row needs no hold of its own' );
 
 // --- A wait that belongs to one page holds that page alone: the job's translated page stays done, other spine work goes on ---
@@ -183,7 +183,7 @@ $GLOBALS['wp_test_job_failures'][ SF_JOB ] = [
 	'retryAfterSeconds' => 10800,
 	'pages'             => [
 		[ 'pageUrl' => 'https://example.com/p42', 'reason' => 'allowance_hold', 'retryAfterSeconds' => 10800 ],
-		[ 'pageUrl' => 'https://example.com/p43', 'reason' => 'spine_claim_busy', 'retryAfterSeconds' => 300 ],
+		[ 'pageUrl' => 'https://example.com/p43', 'reason' => 'allowance_hold', 'retryAfterSeconds' => 300 ],
 	],
 ];
 $GLOBALS['wp_test_scheduled'] = [];
@@ -193,7 +193,7 @@ $busy      = $queue->row_hold( $rows[43] );
 sf_check( $busy['until'] === wp_next_scheduled( Indexer::DRAIN_HOOK ), 'a drain is planned for the end of the shortest page wait' );
 sf_check( 'done' === get_post_meta( $rows[41], '_twp_status', true ), 'the page the job translated stays done' );
 sf_check( 'pending' === get_post_meta( $rows[42], '_twp_status', true ) && 'allowance_hold' === $allowance['reason'] && $allowance['until'] > time() + 10700, 'the page that waits for the allowance is held for it until the time named, got ' . wp_json_encode( $allowance ) );
-sf_check( 'spine_claim_busy' === $busy['reason'] && $busy['until'] > time() + 200 && $busy['until'] <= time() + 300, 'the page another site works on has its own reason and time, got ' . wp_json_encode( $busy ) );
+sf_check( 'allowance_hold' === $busy['reason'] && $busy['until'] > time() + 200 && $busy['until'] <= time() + 300, 'each page waits for its own time, got ' . wp_json_encode( $busy ) );
 sf_check( -8999 === (int) get_post_meta( $rows[42], '_twp_priority', true ) && -8998 === (int) get_post_meta( $rows[43], '_twp_priority', true ), 'a held page keeps its place in the line and does not move to the front' );
 sf_check( 0 === $queue->spine_hold()['until'] && ! $queue->background_held(), 'neither the spine lane nor background work is held for one page' );
 sf_check( 2 === sf_waiting( $queue ) && ! $queue->has_pending_spine(), 'the two pages count as waiting and do not call for another drain' );
