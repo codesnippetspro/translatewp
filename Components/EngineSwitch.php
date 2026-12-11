@@ -2,7 +2,7 @@
 
 namespace TranslateWP\Components;
 
-/** The explicit pause: set by a signed step or by the eligibility answer, always won by the constant. */
+/** The explicit pause. */
 class EngineSwitch {
 
 	public const OPTION = 'translatewp_background_paused';

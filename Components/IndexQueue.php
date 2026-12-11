@@ -71,7 +71,6 @@ class IndexQueue {
 	private const META_HELD_UNTIL  = '_twp_held_until';
 	private const META_HOLD_REASON = '_twp_hold_reason';
 	private const DUE_HOLDS_BATCH  = 100;
-	// A failed push waits before its next try: 1, 5, then 30 minutes, each spread by a fifth either way so sites do not retry in step.
 	public const RETRY_REASON          = 'retry';
 	public const RETRY_WAIT_SECONDS    = [ 60, 300, 1800 ];
 	public const RETRY_JITTER_PERCENT  = 20;
