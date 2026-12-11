@@ -694,6 +694,7 @@ function wp_test_reset( array $options ): void {
 	$GLOBALS['wp_test_front_page_fetches']   = 0;
 	$GLOBALS['wp_test_remote_get_response']  = null;
 	$GLOBALS['wp_test_remote_get_urls']      = [];
+	unset( $GLOBALS['wp_test_corrected_fingerprints'] );
 	$GLOBALS['wp_test_home_url']             = null;
 	$GLOBALS['wp_test_admin_url']            = null;
 	$GLOBALS['wp_test_spawn_cron']           = 0;
@@ -1454,6 +1455,20 @@ function update_post_meta( $post_id, $key, $value ) {
 	return false;
 }
 
+function delete_post_meta_by_key( $key ) {
+	$store   = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
+	$deleted = false;
+	foreach ( $store as $index => $post ) {
+		if ( array_key_exists( $key, $post['meta_input'] ?? [] ) ) {
+			unset( $store[ $index ]['meta_input'][ $key ] );
+			$deleted = true;
+		}
+	}
+	$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] = $store;
+
+	return $deleted;
+}
+
 function delete_post_meta( $post_id, $key, $value = '' ) {
 	$store = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
 	foreach ( $store as $index => $post ) {
@@ -2016,6 +2031,15 @@ function wp_remote_get( string $url, array $args = [] ) {
 			'response' => [ 'code' => 200 ],
 			'body'     => (string) $GLOBALS['wp_test_front_page_html'],
 		];
+	}
+
+	if ( '/v1/site/translation-overrides/fingerprints' === $path && array_key_exists( 'wp_test_corrected_fingerprints', $GLOBALS ) ) {
+		$answer = $GLOBALS['wp_test_corrected_fingerprints'];
+		if ( is_int( $answer ) ) {
+			return [ 'response' => [ 'code' => $answer ], 'body' => wp_json_encode( [ 'error' => 'unavailable' ] ) ];
+		}
+
+		return [ 'response' => [ 'code' => 200 ], 'body' => wp_json_encode( [ 'fingerprints' => (object) $answer ] ) ];
 	}
 
 	if ( preg_match( '#^/v1/translation/jobs/([^/]+)/status$#', $path, $job_match ) ) {

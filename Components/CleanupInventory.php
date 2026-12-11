@@ -63,6 +63,8 @@ class CleanupInventory {
 		\TranslateWP\Functionality\Indexer::JOB_POLL_CURSOR_OPTION,
 		Migrations::LEXICON_PRIVATE_CACHE_PURGED_OPTION,
 		\TranslateWP\Functionality\KeepWarm::PENDING_LANGUAGES_OPTION,
+		LexiconRefresh::OPTION,
+		LexiconRefresh::RUN_OPTION,
 		QuotaHandoff::OPTION,
 		'translatewp_alt_text_notice',
 		'translatewp_translation_managers',

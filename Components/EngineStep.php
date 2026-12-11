@@ -70,7 +70,8 @@ class EngineStep {
 		$queue = DemandReads::queue();
 		$queue->reclaim_stale( Indexer::BACKGROUND_PURPOSE );
 		$due_before     = self::due( $ledger, $now );
-		$walking_before = LexiconRefresh::walking();
+		$lexicon_before = LexiconRefresh::due( $now );
+		$walking_before = null !== $lexicon_before && $lexicon_before <= $now;
 
 		// 1. The service's answers for what it was asked to read.
 		$pages = is_array( $body['pages'] ?? null ) ? array_slice( $body['pages'], 0, self::MAX_WANT ) : [];
@@ -167,8 +168,8 @@ class EngineStep {
 			$push_pending = (int) ( call_user_func( $pusher, true )[1] ?? 0 );
 		}
 
-		// 5. One slice of the walk for the texts a Lexicon change touches: no network, only when nothing above had work.
-		if ( 0 === $rows && LexiconRefresh::walking() ) {
+		// 5. One slice of a Lexicon refresh (finding its texts, or sending, waiting for or storing them), only when nothing above had work.
+		if ( 0 === $rows && $walking_before ) {
 			$rows += (int) LexiconRefreshPlanner::step()[0];
 			$phase = $rows > 0 ? 'refill' : $phase;
 		}
@@ -196,7 +197,8 @@ class EngineStep {
 		$exclude  = array_keys( $active );
 		$extracts = $queue->engine_extracts( Indexer::BACKGROUND_PURPOSE, IndexQueue::STATUS_PENDING, 1, $exclude );
 		$claims   = $queue->engine_extracts( Indexer::BACKGROUND_PURPOSE, IndexQueue::STATUS_CLAIMED, 1, $exclude );
-		$walking  = LexiconRefresh::walking();
+		$lexicon  = LexiconRefresh::due( $now );
+		$walking  = null !== $lexicon && $lexicon <= $now;
 		$pending  = self::pending( $ledger, $push_pending, $walking ? 1 : 0 );
 		$untracked = $queue->engine_extracts( Indexer::BACKGROUND_PURPOSE, [ IndexQueue::STATUS_PENDING, IndexQueue::STATUS_CLAIMED ], 1, count: true, represented: array_column( $active, 'reread_id' ) );
 		$pending['read'] += (int) $untracked->found_posts;
@@ -205,7 +207,7 @@ class EngineStep {
 		$open     = DemandReads::counts( $ledger );
 		// Push work that waits for a time (a hold, a failed push backing off, a dead row with an automatic try left) is not
 		// finished work: the answer names the time it is due, so the site is asked again then.
-		$waits    = array_filter( [ $queue->next_push_due(), $dead_retry ], 'is_int' );
+		$waits    = array_filter( [ $queue->next_push_due(), $dead_retry, null !== $lexicon && $lexicon > $now ? $lexicon : null ], 'is_int' );
 		$response = self::answer( ( $due || $push_pending > 0 || $walking || $open[ DemandReads::WANTED ] > 0 || $waits ) ? 'more' : 'done', $pending );
 		if ( $want ) {
 			$response['want'] = $want;

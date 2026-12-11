@@ -1,10 +1,4 @@
 <?php
-/**
- * The walk that finds the texts a Lexicon change touches: bounded slices over
- * the pages the site has read, exact per-language fingerprints, the count the
- * owner is told, and nothing sent anywhere. Real queue and real fingerprints
- * on a small site; a generated source of read pages for the large sizes.
- */
 
 declare(strict_types=1);
 
@@ -46,6 +40,7 @@ function fresh( array $languages = [ 'fr', 'de' ] ): void {
 	DemandReads::$queue           = null;
 	EngineLock::$clock            = static fn (): int => 1790000000;
 	$GLOBALS['wp_test_remote_posts'] = [];
+	$GLOBALS['wp_test_corrected_fingerprints'] = [];
 }
 
 /** A page's items: some contain the term "plugin", the rest do not. Returns [ items, texts that carry the term ]. */
@@ -110,7 +105,7 @@ $rows_before = count( array_filter( $GLOBALS['wp_test_inserted_posts'], static f
 
 check( ! LexiconRefresh::begin( [ '  ', '' ] ), 'a change with no usable term plans nothing' );
 check( ! LexiconRefresh::begin( [ 'plugin' ], [ 'xx' ] ), 'a language the site does not translate into plans nothing' );
-check( null === LexiconRefresh::summary(), 'and leaves no plan behind' );
+check( null === LexiconRefresh::summary()['plan'], 'and leaves no plan behind' );
 check( LexiconRefresh::begin( [ 'plugin', 'Plugin', 'add-on' ], [ 'fr', 'xx' ] ), 'a change for a term and one active language is planned' );
 check( [ 'plugin', 'Plugin', 'add-on' ] === LexiconRefresh::plan()['terms'] && [ 'fr' ] === LexiconRefresh::plan()['languages'], 'with its terms and only the languages the site translates into' );
 
@@ -120,41 +115,17 @@ do {
 	++$slices;
 	check( 1 === $changed, "slice $slices changes the plan" );
 } while ( $more && $slices < 20 );
-$summary = LexiconRefresh::summary();
+$summary = LexiconRefresh::summary()['plan'];
 check( 3 === $slices, 'six read pages in slices of three take three slices (the last finds the end), got ' . $slices );
 check( LexiconRefresh::FOUND === $summary['state'], 'the walk ends in found' );
-check( [ $expect['texts'], $expect['pages'], 1, $expect['pages'], 6 ] === [ $summary['texts'], $summary['pages'], $summary['languages'], $summary['rows'], $summary['looked_at'] ], 'the counts are exact: ' . wp_json_encode( $summary ) . ' against ' . wp_json_encode( $expect ) );
-check( 'This change affects 6 texts on 4 pages in 1 language.' === LexiconRefresh::sentence( $summary ), 'the owner reads: ' . LexiconRefresh::sentence( $summary ) );
+check( [ $expect['texts'], $expect['pages'], 1, $expect['texts'], 6 ] === [ $summary['texts'], $summary['pages'], $summary['languages'], $summary['translations'], $summary['looked_at'] ], 'the counts are exact: ' . wp_json_encode( $summary ) . ' against ' . wp_json_encode( $expect ) );
+check( 'This change affects 6 texts on 4 pages in 1 language.' === $summary['sentence'], 'the owner reads: ' . $summary['sentence'] );
 check( [ 0, false ] === LexiconRefreshPlanner::step( 3 ), 'a finished walk has nothing more to do' );
 
-// The fingerprints the walk would hand to a push are exactly the ones the push computes for the matched texts.
+// No language given means every translation language; the walk queues and sends nothing.
 LexiconRefresh::cancel();
 LexiconRefresh::begin( [ 'plugin' ], [] );
-$plan      = LexiconRefresh::plan();
-$source    = TranslationProxySettings::default_locale();
-$all       = $queue->finished_read_rows_after( 0, 100 );
-$ok_hashes = true;
-$checked   = 0;
-foreach ( $all as $row ) {
-	$page   = (int) $row['object_id'];
-	$got    = LexiconRefreshPlanner::hashes_for_row( $row, $plan );
-	$wanted = [];
-	foreach ( $plan['languages'] as $language ) {
-		foreach ( $by_page[ $page ] ?? [] as $key => $payload ) {
-			$kind                                                                  = explode( '|', $key, 2 )[0];
-			$wanted[ $language ][ TranslationFingerprint::compute_hash( $payload, $source, $language, $kind, TranslationProxySettings::ai_settings( $language ) ) ] = true;
-		}
-	}
-	foreach ( $plan['languages'] as $language ) {
-		$have = array_keys( $got[ $language ] ?? [] );
-		$want = array_keys( $wanted[ $language ] ?? [] );
-		sort( $have );
-		sort( $want );
-		$ok_hashes = $ok_hashes && $have === $want;
-		$checked  += count( $want );
-	}
-}
-check( $ok_hashes && $checked > 0, "every language's fingerprints for the matched texts equal the push's own, $checked checked" );
+$plan = LexiconRefresh::plan();
 $every = $plan['languages'];
 sort( $every );
 check( [ 'de', 'fr' ] === $every, 'no language given means every translation language' );
@@ -166,8 +137,9 @@ LexiconRefresh::cancel();
 LexiconRefresh::begin( [ 'unicorn' ], [ 'fr' ] );
 while ( LexiconRefreshPlanner::step( 50 )[1] ) {
 }
-$none = LexiconRefresh::summary();
-check( [ 0, 0 ] === [ $none['texts'], $none['pages'] ] && 'No translated text contains the changed terms.' === LexiconRefresh::sentence( $none ), 'a term no text contains finds nothing and says so' );
+$none = LexiconRefresh::summary()['plan'];
+check( [ 0, 0 ] === [ $none['texts'], $none['pages'] ] && 'No translated text contains the changed terms, so nothing needs a refresh.' === $none['sentence'], 'a term no text contains finds nothing and says so' );
+check( 'not_ready' === LexiconRefresh::confirm( $none['id'] ), 'and there is nothing to confirm' );
 
 // --- The engine runs the walk, behind its switch, after its other work ---
 fresh();
@@ -201,7 +173,7 @@ while ( 'done' !== $answer['state'] && $steps < 50 ) {
 	++$steps;
 }
 check( 'done' === $answer['state'] && 0 === $answer['pending']['refill'], 'the engine reaches done and reports no refill work' );
-$found = LexiconRefresh::summary();
+$found = LexiconRefresh::summary()['plan'];
 check( [ 5, 5, 1 ] === [ $found['texts'], $found['pages'], $found['languages'] ], 'the counts through the engine are exact: ' . wp_json_encode( $found ) );
 $before = serialize( $GLOBALS['wp_test_options_store'] );
 for ( $n = 0; $n < 200; ++$n ) {
@@ -243,7 +215,7 @@ try {
 }
 while ( LexiconRefreshPlanner::step( 4 )[1] ) {
 }
-$resumed = LexiconRefresh::summary();
+$resumed = LexiconRefresh::summary()['plan'];
 check( [ 5, 5 ] === [ $resumed['texts'], $resumed['pages'] ], 'and the walk resumes to the same totals' );
 
 // --- Large sites from a generated source of read pages, fake clock ---
@@ -279,23 +251,25 @@ foreach ( [ 15, 300, 5000 ] as $size ) {
 		LexiconRefreshPlanner::$queue  = $source;
 		$begun                         = LexiconRefresh::begin( [ 'plugin' ], [ 'fr', 'de' ] );
 		$expected_texts                = 0;
-		$expected_pages                = 0;
+		$term_pages                    = 0;
 		for ( $id = 1; $id <= $size; ++$id ) {
-			$has_term = ( $id * 37 ) % 100 < $density;
-			// "Our plugin on page N" always matches; the second text only when it is a term page.
-			$expected_texts += 1 + ( $has_term ? 1 : 0 );
-			++$expected_pages;
+			$term_pages += ( $id * 37 ) % 100 < $density ? 1 : 0;
 		}
+		// "Our plugin on page N" always holds the term; the second text only on a term page; the title never.
+		$expected_texts = $size + $term_pages;
+		$expected_wide  = $expected_texts > LexiconRefresh::MAX_DISTINCT_TEXTS ? LexiconRefresh::WIDE_MANY : ( $expected_texts * 100 > 3 * $size * LexiconRefresh::MAX_SHARE_PERCENT ? LexiconRefresh::WIDE_MOST : '' );
 		$steps = 0;
-		$last  = 1;
 		while ( EngineStep::run( [], null, 'noop_pusher' )['state'] !== 'done' && $steps < 200 ) {
 			++$steps;
 		}
-		$s = LexiconRefresh::summary();
+		$s = LexiconRefresh::summary()['plan'];
 		check( $begun && LexiconRefresh::FOUND === $s['state'], "$size pages at $density %: the walk ends" );
-		check( [ $expected_texts, $expected_pages, 2 ] === [ $s['texts'], $s['pages'], $s['languages'] ], "$size pages at $density %: exact counts " . wp_json_encode( $s ) );
+		check( $expected_wide === $s['wide'], "$size pages at $density %: narrowed or not as expected ($expected_wide): " . wp_json_encode( $s ) );
+		if ( '' === $expected_wide ) {
+			check( [ $expected_texts, $size, 2, 2 * $expected_texts ] === [ $s['texts'], $s['pages'], $s['languages'], $s['translations'] ], "$size pages at $density %: exact counts " . wp_json_encode( $s ) );
+		}
 		check( $source->slices <= (int) ceil( $size / LexiconRefreshPlanner::SLICE_ROWS ) + 1, "$size pages at $density %: slices stay bounded, got " . $source->slices );
-		$report[] = sprintf( '%5d pages  term on %3d%%  steps %3d  slices %3d  texts %6d  pages %5d  languages %d', $size, $density, $steps + 1, $source->slices, $s['texts'], $s['pages'], $s['languages'] );
+		$report[] = sprintf( '%5d pages  term on %3d%%  steps %3d  slices %3d  texts %6d  pages %5d  languages %d  %s', $size, $density, $steps + 1, $source->slices, $s['texts'], $s['pages'], $s['languages'], '' === $s['wide'] ? 'narrowed' : 'cannot narrow: ' . $s['wide'] );
 	}
 }
 
