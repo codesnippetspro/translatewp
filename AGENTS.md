@@ -237,7 +237,8 @@ exercising the flow. PHP must remain compatible with 7.4.
 1. `yarn lint:php` — phpcs WordPress standard, clean. (`yarn lint:php:fix`
    autofixes PHP you touched.)
 2. `yarn lint:styles` — stylelint, clean. (`yarn lint:styles:fix` to autofix.)
-3. `yarn test` — Jest, green.
+3. `yarn test <changed paths>` — Jest, the tests for what you changed, green.
+   The full suite runs in CI only.
 4. `yarn build` — compiles. This is the only automated gate for TS/TSX; there is
    no standalone typecheck command.
 5. Exercise the actual changed flow in wp-admin. Paste the real output; a summary
@@ -257,7 +258,7 @@ sandbox and pass outside it are sandbox artifacts.
   integration branch — branch from it and merge back into it. `main` is the
   production/release branch and receives releases from `beta`. Never create a
   `main-beta` convention. Hotfixes branch from `main` and merge back into both.
-- **Never push, open PRs, or merge without explicit human confirmation.**
+- **Never push, open PRs, or merge without explicit human confirmation.** Standing exception from the owner: the TranslateWP coordinator agent pushes feature branches, opens PRs and merges into `beta` after the independent grade (9/10 or more, no blocker) and the merge check; `main` and releases need the owner's explicit go every time.
 
 ## Pull requests
 
