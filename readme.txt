@@ -3,7 +3,7 @@ Contributors: codesnippetspro, 0aksmith, ver3, johnpixle, carolinaop, tallblokeu
 Donate link: https://translatewp.ai/
 Tags: translation, multilingual, language switcher, localization, ai translation
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.0
 Stable tag: 1.1.2
 License: GPLv3 or later
