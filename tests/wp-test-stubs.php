@@ -1983,41 +1983,6 @@ function wp_remote_request( string $url, array $args = [] ) {
 		];
 	}
 
-	if ( 'POST' === $method && '/v1/site/spine-publication' === $path ) {
-		$GLOBALS['wp_test_remote_posts'][] = [
-			'path' => $path,
-			'body' => is_array( $body ) ? $body : [],
-		];
-		// Any other answer a test wants the receipt request to get: [ status, body ].
-		if ( is_array( $GLOBALS['wp_test_spine_response'] ?? null ) ) {
-			return [
-				'response' => [ 'code' => (int) $GLOBALS['wp_test_spine_response'][0] ],
-				'body'     => (string) $GLOBALS['wp_test_spine_response'][1],
-			];
-		}
-		// The receipt request failing on the way, or the ledger not readable: either way no answer about the receipt.
-		if ( 'transport' === ( $GLOBALS['wp_test_spine_outage'] ?? '' ) ) {
-			return new WP_Error( 'http_request_failed', 'Receipt request failed' );
-		}
-		if ( 'ledger' === ( $GLOBALS['wp_test_spine_outage'] ?? '' ) ) {
-			return [
-				'response' => [ 'code' => 503 ],
-				'body'     => wp_json_encode( [ 'error' => 'Spine ledger unavailable', 'code' => 'spine_ledger_unavailable' ] ),
-			];
-		}
-		if ( 'unreadable' === ( $GLOBALS['wp_test_spine_outage'] ?? '' ) ) {
-			return [
-				'response' => [ 'code' => 400 ],
-				'body'     => wp_json_encode( [ 'error' => 'Invalid spine receipt', 'code' => 'validation_error' ] ),
-			];
-		}
-
-		return [
-			'response' => [ 'code' => 200 ],
-			'body'     => wp_json_encode( [ 'settled' => $GLOBALS['wp_test_spine_settled'] ?? true ] ),
-		];
-	}
-
 	if ( 0 === strpos( $path, '/v1/site/lexicon/' ) ) {
 		$GLOBALS['wp_test_remote_posts'][] = [
 			'method' => $method,

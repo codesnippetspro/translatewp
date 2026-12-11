@@ -68,26 +68,20 @@ class SiteLanguageSync {
 
 	/**
 	 * Sends the languages with the spine catalog. A service that does not
-	 * take a catalog answers 400: the languages are then sent alone, and no
-	 * catalog is kept here, so no receipt is sent for one it never stored.
+	 * take a catalog answers 400: the languages are then sent alone.
 	 */
 	private static function send( array $languages ) {
-		$sources  = Indexer::spine_catalog();
 		$response = SiteRequests::put(
 			'/v1/site/languages',
 			[
 				'languages'    => $languages,
-				'spineSources' => $sources,
+				'spineSources' => Indexer::spine_catalog(),
 			]
 		);
 		$refused  = is_wp_error( $response ) && self::BAD_REQUEST === (int) ( ( (array) $response->get_error_data() )['status'] ?? 0 );
 		if ( $refused ) {
 			ActionLog::record( 'The service did not take the list of spine pages; languages sent without it', 'warning' );
-			$sources  = [];
 			$response = SiteRequests::put( '/v1/site/languages', [ 'languages' => $languages ] );
-		}
-		if ( ! is_wp_error( $response ) ) {
-			SpinePublication::remember_catalog( $sources );
 		}
 
 		return $response;
