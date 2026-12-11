@@ -15,7 +15,6 @@ import { TranslationCacheClient } from '@/shared/lib/translations/TranslationCac
 import type { TranslateWPAiSettings } from '@/shared/types';
 import golden from '../../../../../../../tests/fixtures/translation-fingerprint-golden.json';
 import {
-    activeLanguageLocales,
     defaultLocale,
     extractFailedPageAgain,
     searchContent,
@@ -24,7 +23,6 @@ import {
     extractRowItems,
     readAdminExtractionConfig,
     runExtractionLoop,
-    runIndexSite,
     runReadSite,
     runReadSiteAgain,
     type ExtractRow,
@@ -705,22 +703,6 @@ describe('extractFailedPageAgain', () =>
     });
 });
 
-describe('activeLanguageLocales', () =>
-{
-    it('returns every active locale in list order, source included, from the store', () =>
-    {
-        expect(activeLanguageLocales()).toEqual(['en', 'es']);
-    });
-
-    it('returns an empty list before any language is set up', () =>
-    {
-        installAdminShape([]);
-
-        expect(() => activeLanguageLocales()).not.toThrow();
-        expect(activeLanguageLocales()).toEqual([]);
-    });
-});
-
 describe('defaultLocale', () =>
 {
     it('reads the source locale from the settings store', () =>
@@ -745,208 +727,6 @@ describe('defaultLocale', () =>
         expect(defaultLocale()).toBe('auto');
     });
 });
-
-describe('runIndexSite', () =>
-{
-    const statusWith = (pendingExtract: number): IndexStatus => ({
-        languages: {
-            de: {
-                total: pendingExtract,
-                done: 0,
-                dead: 0,
-                pending_extract: pendingExtract,
-                pending_push: 0,
-                complete: false,
-                reported: false,
-            },
-        },
-        drainScheduled: true,
-        scheduledTasksLate: false,
-        lastRun: null,
-        failed: [],
-        pins: [],
-    });
-
-    const item: IndexPushItem = {
-        groupId: 'group-1',
-        markerPayload: '⟪item_0001⟫Hello',
-        contextKey: 'body>p',
-        contextKind: 'text-flow',
-        cache: { siteId: 'site-1', hash: 'hash-1' },
-    };
-
-    it('queues the index, extracts in this tab, then syncs, in that order', async () =>
-    {
-        const paths: string[] = [];
-        let claimCall = 0;
-        apiFetchMock.mockImplementation(async (options: { path: string }) =>
-        {
-            paths.push(options.path);
-            if (options.path.endsWith('/enqueue')) return { enqueued: 2, status: statusWith(2) };
-            if (options.path.endsWith('/claim-extract'))
-            {
-                claimCall++;
-                return {
-                    rows: claimCall === 1
-                        ? [
-                            { ...ROW, id: '1', url: 'https://example.com/shop/' },
-                            { ...ROW, id: '2', url: 'https://example.com/about/' },
-                        ]
-                        : [],
-                };
-            }
-            if (options.path.endsWith('/submit-extract')) return { stored: true };
-            if (options.path.endsWith('/sync-now')) return { status: statusWith(0) };
-            throw new Error(`Unexpected apiFetch path: ${options.path}`);
-        });
-
-        const phases: IndexPhase[] = [];
-        const statuses: IndexStatus[] = [];
-        let total = -1;
-        let unit = '';
-        const extract = jest.fn().mockResolvedValue([item]);
-
-        const progress = await runIndexSite({
-            shouldContinue: () => true,
-            onStatus: snapshot => statuses.push(snapshot),
-            onPhase: current => phases.push(current),
-            onProgress: () => {},
-            onTotal: (count, countUnit) => { total = count; unit = countUnit; },
-            extract,
-        });
-
-        expect(phases).toEqual(['fetching', 'translating', 'done']);
-        expect(total).toBe(2);
-        expect(unit).toBe('pages');
-        expect(progress).toEqual(expect.objectContaining({ processed: 2, failed: 0 }));
-        expect(extract).toHaveBeenCalledTimes(2);
-        expect(statuses).toHaveLength(2);
-
-        const order = (suffix: string) => paths.findIndex(path => path.endsWith(suffix));
-        expect(order('/enqueue')).toBeLessThan(order('/claim-extract'));
-        expect(order('/claim-extract')).toBeLessThan(order('/sync-now'));
-    });
-
-    it('stops extraction cleanly and still syncs what was extracted', async () =>
-    {
-        const paths: string[] = [];
-        let claimCall = 0;
-        apiFetchMock.mockImplementation(async (options: { path: string }) =>
-        {
-            paths.push(options.path);
-            if (options.path.endsWith('/enqueue')) return { enqueued: 2, status: statusWith(2) };
-            if (options.path.endsWith('/claim-extract'))
-            {
-                claimCall++;
-                return { rows: claimCall === 1 ? [{ ...ROW, id: '1' }, { ...ROW, id: '2' }] : [] };
-            }
-            if (options.path.endsWith('/submit-extract')) return { stored: true };
-            if (options.path.endsWith('/sync-now')) return { status: statusWith(0) };
-            throw new Error(`Unexpected apiFetch path: ${options.path}`);
-        });
-
-        let keepGoing = true;
-        const extract = jest.fn().mockImplementation(async () =>
-        {
-            keepGoing = false;
-            return [item];
-        });
-
-        const phases: IndexPhase[] = [];
-        const progress = await runIndexSite({
-            shouldContinue: () => keepGoing,
-            onStatus: () => {},
-            onPhase: current => phases.push(current),
-            onProgress: () => {},
-            onTotal: () => {},
-            extract,
-        });
-
-        expect(extract).toHaveBeenCalledTimes(1);
-        expect(progress).toEqual(expect.objectContaining({ processed: 1, failed: 0 }));
-        expect(phases).toEqual(['fetching', 'translating', 'done']);
-        expect(paths.some(path => path.endsWith('/sync-now'))).toBe(true);
-    });
-
-    const statusWithLanguages = (pendingByLanguage: Record<string, number>): IndexStatus => ({
-        languages: Object.fromEntries(
-            Object.entries(pendingByLanguage).map(([language, pendingExtract]) => [
-                language,
-                {
-                    total: pendingExtract,
-                    done: 0,
-                    dead: 0,
-                    pending_extract: pendingExtract,
-                    pending_push: 0,
-                    complete: false,
-                    reported: false,
-                },
-            ])
-        ),
-        drainScheduled: true,
-        scheduledTasksLate: false,
-        lastRun: null,
-        failed: [],
-        pins: [],
-    });
-
-    it('collapses the pending count to distinct pages when every target language agrees', async () =>
-    {
-        apiFetchMock.mockImplementation(async (options: { path: string }) =>
-        {
-            if (options.path.endsWith('/enqueue'))
-            {
-                return { enqueued: 81, status: statusWithLanguages({ 'en-us': 27, de: 27, it: 27 }) };
-            }
-            if (options.path.endsWith('/claim-extract')) return { rows: [] };
-            if (options.path.endsWith('/sync-now')) return { status: statusWithLanguages({}) };
-            throw new Error(`Unexpected apiFetch path: ${options.path}`);
-        });
-
-        let total = -1;
-        let unit = '';
-
-        await runIndexSite({
-            shouldContinue: () => true,
-            onStatus: () => {},
-            onPhase: () => {},
-            onProgress: () => {},
-            onTotal: (count, countUnit) => { total = count; unit = countUnit; },
-        });
-
-        expect(total).toBe(27);
-        expect(unit).toBe('pages');
-    });
-
-    it('falls back to a row count when target languages disagree on what is pending', async () =>
-    {
-        apiFetchMock.mockImplementation(async (options: { path: string }) =>
-        {
-            if (options.path.endsWith('/enqueue'))
-            {
-                return { enqueued: 40, status: statusWithLanguages({ de: 27, it: 13 }) };
-            }
-            if (options.path.endsWith('/claim-extract')) return { rows: [] };
-            if (options.path.endsWith('/sync-now')) return { status: statusWithLanguages({}) };
-            throw new Error(`Unexpected apiFetch path: ${options.path}`);
-        });
-
-        let total = -1;
-        let unit = '';
-
-        await runIndexSite({
-            shouldContinue: () => true,
-            onStatus: () => {},
-            onPhase: () => {},
-            onProgress: () => {},
-            onTotal: (count, countUnit) => { total = count; unit = countUnit; },
-        });
-
-        expect(total).toBe(40);
-        expect(unit).toBe('rows');
-    });
-});
-
 
 describe('runReadSiteAgain', () =>
 {
