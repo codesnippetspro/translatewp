@@ -10,11 +10,9 @@ const upgradeUrl = (): string =>
 };
 
 /**
- * The service records a job event when it refuses translation for the plan's
- * allowance or the site's hourly limit. While the latest event is such a
- * refusal the Overview says translation is paused and what resumes it; the
- * allowance pause also says where to raise it, the hourly one does not, as
- * the allowance is not the cause. Any other state shows nothing.
+ * While the latest job event is a refusal, the Overview says translation is
+ * paused and what resumes it; the allowance pause also says where to raise
+ * it. Any other state shows nothing.
  */
 export const TranslationPausedNotice = () =>
 {

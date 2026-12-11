@@ -23,7 +23,7 @@ use TranslateWP\Components\TranslationReadiness;
 use TranslateWP\Components\TranslationUrl;
 
 /**
- * Warm-up indexer (C3): enumerates public content into the index queue and
+ * Warm-up indexer: enumerates public content into the index queue and
  * drains the push stage on WP-Cron. Extraction itself happens in the admin
  * browser with the production DOM extractor (fingerprint parity); this class
  * never parses DOM.
@@ -156,7 +156,7 @@ class Indexer {
 	}
 
 	/**
-	 * Languages chosen post-connect (spec C3 trigger): enumerate and enqueue.
+	 * Languages chosen post-connect: enumerate and enqueue.
 	 *
 	 * @param mixed $languages Active locales just synced to the API.
 	 */
@@ -320,9 +320,7 @@ class Indexer {
 	}
 
 	/**
-	 * Object ids in scope, as [ id => post_type ].
-	 * The Free plugin ships only this minimal spine enumerator; the Pro
-	 * addon extends enumeration to full-site through the objects filter.
+	 * Object ids in scope, as [ id => post_type ]; filterable.
 	 */
 	private function enumerate_objects(): array {
 		$types   = $this->indexable_post_types();
@@ -655,7 +653,7 @@ class Indexer {
 	}
 
 	/**
-	 * Manual priority pins (C3): replace the pin set and re-prioritize any
+	 * Manual priority pins: replace the pin set and re-prioritize any
 	 * queued rows so pinned objects drain first.
 	 */
 	public function set_priority_pins( array $object_ids ): array {
@@ -1207,7 +1205,7 @@ class Indexer {
 	}
 
 	/**
-	 * D61 inline fast-path: drain EXACTLY the given queue rows within a tight
+	 * Inline fast-path: drain EXACTLY the given queue rows within a tight
 	 * budget — a visitor is waiting. Rows that don't fit the budget release
 	 * back to the queue without an attempt charge; cron remains primary.
 	 */
@@ -1337,8 +1335,7 @@ class Indexer {
 
 	/**
 	 * Acquire an inline-drain slot. A transient counter caps concurrent
-	 * inline drains far below PHP-FPM's worker pool (the D61 occupancy
-	 * bound); the TTL auto-releases slots leaked by crashed requests.
+	 * inline drains; the TTL frees slots of crashed requests.
 	 */
 	public static function acquire_inline_slot(): bool {
 		$count = (int) get_transient( self::INLINE_SLOT_TRANSIENT );
@@ -1350,7 +1347,7 @@ class Indexer {
 	}
 
 	/**
-	 * D61: run the inline fast-path for the given rows after the response is
+	 * Run the inline fast-path for the given rows after the response is
 	 * flushed, on a server that can flush first (PHP-FPM, LiteSpeed);
 	 * everywhere else the already fired spawn_cron owns the work. Returns the
 	 * chosen mode for tests.
@@ -1562,9 +1559,7 @@ class Indexer {
 	}
 
 	/**
-	 * Opens a job for the language. On failure the reason names what the
-	 * service said: a used-up plan allowance, an hourly cap, or a plain
-	 * transport failure, so the page's line can say which.
+	 * Opens a job for the language. On failure the reason is returned for display.
 	 *
 	 * @return array{id:string,reason:string}
 	 */
@@ -1601,8 +1596,7 @@ class Indexer {
 	}
 
 	/**
-	 * The queue reason for a refused job: quota_exceeded for a used-up plan
-	 * allowance, rate_limited for an hourly cap, job_create_failed otherwise.
+	 * The queue reason for a refused job.
 	 */
 	public static function job_failure_reason( \WP_Error $error ): string {
 		$data    = (array) $error->get_error_data();

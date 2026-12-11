@@ -3,22 +3,18 @@
 For a fix or feature, first implement the smallest reversible working proof of
 concept and demonstrate its actual functional result and limits. Ask the owner
 for feedback or approval and iterate. Once the result is accepted as complete
-(approved by the human owner, or graded 10/10 by the grader), align, update or
+(approved by the human owner), align, update or
 create unit, integration and E2E tests to preserve the approved
 functional logic and important failure cases. Run required verification gates
-before merge or release. Preserve existing tests and evidence. This owner
-workflow overrides conflicting test-first/TDD skill or agent defaults; existing
-authorization, security and production-change boundaries still apply.
+before merge or release. Preserve existing tests and evidence.
 
 # AGENTS.md — TranslateWP
 
-## HARD RULE: TranslateWP domains (TWP-243)
+## HARD RULE: TranslateWP domains
 
 Use only https://translatewp.ai/ and its www, app, api, admin and analytics
-subdomains for customer-visible product URLs. Internal environment domains are
-specified in the owner's private domain records; never commit them here or
-include them in customer packages. No other product domain may be introduced
-in code, configuration, metadata, documentation, links, emails, tests or examples.
+subdomains for customer-visible product URLs. No other product domain may be
+introduced in code, configuration, metadata, documentation, links, emails, tests or examples.
 Remove existing violations. A new domain requires an owner decision first.
 
 Single source of truth for how work is done in this repo, shared across every AI
@@ -46,15 +42,13 @@ before use. No raw param reaches business logic.
 
 **Sanctioned exception:** `POST translatewp/v1/translation/miss` is
 intentionally public — visitors have no capability. Do not add a capability
-check. Its substitute controls are defined in the connection spec §4
-(server-side fingerprint recompute, dedupe, throttles); change them only
-through the spec.
+check.
 
 ## Rule 1 — Use the domain vocabulary from `CONTEXT.md`
 
 `CONTEXT.md` is the glossary. Match its terms in code, names, and UI strings, and
 respect its `Avoid` lists. In particular: a **Site** is the API-issued UUID, not a
-URL/domain/customer; **Usage** is observed metering, never "rate limit", "quota",
+URL/domain/customer; **Usage** is metering, never "rate limit", "quota",
 or "budget"; keep **switcher offset / icon size / padding** distinct — none of
 them is a generic "size". New domain terms are added to `CONTEXT.md`, not coined
 ad hoc.
@@ -71,8 +65,7 @@ file by hand — the change will be overwritten.
 ## Project
 
 TranslateWP is a WordPress plugin that translates site content and exposes a
-public language switcher; translation is metered per Site and served by the
-sibling API service. A PHP backend (WordPress plugin, PSR-4
+public language switcher; translation is metered per Site by the TranslateWP service. A PHP backend (WordPress plugin, PSR-4
 `TranslateWP\` at the repo root, REST endpoints via plubo-routes) serves three
 React/TypeScript apps built with `@wordpress/scripts` (webpack). See `CONTEXT.md`
 for domain terms.
@@ -179,9 +172,7 @@ A comment earns its place only by describing an uncommon practice
 a reader would otherwise get wrong — an ordering requirement, a platform quirk,
 a security gate, a non-obvious invariant — written for the next reader, not the
 reviewer. No "what" comments, no history, no rationale narration, no docstrings
-restating a signature. That content belongs in the commit message. This plugin
-ships as readable source, so no comment or string carries an internal tracking
-identifier; tests/DecisionReferenceSweepTest.php enforces it on the shipped set.
+restating a signature. No comment or string carries a ticket identifier.
 
 Before writing a comment, make it unnecessary: a named constant, a better name,
 a smaller unit. That is the default path, not a last resort. Match the comment
@@ -226,8 +217,7 @@ Unit tests run on Jest via `@wordpress/scripts` (`jest.config.js`, jsdom, `@/`
 → `src/`). Run with `yarn test`.
 
 - Proof of concept first. Tests freeze the behaviour and expectations once the
-  proof of concept is approved by the human owner or graded 10/10 by the
-  grader. Follow AAA (arrange/act/assert).
+  proof of concept is approved by the human owner. Follow AAA (arrange/act/assert).
 - Deterministic and isolated — no live network, no wall-clock, seeded randomness.
 - Cover critical paths and edge cases, not coverage targets.
 - Keep tests colocated in a `__tests__/` directory next to the unit under test
@@ -272,10 +262,7 @@ sandbox and pass outside it are sandbox artifacts.
 ## Pull requests
 
 Factual and professional: what changed and how it was verified. No narrative
-reasoning, no architectural rationale, no record of the deliberation — that
-belongs in the issue and the commit history. On the public repository, do not
-disclose premium (Pro) decisions, features, or roadmap, and avoid unnecessary
-references to private repositories or cross-edition work.
+reasoning, no architectural rationale, no record of the deliberation.
 
 ## Docs
 

@@ -5,11 +5,8 @@ namespace TranslateWP\Components;
 /**
  * Transient-backed TTL store for the translation proxy: segment dedupe
  * claims, rate-limit counters, and the short-lived job→language map.
- * Core APIs only — WordPress owns expiry (expired transients are purged on
- * access and by core's daily scheduled cleanup). Claim/increment operations
- * are read-modify-write: the rare concurrent double-claim is harmless
- * because the remote API dedupes pushed segments, and a lost counter
- * increment only makes a rate limit marginally more permissive.
+ * Core APIs only — WordPress owns expiry. Claim/increment operations are
+ * read-modify-write.
  */
 class TranslationProxyStorage {
 

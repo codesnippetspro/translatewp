@@ -5,6 +5,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from '
 import { dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { readDenyList } from './deny-list.mjs'
 
 const SCRIPT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const MODES = new Set(['tracked', 'tree', 'package'])
@@ -21,16 +22,14 @@ const SECRET_ASSIGNMENT = new RegExp([
 ].join(''), 'gi')
 const PRIVATE_ENDPOINT = new RegExp([
 	/\b(?:[a-z0-9-]+\.)+/.source,
-	/(?:internal|local|lan|ts\.net|trycloudflare\.com|ngrok(?:-free)?\.(?:app|io)|loca\.lt)\b/.source,
+	/(?:internal|local|lan|ts\.net)\b/.source,
 ].join(''), 'i')
 const IPV4 = /\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/g
 const PRIVATE_SOURCE = new RegExp([
 	/\bnamespace\s+TranslateWP\\Pro(?:\\|\s*;)/.source,
-	/\bPro\s+(?:architecture|internals|database schema)\b/.source,
 	/^\s*\*?\s*Plugin Name:\s*TranslateWP Pro\b/.source,
 ].join('|'), 'i')
-const PRIVATE_RECORD = /\btranslatewp-(?:d[d]ef)\b|\bD[D]EF\b|docs\/spec\/(?:decisions|lanes)\//i
-const PRIVATE_PATH = /(?:^|\/)(?:translatewp-(?:pro|api|d[d]ef)|\.notes|\.ssh|\.aws)(?:\/|$)/i
+const PRIVATE_PATH = /(?:^|\/)(?:\.ssh|\.aws)(?:\/|$)/i
 const SECRET_ARTIFACT = new RegExp([
 	/(?:^|\/)\.env(?:\.(?!example$|sample$|template$)[^/]*)?$/.source,
 	/(?:^|\/)(?:id_(?:rsa|ed25519|ecdsa)|credentials(?:\.json)?|config-local\.json)$/.source,
@@ -54,7 +53,10 @@ function options(args) {
 
 function safePath(path, denied) {
 	let safe = path.replace(TOKEN, '[redacted]').replace(/[\x00-\x1f\x7f]/g, '?')
-	for (const value of denied) safe = safe.split(value).join('[redacted]')
+	for (const value of denied.literals) safe = safe.split(value).join('[redacted]')
+	for (const pattern of [...denied.patterns, ...denied.pathPatterns]) {
+		safe = safe.replace(new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g'), '[redacted]')
+	}
 	return safe
 }
 
@@ -99,11 +101,8 @@ function privateIp(value) {
 		|| (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127)
 }
 
-function scanLine({ line, decision, denied, instructionFile = false }) {
+function scanLine({ line, denied }) {
 	const classes = []
-	const referenceLine = instructionFile ? line.split(['TWP', '243'].join('-')).join('') : line
-	if (decision.test(referenceLine)) classes.push('decision-reference')
-	if (PRIVATE_RECORD.test(line)) classes.push('private-record')
 	if (PRIVATE_SOURCE.test(line)) classes.push('private-source')
 	if (PRIVATE_ENDPOINT.test(line) || [...line.matchAll(IPV4)].some(match => privateIp(match[0]))
 		|| /\b(?:f[cd][a-f0-9]{2}|fe80):[a-f0-9:]+/i.test(line)
@@ -115,7 +114,8 @@ function scanLine({ line, decision, denied, instructionFile = false }) {
 		|| [...line.matchAll(SECRET_ASSIGNMENT)].some(match => !/^\$\{[A-Z0-9_]+\}$/.test(match[1]))) {
 		classes.push('secret-value')
 	}
-	if (denied.some(value => line.includes(value))) classes.push('private-literal')
+	if (denied.literals.some(value => line.includes(value))) classes.push('private-literal')
+	if (denied.patterns.some(pattern => pattern.test(line))) classes.push('denied-pattern')
 	return classes
 }
 
@@ -129,11 +129,7 @@ function canonicalGate({ name, root, args }) {
 
 function verify(config) {
 	const root = realpathSync(resolve(config.root))
-	const decision = new RegExp(JSON.parse(readFileSync(
-		join(SCRIPT_ROOT, 'scripts/decision-reference-pattern.json'), 'utf8',
-	)), 'i')
-	const denied = config['deny-file']
-		? readFileSync(resolve(config['deny-file']), 'utf8').split(/\r?\n/).filter(Boolean) : []
+	const denied = readDenyList(config['deny-file'])
 	let files
 	let excludedUntracked = 0
 	let excludedIgnoredEntries = 0
@@ -155,7 +151,7 @@ function verify(config) {
 		path: safePath(path, denied), line, classification,
 	})
 	for (const path of files) {
-		for (const classification of scanLine({ line: path, decision, denied })) {
+		for (const classification of scanLine({ line: path, denied })) {
 			add({ path, classification })
 		}
 		if (!existsSync(join(root, path))) {
@@ -174,14 +170,13 @@ function verify(config) {
 		const content = readFileSync(join(root, path))
 		digest.update(path).update('\0').update(String(content.length)).update('\0').update(content)
 		if (PRIVATE_PATH.test(path)) add({ path, classification: 'private-source' })
+		if (denied.pathPatterns.some(pattern => pattern.test(path))) add({ path, classification: 'denied-path' })
 		if (SECRET_ARTIFACT.test(path)) add({ path, classification: 'secret-artifact' })
 		if (!path.startsWith('vendor/') && /(?:^|\/)changelog(?:\.[^/]*)?$/i.test(path)) {
 			add({ path, classification: 'historical-changelog' })
 		}
 		content.toString('utf8').split('\n').forEach((line, index) => {
-			const instructionFile = config.mode !== 'package'
-				&& ['AGENTS.md', 'CLAUDE.md', '.github/copilot-instructions.md'].includes(path)
-			for (const classification of scanLine({ line, decision, denied, instructionFile })) {
+			for (const classification of scanLine({ line, denied })) {
 				add({ path, line: index + 1, classification })
 			}
 		})

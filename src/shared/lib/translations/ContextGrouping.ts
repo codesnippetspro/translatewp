@@ -7,9 +7,7 @@ import { TranslatableEntry } from '@/shared/lib/translations/TranslatableEntry';
 export const MARKER_PREFIX = '⟪';
 export const MARKER_SUFFIX = '⟫';
 
-// Mirrors the server's MISS_MAX_TOTAL_BYTES-safe per-item cap: a text-flow
-// group past this length is split at entry boundaries before it is ever
-// sent, so the miss report never depends on the server's skip path.
+// Text-flow groups longer than this are split at entry boundaries.
 export const MAX_TEXT_FLOW_MARKER_PAYLOAD_LENGTH = 60000;
 
 // Mirrors the server's MAX_CONTEXT_KEY_LENGTH.

@@ -3,11 +3,8 @@
 namespace TranslateWP\Components;
 
 /**
- * Cron-stall resilience (P8.3): on hosts whose wp-cron loopback is broken
- * (302/auth redirects), spawned one-shot events queue forever. Admin status
- * routes — where an operator is already waiting — run an overdue handler
- * inline instead, bounded to once per request and guarded by a transient
- * lock against concurrent double-runs. Never wired into visitor routes.
+ * Runs an overdue cron handler inline from admin status routes, once per
+ * request, under a transient lock. Never wired into visitor routes.
  */
 class CronKick {
 

@@ -68,11 +68,8 @@ class Migrations {
 	}
 
 	/**
-	 * 0.10.29 counts a page translation as done by a mark the reconcile sets.
-	 * Rows completed before the mark existed carry none; they finished under
-	 * the old plugin, so they are marked once and the Dashboard opens with its
-	 * figure. Keyed to its own marker, not the version, so a site that ran a
-	 * pre-release build of 0.10.29 is backfilled too.
+	 * Marks rows completed before the translated mark existed, once. Keyed to
+	 * its own marker, not the version.
 	 */
 	private static function backfill_translated_marks(): void {
 		if ( get_option( self::TRANSLATED_MARKS_OPTION ) ) {
