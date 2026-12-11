@@ -20,6 +20,7 @@ const mockApi = {
     getRetranslationEstimate: jest.fn(),
     applyLexiconNow: jest.fn(),
     applyLocalizerNow: jest.fn(),
+    getLexiconRefresh: jest.fn(),
 };
 
 const defaultLanguages = [
@@ -51,6 +52,7 @@ jest.mock('@/shared/api/admin', () => ({
     getRetranslationEstimate: (...args: unknown[]) => mockApi.getRetranslationEstimate(...args),
     applyLexiconNow: (...args: unknown[]) => mockApi.applyLexiconNow(...args),
     applyLocalizerNow: (...args: unknown[]) => mockApi.applyLocalizerNow(...args),
+    getLexiconRefresh: (...args: unknown[]) => mockApi.getLexiconRefresh(...args),
 }));
 
 import { OverviewNextAction } from '@/apps/admin/components/Dashboard/OverviewNextAction';
@@ -93,6 +95,7 @@ describe('the Overview next action, resolved and rendered', () =>
         mockApi.getConnectStatus.mockResolvedValue({ connected: true, connectionStatus: 'connected', addressChange: null });
         mockApi.getStaleTranslations.mockResolvedValue({ lexicon: {}, localizer: {} });
         mockApi.getJobEvents.mockResolvedValue({ events: [] });
+        mockApi.getLexiconRefresh.mockResolvedValue({ engine: false, plan: null, run: null });
     });
 
     afterEach(() =>
@@ -314,3 +317,53 @@ describe('the Overview next action, resolved and rendered', () =>
         expect(container.querySelector('a[href*="indexing"]')).toBeNull();
     });
 });
+
+describe('the Overview with the engine running Lexicon refreshes', () =>
+{
+    const settled = () => status({
+        firstPassDone: true,
+        read: { pages: 10, pending: 0, failed: 0, segments: 40 },
+        languages: { de: { ready: 10, readyTotal: 10, readyComplete: true, total: 10, done: 10, dead: 0, pending_extract: 0, pending_push: 0, repairing: 0, retranslating: 0, confirming: 0, translated: 10, complete: true, reported: true } },
+    });
+    const sentence = 'This change affects 3 texts on 2 pages in 1 language.';
+
+    beforeEach(() =>
+    {
+        (window as { TranslateWP?: unknown }).TranslateWP = { context: { home_url: 'https://example.com/' } };
+        mockApi.getConnectStatus.mockResolvedValue({ connected: true, connectionStatus: 'connected', addressChange: null });
+        mockApi.getJobEvents.mockResolvedValue({ events: [] });
+        mockApi.getLexiconRefresh.mockResolvedValue({ engine: true, run: null, plan: { id: 'p1', state: 'found', texts: 3, pages: 2, languages: 1, translations: 3, rows: 0, lookedAt: 10, wide: '', sentence } });
+        mockDriver.fetchIndexStatus.mockResolvedValue(settled());
+    });
+
+    afterEach(() =>
+    {
+        document.body.innerHTML = '';
+        jest.clearAllMocks();
+    });
+
+    it('points to the refresh waiting on the Lexicon page instead of retranslating whole pages', async () =>
+    {
+        mockApi.getStaleTranslations.mockResolvedValue({ lexicon: { de: 3 }, localizer: {} });
+        const container = await render();
+        expect(container.textContent).toContain(sentence);
+        expect(container.textContent).toContain('Review it on the Lexicon page');
+        expect(container.textContent).not.toContain('Apply your changes');
+    });
+
+    it('counts and applies only the format changes, never the Lexicon ones', async () =>
+    {
+        mockApi.getStaleTranslations.mockResolvedValue({ lexicon: { de: 3 }, localizer: { de: 2 } });
+        mockApi.applyLocalizerNow.mockResolvedValue({ success: true, requeued: 2 });
+        const container = await render();
+        const apply = Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Apply your changes to 2 pages');
+        expect(apply).toBeDefined();
+        await act(async () => { apply!.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+        const confirm = Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Retranslate');
+        expect(confirm).toBeDefined();
+        await act(async () => { confirm!.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+        expect(mockApi.applyLocalizerNow).toHaveBeenCalledTimes(1);
+        expect(mockApi.applyLexiconNow).not.toHaveBeenCalled();
+    });
+});
+
