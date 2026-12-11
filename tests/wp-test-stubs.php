@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+if ( ! defined( 'ARRAY_A' ) ) {
+	define( 'ARRAY_A', 'ARRAY_A' );
+}
+
 class WP_REST_Server {
 	const READABLE = 'GET';
 	public const CREATABLE = 'POST';
@@ -151,8 +155,7 @@ class WP_Testwpdb {
 	private array $prepared_args = [];
 	private string $last_query = '';
 
-	/** Deletes an option row only while its value is the one given, as the real table does. */
-	public function delete( string $table, array $where ): int {
+	private function delete_option_row( string $table, array $where ): int {
 		if ( $table !== $this->options || ! isset( $where['option_name'], $where['option_value'] ) ) {
 			return 0;
 		}
@@ -169,6 +172,80 @@ class WP_Testwpdb {
 		return 1;
 	}
 
+	/** Runs the test's seam, if any, just before a conditional meta write: it can change the row, as another request would. */
+	private function meta_write_seam( string $kind, int $post_id ): void {
+		$seam = $GLOBALS['wp_test_before_meta_write'] ?? null;
+		if ( null !== $seam ) {
+			unset( $GLOBALS['wp_test_before_meta_write'] );
+			$seam( $kind, $post_id );
+		}
+	}
+
+	/** The index of the first stored meta entry of a test post that has this key and, when given, this value. */
+	private function find_meta( int $post_id, string $key, ?string $value ): ?int {
+		$store = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
+		foreach ( $store as $index => $post ) {
+			if ( (int) $post['ID'] !== $post_id ) {
+				continue;
+			}
+			if ( ! array_key_exists( $key, (array) ( $post['meta_input'] ?? [] ) ) ) {
+				return null;
+			}
+			if ( null !== $value && (string) $post['meta_input'][ $key ] !== $value ) {
+				return null;
+			}
+
+			return $index;
+		}
+
+		return null;
+	}
+
+	/** Deletes a stored test meta entry only while it has the value given, as a delete by key and value does. */
+	public function delete( string $table, array $where ): int {
+		if ( $table === $this->options ) {
+			return $this->delete_option_row( $table, $where );
+		}
+		if ( $table !== $this->postmeta || ! isset( $where['post_id'], $where['meta_key'], $where['meta_value'] ) ) {
+			return 0;
+		}
+		$this->meta_write_seam( 'delete', (int) $where['post_id'] );
+		$index = $this->find_meta( (int) $where['post_id'], (string) $where['meta_key'], (string) $where['meta_value'] );
+		if ( null === $index ) {
+			return 0;
+		}
+		unset( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $index ]['meta_input'][ (string) $where['meta_key'] ] );
+
+		return 1;
+	}
+
+	/** Updates the stored test posts the way a posts-table update by ID does, and a meta entry only while it has the value given. */
+	public function update( string $table, array $data, array $where ): int {
+		if ( $table === $this->postmeta && isset( $where['post_id'], $where['meta_key'], $where['meta_value'] ) ) {
+			$this->meta_write_seam( 'update', (int) $where['post_id'] );
+			$index = $this->find_meta( (int) $where['post_id'], (string) $where['meta_key'], (string) $where['meta_value'] );
+			if ( null === $index ) {
+				return 0;
+			}
+			$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $index ]['meta_input'][ (string) $where['meta_key'] ] = $data['meta_value'];
+
+			return 1;
+		}
+		if ( $table !== $this->posts || ! isset( $where['ID'] ) ) {
+			return 0;
+		}
+		$key = wp_test_blog_store( 'wp_test_inserted_posts' );
+		foreach ( $GLOBALS[ $key ] ?? [] as $index => $post ) {
+			if ( (int) $post['ID'] === (int) $where['ID'] ) {
+				$GLOBALS[ $key ][ $index ] = array_merge( $post, $data );
+
+				return 1;
+			}
+		}
+
+		return 0;
+	}
+
 	public function get_charset_collate(): string {
 		return 'DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 	}
@@ -179,12 +256,18 @@ class WP_Testwpdb {
 		return addcslashes( $text, '_%\\' );
 	}
 
+	private int $held_after = 0;
+
 	public function prepare( string $query, ...$args ): string {
 		if ( 1 === count( $args ) && is_array( $args[0] ) ) {
 			$args = $args[0];
 		}
 		$this->prepared_args = $args;
 		$this->last_query      = $query;
+		// The grouped queue count asks which rows are held after a time: keep that time for the grouping below.
+		if ( 2 === count( $args ) && '_twp_held_until' === $args[0] ) {
+			$this->held_after = (int) $args[1];
+		}
 		return 'prepared-query';
 	}
 
@@ -247,12 +330,26 @@ class WP_Testwpdb {
 			return count( $names );
 		}
 
+		// A conditional status change (IndexQueue::set_status_if): only while the first stored status is exactly the one expected.
+		if ( 0 === strpos( $this->last_query, 'UPDATE wp_postmeta s SET s.meta_value' ) ) {
+			$args = $this->prepared_args;
+			[ $to, $post_id, $status_key, $from ] = $args;
+			$this->meta_write_seam( 'pending' === $from ? 'take' : 'reset', (int) $post_id );
+			$status = $this->find_meta( (int) $post_id, (string) $status_key, (string) $from );
+			if ( null === $status || ( isset( $args[8] ) && null === $this->find_meta( (int) $args[6], $args[7], $args[8] ) ) ) {
+				return 0;
+			}
+			$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $status ]['meta_input'][ (string) $status_key ] = $to;
+
+			return 1;
+		}
+
 		if ( preg_match( '/^UPDATE wp_posts( AS p)? SET (p\.)?post_status/', $this->last_query ) ) {
 			return $this->update_post_status( $this->prepared_args );
 		}
 
 		// The one-row lock statements: create only when absent, replace only the value read.
-		if ( ! empty( $GLOBALS['wp_test_option_update_fail'] ) && 1 === preg_match( '/^(INSERT IGNORE INTO|UPDATE) wp_options/', $this->last_query ) ) {
+		if ( in_array( $GLOBALS['wp_test_option_update_fail'] ?? false, [ true, 1 ], true ) && 1 === preg_match( '/^(INSERT IGNORE INTO|UPDATE) wp_options/', $this->last_query ) ) {
 			return false;
 		}
 		if ( 0 === strpos( $this->last_query, 'INSERT IGNORE INTO wp_options' ) ) {
@@ -376,13 +473,53 @@ class WP_Testwpdb {
 				)
 			);
 		}
+		if ( false !== strpos( $this->last_query, 'post_name NOT LIKE' ) ) {
+			$prefix = rtrim( (string) ( $this->prepared_args[1] ?? '' ), '%' );
+			$limit  = (int) ( $this->prepared_args[2] ?? 500 );
+			$ids    = [];
+			foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+				if ( 'twp_index_item' === (string) ( $post['post_type'] ?? '' ) && 0 !== strpos( (string) ( $post['post_name'] ?? '' ), $prefix ) ) {
+					$ids[] = (int) $post['ID'];
+				}
+			}
+
+			return array_slice( $ids, 0, $limit );
+		}
 		// Batched CPT deletes (CleanupInventory::delete_posts_of_type) are covered by
 		// UninstallBatchTest against its own table double; here the tables are empty.
 		return [];
 	}
 
 	public function get_results( string $query, $output = 'OBJECT' ) {
-		unset( $query, $output );
+		unset( $output );
+
+		// The queue's grouped count (IndexQueue::count_groups_in_database): the same grouping in PHP over the stored test posts.
+		if ( false !== strpos( $query, 'GROUP BY BINARY language' ) ) {
+			$GLOBALS['wp_test_queue_count_queries'] = (int) ( $GLOBALS['wp_test_queue_count_queries'] ?? 0 ) + 1;
+			$number = static fn ( $value ): bool => (int) ( '' === (string) $value ? 0 : $value ) > 0;
+			$groups = [];
+			foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+				if ( 'twp_index_item' !== (string) ( $post['post_type'] ?? '' ) || 'private' !== (string) ( $post['post_status'] ?? 'private' ) ) {
+					continue;
+				}
+				$meta  = (array) ( $post['meta_input'] ?? [] );
+				$tuple = [
+					'language'      => (string) ( $meta['_twp_language'] ?? '' ),
+					'status'        => (string) ( $meta['_twp_status'] ?? '' ),
+					'stage'         => (string) ( $meta['_twp_stage'] ?? '' ),
+					'purpose'       => (string) ( $meta['_twp_purpose'] ?? '' ),
+					'translated'    => (int) $number( $meta['_twp_translated_at'] ?? '' ),
+					'retranslating' => (int) $number( $meta['_twp_retranslating'] ?? '' ),
+					'cold'          => (int) $number( $meta['_twp_cold_retries'] ?? '' ),
+					'forced'        => (int) $number( $meta['_twp_retranslate'] ?? '' ),
+					'held'          => (int) ( (int) ( $meta['_twp_held_until'] ?? 0 ) > $this->held_after ),
+				];
+				$key            = implode( '|', $tuple );
+				$groups[ $key ] = isset( $groups[ $key ] ) ? array_merge( $tuple, [ 'total' => $groups[ $key ]['total'] + 1 ] ) : array_merge( $tuple, [ 'total' => 1 ] );
+			}
+
+			return array_values( $groups );
+		}
 
 		// The queue snapshot read (IndexQueue::load_snapshot): post ids, then meta keys.
 		if ( 0 === strpos( $this->last_query, 'SELECT post_id, meta_key, meta_value FROM wp_postmeta' ) ) {
@@ -407,6 +544,13 @@ class WP_Testwpdb {
 
 	public function get_var( string $query ) {
 		unset( $query );
+
+		// The claim time read straight from the database (IndexQueue::reclaim_if_stale).
+		if ( false !== strpos( $this->last_query, 'SELECT meta_value FROM wp_postmeta WHERE post_id' ) ) {
+			$index = $this->find_meta( (int) $this->prepared_args[0], (string) $this->prepared_args[1], null );
+
+			return null === $index ? null : (string) $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $index ]['meta_input'][ (string) $this->prepared_args[1] ];
+		}
 
 		if ( 0 === strpos( $this->last_query, 'SELECT option_value FROM wp_options' ) ) {
 			$name  = (string) $this->prepared_args[0];
@@ -540,6 +684,7 @@ function wp_test_reset( array $options ): void {
 	$GLOBALS['wp_test_subscription_response'] = null;
 	$GLOBALS['wp_test_queried_object_id']    = 0;
 	$GLOBALS['wp_test_is_singular']          = false;
+	$GLOBALS['wp_test_is_preview']           = false;
 	$GLOBALS['wp_test_is_archive']           = false;
 	$GLOBALS['wp_test_is_paged']             = false;
 	unset( $GLOBALS['wp'] );
@@ -591,12 +736,16 @@ function wp_test_reset( array $options ): void {
 
 function wp_test_set_filter( string $tag, callable $callback ): void {
 	$GLOBALS['wp_test_filters'][ $tag ] = $callback;
+	unset( $GLOBALS['wp_test_action_accepts'][ $tag ] );
 }
 
 function do_action( $tag, ...$args ) {
 	$callback = $GLOBALS['wp_test_filters'][ (string) $tag ] ?? null;
 	if ( is_callable( $callback ) ) {
-		$callback( ...$args );
+		// As WordPress does: an action run without arguments hands its callbacks an empty string, and each callback gets
+		// only as many arguments as it was registered for.
+		$accepted = $GLOBALS['wp_test_action_accepts'][ (string) $tag ] ?? null;
+		$callback( ...( null === $accepted ? $args : array_slice( $args ? $args : [ '' ], 0, $accepted ) ) );
 	}
 	$GLOBALS['wp_test_actions_fired'][] = [ 'tag' => (string) $tag, 'args' => $args ];
 }
@@ -607,9 +756,9 @@ function add_filter( $tag, $callback, $priority = 10, $accepted_args = 1 ) {
 }
 
 function add_action( $tag, $callback, $priority = 10, $accepted_args = 1 ) {
-	unset( $accepted_args );
 	$GLOBALS['wp_test_action_registrations'][] = [ 'tag' => (string) $tag, 'callback' => $callback, 'priority' => (int) $priority ];
 	wp_test_set_filter( (string) $tag, $callback );
+	$GLOBALS['wp_test_action_accepts'][ (string) $tag ] = (int) $accepted_args;
 }
 
 function remove_filter( $tag, $callback = null, $priority = 10 ) {
@@ -760,7 +909,9 @@ function get_option( $name, $default = false ) {
 }
 
 function update_option( $name, $value, $autoload = null ) {
-	if ( ! empty( $GLOBALS['wp_test_option_update_fail'] ) ) {
+	// True fails every option write; a name fails only that option's.
+	$failing = $GLOBALS['wp_test_option_update_fail'] ?? false;
+	if ( true === $failing || 1 === $failing || ( is_string( $failing ) && $failing === (string) $name ) ) {
 		return false;
 	}
 	$GLOBALS['wp_test_option_autoload'][ (string) $name ] = $autoload;
@@ -808,12 +959,16 @@ function flush_rewrite_rules() {
 	$GLOBALS['wp_test_flush_count'] = (int) ( $GLOBALS['wp_test_flush_count'] ?? 0 ) + 1;
 }
 
-function set_transient( string $key, $value, int $expiration ): bool {
+function set_transient( string $key, $value, int $expiration = 0 ): bool {
 	if ( ! empty( $GLOBALS['wp_test_transient_set_fail'] ) ) {
 		return false;
 	}
-	$GLOBALS['wp_test_transients'][ $key ]           = $value;
-	$GLOBALS['wp_test_transient_expirations'][ $key ] = time() + $expiration;
+	$GLOBALS['wp_test_transients'][ $key ] = $value;
+	if ( $expiration > 0 ) {
+		$GLOBALS['wp_test_transient_expirations'][ $key ] = time() + $expiration;
+	} else {
+		unset( $GLOBALS['wp_test_transient_expirations'][ $key ] );
+	}
 	return true;
 }
 
@@ -846,8 +1001,45 @@ function maybe_unserialize( $data ) {
 	return $data;
 }
 
+if ( ! class_exists( 'WP_Query' ) ) {
+	class WP_Query {
+		public array $posts;
+		public int $found_posts;
+
+		public function __construct( array $args ) {
+			$ids = get_posts( [ 'posts_per_page' => -1 ] + $args );
+			$ids = array_values( array_diff( $ids, $args['post__not_in'] ?? [] ) );
+			$key = (string) ( $args['meta_key'] ?? '' );
+			if ( '' !== $key ) {
+				$ids = array_values( array_filter( $ids, static fn ( int $id ): bool => '' !== (string) get_post_meta( $id, $key, true ) ) );
+				usort( $ids, static fn ( int $a, int $b ): int => [ (int) get_post_meta( $a, $key, true ), $a ] <=> [ (int) get_post_meta( $b, $key, true ), $b ] );
+				if ( 'DESC' === strtoupper( (string) ( $args['order'] ?? 'ASC' ) ) ) {
+					$ids = array_reverse( $ids );
+				}
+			}
+			$this->found_posts = empty( $args['no_found_rows'] ) ? count( $ids ) : 0;
+			$limit = (int) ( $args['posts_per_page'] ?? -1 );
+			$this->posts = $limit > 0 ? array_slice( $ids, 0, $limit ) : $ids;
+		}
+	}
+}
+
 function get_posts( array $args = [] ) {
 	$post_type = $args['post_type'] ?? 'post';
+
+	// A page of the published ids of some types, in id order (the addon's address batches).
+	if ( 'ids' === ( $args['fields'] ?? '' ) && ( isset( $args['offset'] ) || isset( $args['translatewp_after_id'] ) ) && isset( $args['posts_per_page'] ) && 'publish' === ( $args['post_status'] ?? '' ) ) {
+		$GLOBALS['wp_test_id_page_reads'] = (int) ( $GLOBALS['wp_test_id_page_reads'] ?? 0 ) + 1;
+		$after                            = (int) ( $args['translatewp_after_id'] ?? 0 );
+		$ids                              = [];
+		foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+			if ( in_array( (string) ( $post['post_type'] ?? 'post' ), (array) $post_type, true ) && 'publish' === (string) ( $post['post_status'] ?? 'publish' ) && (int) $post['ID'] > $after ) {
+				$ids[] = (int) $post['ID'];
+			}
+		}
+		sort( $ids );
+		return array_slice( $ids, (int) ( $args['offset'] ?? 0 ), (int) $args['posts_per_page'] );
+	}
 
 	if ( 'any' === $post_type && isset( $args['meta_key'] ) ) {
 		$ids = [];
@@ -981,8 +1173,27 @@ function get_posts( array $args = [] ) {
 			);
 		}
 
+		if ( isset( $args['name'] ) ) {
+			$wanted = (string) $args['name'];
+			$ids    = array_values(
+				array_filter(
+					$ids,
+					static function ( int $post_id ) use ( $inserted, $wanted ): bool {
+						foreach ( $inserted as $post ) {
+							if ( (int) $post['ID'] === $post_id ) {
+								return $wanted === (string) ( $post['post_name'] ?? '' );
+							}
+						}
+
+						return false;
+					}
+				)
+			);
+		}
+
 		$meta_query = (array) ( $args['meta_query'] ?? [] );
 		if ( $meta_query ) {
+			$GLOBALS['wp_test_queue_meta_queries'] = (int) ( $GLOBALS['wp_test_queue_meta_queries'] ?? 0 ) + 1;
 			$ids = array_values(
 				array_filter(
 					$ids,
@@ -993,6 +1204,27 @@ function get_posts( array $args = [] ) {
 							}
 
 							foreach ( $meta_query as $clause ) {
+								if ( 'OR' === ( $clause['relation'] ?? '' ) ) {
+									unset( $clause['relation'] );
+									$meta    = (array) $post['meta_input'];
+									$matches = static function ( array $alt ) use ( $meta ): bool {
+										$has = array_key_exists( $alt['key'], $meta );
+										switch ( strtoupper( (string) ( $alt['compare'] ?? '=' ) ) ) {
+											case 'NOT EXISTS':
+												return ! $has;
+											case '<':
+												return $has && (float) $meta[ $alt['key'] ] < (float) $alt['value'];
+											case '!=':
+												return $has && (string) $meta[ $alt['key'] ] !== (string) $alt['value'];
+											default:
+												return (string) ( $meta[ $alt['key'] ] ?? '' ) === (string) ( $alt['value'] ?? '' );
+										}
+									};
+									if ( ! array_filter( $clause, $matches ) ) {
+										return false;
+									}
+									continue;
+								}
 								$key   = (string) ( $clause['key'] ?? '' );
 								$value = $clause['value'] ?? null;
 								if ( 'EXISTS' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
@@ -1019,8 +1251,26 @@ function get_posts( array $args = [] ) {
 
 								$raw    = $post['meta_input'][ $key ] ?? '';
 								$stored = is_array( $raw ) ? serialize( $raw ) : (string) $raw;
+								if ( 'NOT IN' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
+									if ( ! array_key_exists( $key, (array) $post['meta_input'] ) || in_array( $stored, array_map( 'strval', (array) $value ), true ) ) {
+										return false;
+									}
+									continue;
+								}
 								if ( 'NOT LIKE' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
 									if ( ! array_key_exists( $key, (array) $post['meta_input'] ) || false !== stripos( $stored, (string) $value ) ) {
+										return false;
+									}
+									continue;
+								}
+								if ( 'IN' === strtoupper( (string) ( $clause['compare'] ?? '=' ) ) ) {
+									if ( ! in_array( $stored, array_map( 'strval', (array) $value ), true ) ) {
+										return false;
+									}
+									continue;
+								}
+								if ( '!=' === (string) ( $clause['compare'] ?? '=' ) ) {
+									if ( $stored === (string) $value ) {
 										return false;
 									}
 									continue;
@@ -1220,7 +1470,7 @@ function delete_post_meta( $post_id, $key, $value = '' ) {
 }
 
 function update_meta_cache( $type, $ids ) {
-	unset( $type, $ids );
+	$GLOBALS['wp_test_meta_cache_primed'][] = [ (string) $type, array_values( (array) $ids ) ];
 	return true;
 }
 
@@ -2285,10 +2535,48 @@ function get_post( $post_id ) {
 				'post_excerpt' => (string) ( $post['post_excerpt'] ?? '' ),
 				'post_content' => (string) ( $post['post_content'] ?? '' ),
 				'post_status'  => (string) ( $post['post_status'] ?? 'publish' ),
+				'post_type'    => (string) ( $post['post_type'] ?? 'post' ),
+				'post_name'    => (string) ( $post['post_name'] ?? '' ),
+				'post_parent'  => (int) ( $post['post_parent'] ?? 0 ),
+				'post_date_gmt' => (string) ( $post['post_date_gmt'] ?? '' ),
 			];
 		}
 	}
 	return null;
+}
+
+function get_post_ancestors( $post ): array {
+	$ancestors = [];
+	$parent    = (int) ( is_object( $post ) ? $post->post_parent : ( get_post( $post )->post_parent ?? 0 ) );
+	while ( $parent > 0 && ! in_array( $parent, $ancestors, true ) ) {
+		$ancestors[] = $parent;
+		$parent      = (int) ( get_post( $parent )->post_parent ?? 0 );
+	}
+	return $ancestors;
+}
+
+function is_post_type_hierarchical( $type ): bool {
+	return 'page' === $type;
+}
+
+function get_pages( $args = [] ) {
+	foreach ( (array) ( $args['post_status'] ?? 'publish' ) as $status ) {
+		if ( ! in_array( $status, [ 'publish', 'private', 'draft', 'pending', 'future', 'trash', 'inherit', 'auto-draft' ], true ) ) {
+			return false;
+		}
+	}
+	$found = [];
+	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+		$candidate = get_post( (int) $post['ID'] );
+		if ( null !== $candidate && $candidate->post_type === ( $args['post_type'] ?? 'page' ) && in_array( (int) $args['child_of'], get_post_ancestors( $candidate ), true ) ) {
+			$found[] = $candidate;
+		}
+	}
+	return array() === $found ? false : $found;
+}
+
+function is_preview(): bool {
+	return ! empty( $GLOBALS['wp_test_is_preview'] );
 }
 
 function wp_strip_all_tags( $text, $remove_breaks = false ) {
@@ -2480,5 +2768,11 @@ if ( ! function_exists( 'wp_styles' ) ) {
 			$GLOBALS['wp_test_styles'] = (object) [ 'registered' => [] ];
 		}
 		return $GLOBALS['wp_test_styles'];
+	}
+}
+
+if ( ! function_exists( 'clean_post_cache' ) ) {
+	function clean_post_cache( $post_id ) {
+		unset( $post_id );
 	}
 }

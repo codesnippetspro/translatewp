@@ -95,7 +95,7 @@ bd_check( [] === $GLOBALS['wp_test_remote_posts'], 'while the hold lasts a drain
 
 // --- The engine finds nothing due and says so ---
 $step = EngineStep::run();
-bd_check( 'done' === $step['state'] && 0 === $step['pending']['push'], 'the step answers done with nothing due, got ' . wp_json_encode( $step ) );
+bd_check( 'more' === $step['state'] && 0 === $step['pending']['push'] && 'idle' === ( $step['trace']['phase'] ?? '' ) && $queue->background_hold_until() === ( $step['nextDue'] ?? 0 ), 'the step has nothing due now and names the end of the hold as the time the held work is due, got ' . wp_json_encode( $step ) );
 bd_check( [] === $GLOBALS['wp_test_remote_posts'], 'and sends nothing' );
 
 // --- New background rows made during the hold wait too; work somebody asked for goes on ---
@@ -131,7 +131,7 @@ $GLOBALS['wp_test_translation_job_responses'] = [ bd_deferral() ];
 $first = EngineStep::run();
 bd_check( 'push' === ( $first['trace']['phase'] ?? '' ) && 10 === ( $first['trace']['rows'] ?? 0 ), 'the step that met the refusal counts the ten rows it handed back as changed, got ' . wp_json_encode( $first ) );
 $second = EngineStep::run();
-bd_check( 'done' === $second['state'] && 'idle' === ( $second['trace']['phase'] ?? '' ) && 0 === $second['pending']['push'], 'the next step finds nothing due, got ' . wp_json_encode( $second ) );
+bd_check( 'more' === $second['state'] && 'idle' === ( $second['trace']['phase'] ?? '' ) && 0 === $second['pending']['push'] && $queue->background_hold_until() === ( $second['nextDue'] ?? 0 ), 'the next step finds nothing due now and says when the held work is, got ' . wp_json_encode( $second ) );
 
 // --- The refusal comes at the batch, after the job was opened: the job is closed and the rows wait ---
 $queue = bd_site();
@@ -227,6 +227,8 @@ $row   = bd_row( 22, '' );
 $row['object_type'] = 'miss';
 $id    = (int) $queue->enqueue_push( $row );
 for ( $i = 0; $i < IndexQueue::MAX_ATTEMPTS; $i++ ) {
+	// Each failure is followed by a wait; the wait is over before the next attempt.
+	delete_post_meta( $id, '_twp_held_until' );
 	$queue->claim_rows( [ $id ] );
 	$queue->fail( $id, 'job_create_failed' );
 }
@@ -305,7 +307,10 @@ $GLOBALS['wp_test_remote_posts'] = [];
 ( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
 $paths = array_column( $GLOBALS['wp_test_remote_posts'], 'path' );
 bd_check( 0 === bd_counts( $queue )['translated'], 'the failed row is not translated' );
-bd_check( in_array( '/v1/translation/jobs', $paths, true ), 'it is sent to the service again: ' . wp_json_encode( $paths ) );
+bd_check( ! in_array( '/v1/translation/jobs', $paths, true ) && $queue->row_hold( $id )['until'] > time(), 'it is not sent again at once: it waits for its next try: ' . wp_json_encode( $paths ) );
+delete_post_meta( $id, '_twp_held_until' );
+( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
+bd_check( in_array( '/v1/translation/jobs', array_column( $GLOBALS['wp_test_remote_posts'], 'path' ), true ), 'and is sent to the service again when the wait is over' );
 
 // --- A row whose every segment another request holds is finished, but only proven translations make it translated ---
 $queue   = bd_site();

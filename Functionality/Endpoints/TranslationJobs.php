@@ -227,7 +227,8 @@ class TranslationJobs extends BaseApiEndpoints {
 			if ( '' === $group_id || strlen( $group_id ) > self::MAX_GROUP_ID_LENGTH
 				|| '' === trim( $marker_payload ) || strlen( $marker_payload ) > self::MISS_MAX_ITEM_BYTES
 				|| strlen( $context_key ) > self::MAX_CONTEXT_KEY_LENGTH
-				|| ! TranslationFingerprint::is_allowed_context_kind( $context_kind ) ) {
+				|| ! ( $subscribe ? TranslationFingerprint::is_allowed_context_kind( $context_kind ) : TranslationFingerprint::is_site_context_kind( $context_kind ) )
+				|| ! TranslationFingerprint::context_pairs_with_kind( $context_key, $context_kind ) ) {
 				$skipped++;
 				continue;
 			}
@@ -993,6 +994,10 @@ class TranslationJobs extends BaseApiEndpoints {
 
 			if ( ! TranslationFingerprint::is_allowed_context_kind( $context_kind ) ) {
 				return new \WP_Error( 'invalid_parameter', 'contextKind is invalid', [ 'status' => 400 ] );
+			}
+
+			if ( ! TranslationFingerprint::context_pairs_with_kind( $context_key, $context_kind ) ) {
+				return new \WP_Error( 'invalid_parameter', 'contextKey is invalid', [ 'status' => 400 ] );
 			}
 
 			if (

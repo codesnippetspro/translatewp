@@ -1,4 +1,4 @@
-import { localizeUrl, requestedLocaleOfPath, type UrlLanguage } from '@/shared/lib/languages/languageUrl';
+import { localizeCurrentUrl, localizeUrl, requestedLocaleOfPath, type UrlLanguage } from '@/shared/lib/languages/languageUrl';
 
 const languages: UrlLanguage[] = [
     { locale: 'en-us', slug: 'en', active: true, default: true },
@@ -57,5 +57,16 @@ describe('the address of a page in a language', () =>
         expect(requestedLocaleOfPath('/about/', languages, HOME)).toBe('');
         expect(requestedLocaleOfPath('/en/about/', languages, HOME)).toBe('');
         expect(requestedLocaleOfPath('/fr/about/', languages, HOME)).toBe('');
+    });
+
+    it('takes the address of a page with translated addresses from the server, keeping query and fragment', () =>
+    {
+        const alternates = { 'en-us': 'https://example.com/about/', de: 'https://example.com/de/uber-uns/', it: 'https://example.com/it/about/' };
+
+        expect(localizeCurrentUrl('https://example.com/de/uber-uns/?a=1#top', 'it', languages, HOME, alternates)).toBe('https://example.com/it/about/?a=1#top');
+        expect(localizeCurrentUrl('https://example.com/it/about/', 'de', languages, HOME, alternates)).toBe('https://example.com/de/uber-uns/');
+        expect(localizeCurrentUrl('https://example.com/de/uber-uns/', 'en-us', languages, HOME, alternates)).toBe('https://example.com/about/');
+        expect(localizeCurrentUrl('https://example.com/about/', 'pt-br', languages, HOME, alternates)).toBe('https://example.com/pt-br/about/');
+        expect(localizeCurrentUrl('https://example.com/about/', 'de', languages, HOME)).toBe('https://example.com/de/about/');
     });
 });

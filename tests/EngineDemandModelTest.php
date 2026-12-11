@@ -442,7 +442,7 @@ check( (int)$first_accepted + (int)$second_accepted <= 1, 'only one concurrent r
 
 // Real queue row created, but claim lost: has_read_row is existence, not completed extraction.
 class GraderClaimLostQueue extends IndexQueue {
-    public function claim_rows( array $ids ): array { return []; }
+    public function claim_rows( array $ids, ?string $stage = null ): array { return []; }
 }
 $w = new World( 30 );
 $q = new GraderClaimLostQueue();
@@ -546,7 +546,9 @@ check( 1 === count( $jobs ) && 1 === count( $paths ), 'without the purpose echo 
 [ $jobs, $paths ] = twp_push_probe( true, 'post', '', 5.0 );
 check( 1 === count( $jobs ) && ! isset( $jobs[0]['body']['purpose'] ), 'manual work the engine happens to drain carries no purpose' );
 [ $jobs, $paths ] = twp_push_probe( true, 'miss', 'background_refresh' );
-check( 1 === count( $jobs ) && ! isset( $jobs[0]['body']['purpose'] ), 'a visitor-miss push carries no purpose whatever its row says' );
+check( 1 === count( $jobs ) && 'background_refresh' === ( $jobs[0]['body']['purpose'] ?? '' ), 'a visitor\'s page that is retried unattended is background work in the job that is sent' );
+[ $jobs, $paths ] = twp_push_probe( true, 'miss', '' );
+check( 1 === count( $jobs ) && ! isset( $jobs[0]['body']['purpose'] ), 'a page a visitor is waiting for carries no purpose' );
 [ $jobs, $paths ] = twp_push_probe( true, 'post', 'something_else' );
 check( 1 === count( $jobs ) && ! isset( $jobs[0]['body']['purpose'] ), 'a purpose this site does not know is not sent' );
 
@@ -659,8 +661,8 @@ $batches = array_filter( $requests, static fn ( array $r ): bool => false !== st
 check( [] === $batches, 'no model batch starts after the budget is spent (a job that opened at 0 s and a batch that would start at 9 s)' );
 check( $requests[0]['timeout'] <= 8, 'the first call is held to the budget, not to the usual thirty seconds, got ' . $requests[0]['timeout'] );
 check( array_sum( array_map( static fn ( array $r ): int => false !== strpos( $r['path'], '/cancel' ) ? 1 : 0, $requests ) ) >= 1, 'the job that was opened for nothing is cancelled' );
-check( 0 === ( $result['processed'] ?? 0 ) && 0 === ( $result['failed'] ?? 0 ) && ( $result['released'] ?? 0 ) >= 2, 'the rows are given back, none charged: ' . wp_json_encode( $result ) );
-check( ( $counts['fr']['pending_push'] ?? 0 ) + ( $counts['de']['pending_push'] ?? 0 ) >= 2, 'and they wait in the queue' );
+check( 0 === ( $result['processed'] ?? 0 ) && 1 === ( $result['failed'] ?? 0 ) && 1 === ( $result['released'] ?? 0 ), 'the row whose job was opened for nothing is charged an attempt; the row that never started is given back: ' . wp_json_encode( $result ) );
+check( 1 === ( $counts['fr']['waiting_push'] ?? 0 ) + ( $counts['de']['waiting_push'] ?? 0 ) && 1 === ( $counts['fr']['pending_push'] ?? 0 ) + ( $counts['de']['pending_push'] ?? 0 ), 'the charged row waits for its next try and the other is still in line: ' . wp_json_encode( $counts ) );
 [ $requests, $result ] = slow_drain( 1.0, 8.0 );
 $batches = array_filter( $requests, static fn ( array $r ): bool => false !== strpos( $r['path'], '/batches' ) );
 check( 2 === count( $batches ) && 2 === ( $result['processed'] ?? 0 ), 'with time to spare both languages are pushed, got ' . count( $batches ) );
@@ -754,21 +756,35 @@ wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'to
 $GLOBALS['wp_test_permalinks'][7]    = 'https://example.com/p7/';
 $GLOBALS['wp_test_post_type_map'][7] = 'post';
 $GLOBALS['wp_test_post_types']       = [ 'post', 'page', 'attachment' ];
-DemandReads::$queue                  = new IndexQueue();
-EngineLock::$clock                   = static fn(): int => 1790000000;
+// The queue reads the engine's clock here, so a wait ends when the test moves the clock past it, as the service does by asking again at nextDue.
+DemandReads::$queue                  = new class() extends IndexQueue {
+	protected function now(): int {
+		return EngineLock::now();
+	}
+};
+$clock                               = 1790000000;
+EngineLock::$clock                   = static function () use ( &$clock ): int {
+	return $clock;
+};
 $GLOBALS['wp_test_job_purpose_not_echoed'] = true;
 $GLOBALS['wp_test_remote_posts']           = [];
 DemandReads::note( 7 );
 EngineStep::run( [] );
 EngineStep::run( $page );
-$states = [];
-for ( $n = 0; $n < 12; $n++ ) {
-	$answer   = EngineStep::run( [] );
-	$states[] = $answer['state'];
+$states    = [];
+$same_time = [];
+for ( $n = 0; $n < 60 && 'done' !== end( $states ); $n++ ) {
+	$answer      = EngineStep::run( [] );
+	$states[]    = $answer['state'];
+	$same_time[] = $clock;
+	$clock       = max( $clock, (int) ( $answer['nextDue'] ?? 0 ) );
 }
 $batches = array_filter( $GLOBALS['wp_test_remote_posts'], static fn( array $r ): bool => false !== strpos( $r['path'], '/batches' ) );
+$creates = array_filter( $GLOBALS['wp_test_remote_posts'], static fn( array $r ): bool => '/v1/translation/jobs' === $r['path'] );
 check( [] === $batches, 'with no purpose echo no batch is ever sent' );
-check( 'done' === end( $states ), 'and the engine still reaches a bounded end: the push row is charged until it is dead' );
+check( 'done' === end( $states ) && count( $states ) < 60, 'and the engine still reaches a bounded end: the push row is charged, with a wait after each failure, until its own tries and its automatic ones are used up, got ' . count( $states ) . ' steps ending ' . end( $states ) );
+check( count( $creates ) <= IndexQueue::MAX_ATTEMPTS * ( 1 + \TranslateWP\Functionality\ReadinessReconcile::MAX_DEAD_ATTEMPTS ), 'in a bounded number of jobs: ' . count( $creates ) );
+check( max( array_count_values( $same_time ) ) <= 2, 'and never twice in a row at the same time: each failed try is followed by a wait' );
 $report[] = sprintf( 'no purpose echo (real hand-off and push): %d steps, %d batches sent, last answer %s', count( $states ), count( $batches ), end( $states ) );
 unset( $GLOBALS['wp_test_job_purpose_not_echoed'] );
 

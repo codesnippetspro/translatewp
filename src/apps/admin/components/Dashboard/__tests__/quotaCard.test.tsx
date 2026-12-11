@@ -43,7 +43,8 @@ describe('the quota bar colour', () =>
         const html = renderWith({ percentAvailable: 42, windowEndsAt: null, enforced: true });
         expect(html).toContain('data-quota-level="fair"');
         expect(html).toContain('width:42%');
-        expect(html).toContain('Translation usage');
+        expect(html).toContain('AI allowance');
+        expect(html).not.toContain('Translation usage');
         expect(html).not.toContain('Fair-use');
     });
 });
@@ -55,6 +56,8 @@ describe('QuotaCard', () =>
         const html = renderWith({ percentAvailable: 100, windowEndsAt: null, enforced: false });
 
         expect(html).toContain('100% available');
+        expect(html).toContain('Not limited yet.');
+        expect(html).not.toContain('Resets on');
         expect(html).not.toMatch(/token/i);
     });
 
@@ -63,7 +66,19 @@ describe('QuotaCard', () =>
         const html = renderWith({ percentAvailable: 42, windowEndsAt: '2026-10-21T00:00:00.000Z', enforced: true });
 
         expect(html).toContain('42% available');
+        expect(html).toContain('Resets on Oct 21, 2026.');
+        expect(html).toContain('Shared by every site on this account.');
+        expect(html).not.toContain('Not limited yet');
         expect(html).not.toContain('100% available');
+        expect(html).not.toMatch(/token/i);
+    });
+
+    test('says nothing about a date when enforcement is on but no end date is known', () =>
+    {
+        const html = renderWith({ percentAvailable: 42, windowEndsAt: null, enforced: true });
+
+        expect(html).not.toContain('Resets on');
+        expect(html).not.toContain('Not limited yet');
     });
 
     test('shows no percentage before the answer is in', () =>

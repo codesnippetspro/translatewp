@@ -22,7 +22,25 @@ class PageLinks {
 	private const ATTRIBUTE = '/([^\s"\'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=<>`]+)))?/';
 
 	public static function localize( string $html ): string {
-		return LinkLocalizer::applies() ? self::rewrite( $html, static fn ( string $href ): string => LinkLocalizer::localize( $href ), self::MAX_LINKS ) : $html;
+		if ( ! LinkLocalizer::applies() ) {
+			return $html;
+		}
+
+		if ( TranslatedAddresses::enabled() ) {
+			$hrefs = [];
+			self::rewrite(
+				$html,
+				static function ( string $href ) use ( &$hrefs ): string {
+					$hrefs[] = $href;
+
+					return $href;
+				},
+				self::MAX_LINKS
+			);
+			TranslatedAddresses::expect_links( $hrefs, LanguageUrl::requested_locale() );
+		}
+
+		return self::rewrite( $html, static fn ( string $href ): string => LinkLocalizer::localize( $href ), self::MAX_LINKS );
 	}
 
 	/**

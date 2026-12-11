@@ -32,6 +32,7 @@ class Migrations {
 		'0.10.21'      => 'migrate_0_10_21',
 		'1.0.0'        => 'migrate_1_0_0',
 		'1.1.3'        => 'migrate_1_1_3',
+		'1.2.0'        => 'migrate_1_2_0',
 	];
 
 	public static function maybe_run(): void {
@@ -102,6 +103,10 @@ class Migrations {
 		DebouncedTask::schedule( Indexer::FRONT_PAGE_READ_HOOK );
 	}
 
+	private static function migrate_1_2_0(): void {
+		TranslatedAddresses::install();
+	}
+
 	private static function purge_lexicon_private_cache_once(): void {
 		if ( get_option( self::LEXICON_PRIVATE_CACHE_PURGED_OPTION ) ) {
 			return;
@@ -117,6 +122,7 @@ class Migrations {
 			update_option( self::JOB_CLEANUP_OPTION, [], false );
 		}
 		update_option( self::VERSION_OPTION, TRANSLATEWP_VERSION );
+		TranslatedAddresses::install();
 	}
 
 	private static function migrate_drop_retired_records(): void {

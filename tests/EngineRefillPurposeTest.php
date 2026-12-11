@@ -57,6 +57,8 @@ function rp_done( IndexQueue $queue, int $id = 7, string $language = 'fr' ): int
 /** A page that failed its last attempt: dead. */
 function rp_dead( IndexQueue $queue, int $row ): void {
 	for ( $attempt = 0; $attempt < IndexQueue::MAX_ATTEMPTS; $attempt++ ) {
+		// Each failure is followed by a wait; the wait is over before the next attempt.
+		delete_post_meta( $row, '_twp_held_until' );
 		$queue->claim_rows( [ $row ] );
 		$queue->fail( $row, 'job_create_failed' );
 	}
@@ -143,6 +145,43 @@ foreach ( [ 'engine on' => true, 'engine off' => false ] as $label => $engine ) 
 	}
 }
 
+// A page previously read by the engine can be read again without the indexing tab.
+$queue = rp_site( true );
+$GLOBALS['wp_test_post_type_map'][7] = 'post';
+$url   = get_permalink( 7 );
+rp_check( DemandReads::note( 7 ), 'precondition: crawler demand was admitted' );
+$read = rp_read_page( $queue );
+$row  = rp_done( $queue );
+DemandReads::update(
+	static function ( array &$ledger ): void {
+		$ledger['entries'][7]['state'] = DemandReads::READ;
+		$ledger['taken'] = DemandReads::DAILY_CAP;
+	}
+);
+( new KeepWarm( 'translatewp', '1.0' ) )->rewarm_saved_object( 7, 'post' );
+rp_check( 'pending' === $queue->read_state( 'post', 7 ), 'precondition: the edit left a pending source read' );
+$queue->hold_background( time() + 3600 );
+$now = EngineLock::now();
+EngineLock::$clock = static function () use ( &$now ): int {
+	return $now;
+};
+$step = EngineStep::run();
+rp_check( 'more' === $step['state'] && [ [ 'url' => $url ] ] === ( $step['want'] ?? [] ), 'the heartbeat requests the pending source re-read even with exhausted crawler and push budgets' );
+$step = EngineStep::run( [ 'pages' => [ [ 'url' => $url, 'error' => 'deferred', 'retry_after' => 60 ] ] ] );
+rp_check( $now + 60 === ( $step['nextDue'] ?? null ) && 0 === (int) get_post_meta( $read, '_twp_attempts', true ), 'a deferred read waits without charging an attempt' );
+$step = EngineStep::run();
+rp_check( 'done' === $step['state'] && empty( $step['want'] ), 'the pending extract does not bypass the service retry time' );
+$now += 60;
+$step = EngineStep::run();
+rp_check( [ [ 'url' => $url ] ] === ( $step['want'] ?? [] ), 'the heartbeat requests the re-read again when due' );
+$step = EngineStep::run( [ 'pages' => [ [ 'url' => $url, 'status' => 200, 'html' => '<html><body><main><h1>A revised heading</h1><p>The newly edited page text.</p></main></body></html>' ] ] ] );
+rp_check( 'read' === $queue->read_state( 'post', 7 ) && DemandReads::READ === DemandReads::ledger()['entries'][7]['state'], 'the service answer finishes the original source read row' );
+rp_check( 'background_refresh' === rp_purpose( $row ) && 1 === ( $queue->counts()['fr']['waiting_push'] ?? 0 ), 'the refreshed translation waits for the budget instead of being sent or marked done' );
+rp_check( DemandReads::DAILY_CAP === DemandReads::ledger()['taken'], 'the re-read did not spend another crawler slot' );
+$step = EngineStep::run();
+rp_check( empty( $step['want'] ), 'the next heartbeat does not request the completed re-read again' );
+rp_check( 'more' === $step['state'] && $queue->background_hold_until() === ( $step['nextDue'] ?? 0 ), 'and names the end of the hold as the time the waiting translation is due, got ' . wp_json_encode( $step ) );
+
 // --- Repair the site starts itself: a cold page, a page that died ---
 foreach ( [ 'engine on' => true, 'engine off' => false ] as $label => $engine ) {
 	$expected = $engine ? 'background_refresh' : '';
@@ -195,6 +234,102 @@ rp_check( 1 === count( $new ) && '' === rp_purpose( (int) $new[0]['id'] ), 'a re
 $queue->enqueue_retranslate( [ [ 'object_type' => 'post', 'object_id' => 11, 'url' => 'https://example.com/p11/', 'page_title' => 'Page 11', 'language' => 'fr', 'priority' => 100, 'purpose' => 'background_refresh' ] ] );
 $new = array_values( array_filter( $queue->list_rows(), static fn( array $r ): bool => 11 === (int) $r['object_id'] ) );
 rp_check( 1 === count( $new ) && 'background_refresh' === rp_purpose( (int) $new[0]['id'] ), 'and a new row made by an automatic producer keeps its purpose' );
+
+function rp_service_answer(): array {
+	return [ 'pages' => [ [ 'url' => get_permalink( 7 ), 'status' => 200, 'html' => '<html><body><main><p>Engine source reading text.</p></main></body></html>' ] ] ];
+}
+
+// Automatic producers with no saved source reading still finish their target extraction.
+foreach ( [ 'rewarm', 'self-heal', 'retry-dead-empty' ] as $producer ) {
+	$queue = rp_site( true );
+	$GLOBALS['wp_test_post_type_map'][7] = 'post';
+	$row = rp_done( $queue );
+	$ix  = new Indexer( '', '', $queue, null, false );
+	if ( 'self-heal' === $producer ) {
+		$ix->self_heal_cold( [ $queue->row_identity( $row ) ], 3 );
+	} else {
+		( new KeepWarm( 'translatewp', '1.0' ) )->rewarm_saved_object( 7, 'post' );
+		if ( 'retry-dead-empty' === $producer ) {
+			rp_dead( $queue, $row );
+			$ix->retry_dead_automatically( 3, 0, time() + 3600 );
+		}
+	}
+	$queue->hold_background( time() + 3600 );
+	$step = EngineStep::run();
+	rp_check( [ [ 'url' => get_permalink( 7 ) ] ] === ( $step['want'] ?? [] ) && 1 === $step['pending']['read'], "$producer: the engine sees target extraction even while pushes are held" );
+	$step = EngineStep::run( rp_service_answer() );
+	rp_check( 0 === $step['pending']['read'] && 1 === ( $queue->counts()['fr']['waiting_push'] ?? 0 ) && 'background_refresh' === rp_purpose( $row ), "$producer: the same target row advances to a held background push" );
+}
+
+$queue = rp_site( true );
+$GLOBALS['wp_test_post_type_map'][7] = 'post';
+$fr = rp_done( $queue, 7, 'fr' );
+$it = rp_done( $queue, 7, 'it' );
+( new Indexer( '', '', $queue, null, false ) )->self_heal_cold( [ $queue->row_identity( $fr ), $queue->row_identity( $it ) ], 3 );
+$step = EngineStep::run();
+rp_check( 2 === $step['pending']['read'] && 1 === count( $step['want'] ?? [] ), 'two target rows for a page are counted but fetched once' );
+EngineStep::run( rp_service_answer() );
+rp_check( IndexQueue::STAGE_PUSH === get_post_meta( $fr, '_twp_stage', true ) && IndexQueue::STAGE_PUSH === get_post_meta( $it, '_twp_stage', true ), 'one source answer advances both target rows' );
+
+function rp_engine_source( IndexQueue $queue ): int {
+	$GLOBALS['wp_test_post_type_map'][7] = 'post';
+	$read = rp_read_page( $queue );
+	rp_done( $queue );
+	( new KeepWarm( 'translatewp', '1.0' ) )->rewarm_saved_object( 7, 'post' );
+
+	return $read;
+}
+
+// A fresh claim reports when to come back, and an expired one is reclaimed without any push rows.
+rp_site( true );
+$queue = new class() extends IndexQueue {
+	protected function now(): int {
+		return EngineLock::now();
+	}
+};
+DemandReads::$queue = $queue;
+$now = EngineLock::now();
+EngineLock::$clock = static function () use ( &$now ): int { return $now; };
+$read = rp_engine_source( $queue );
+rp_check( 1 === count( $queue->claim_batch( IndexQueue::STAGE_EXTRACT, 1 ) ), 'another extractor claimed the source row' );
+$step = EngineStep::run();
+rp_check( empty( $step['want'] ) && 1 === $step['pending']['read'] && $now + IndexQueue::STALE_CLAIM_SECONDS === ( $step['nextDue'] ?? null ), 'a fresh extraction claim is counted and reports its due time' );
+$now += IndexQueue::STALE_CLAIM_SECONDS;
+$step = EngineStep::run();
+rp_check( ! empty( $step['want'] ) && 'pending' === $queue->read_state( 'post', 7 ), 'the heartbeat recovers the expired source claim and requests it' );
+$step = EngineStep::run();
+rp_check( empty( $step['want'] ) && isset( $step['nextDue'] ), 'the outstanding service read is not requested twice' );
+
+// Another driver can finish the selected row just before the engine's conditional claim.
+$queue = rp_site( true );
+$read = rp_engine_source( $queue );
+EngineStep::run();
+$stored = false;
+$GLOBALS['wp_test_before_meta_write'] = static function ( string $kind, int $id ) use ( $queue, $read, &$stored ): void {
+	if ( 'take' === $kind && $read === $id ) {
+		$ix = new Indexer( '', '', $queue, null, false );
+		$stored = [] !== $ix->claim_extract_batch( 1 ) && $ix->submit_extraction( $read, rp_items( 'Other driver finished its reading.' ) );
+	}
+};
+EngineStep::run( rp_service_answer() );
+$entry = DemandReads::ledger()['entries'][7];
+rp_check( $stored && 'read' === $queue->read_state( 'post', 7 ) && DemandReads::READ === $entry['state'] && 0 === $entry['attempts'], 'the engine respects the other driver’s finished extraction without charging an attempt' );
+
+$queue = rp_site( true );
+$read = rp_engine_source( $queue );
+$now = EngineLock::now();
+EngineLock::$clock = static function () use ( &$now ): int { return $now; };
+EngineStep::run();
+for ( $attempt = 0; $attempt < DemandReads::MAX_ATTEMPTS; $attempt++ ) {
+	EngineStep::run( [ 'pages' => [ [ 'url' => get_permalink( 7 ), 'error' => 'http_500' ] ] ] );
+	$entry = DemandReads::ledger()['entries'][7];
+	if ( DemandReads::QUEUED === $entry['state'] ) {
+		$now = $entry['not_before'];
+		EngineStep::run();
+	}
+}
+$step = EngineStep::run();
+rp_check( 'dead' === $queue->read_state( 'post', 7 ) && 'http_500' === get_post_meta( $read, '_twp_fail_reason', true ) && 'done' === $step['state'] && 0 === $step['pending']['read'], 'repeated real read failures eventually terminate both the row and its ledger entry with a reason' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "EngineRefillPurposeTest: {$failures} assertion(s) failed\n" );

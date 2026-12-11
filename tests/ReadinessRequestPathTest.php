@@ -133,6 +133,57 @@ rrp_check( 'current' === TranslationReadiness::manifest_state( (int) $row['id'],
 $GLOBALS['wp_test_options_store']['translations']['style']['tone'] = 'formal';
 rrp_check( 'stale' === TranslationReadiness::manifest_state( (int) $row['id'], 'de' ), 'A changed tone still withdraws the record' );
 
+/* The plan counts what the passes will send: a group many pages share is one look-up, not one per page. */
+
+wp_test_reset( [ 'site' => [ 'id' => 'site', 'token' => 'secret' ] ] );
+$queue = new IndexQueue();
+foreach ( [ 'de', 'fr', 'lv' ] as $language ) {
+	for ( $page = 1; $page <= 60; $page++ ) {
+		$row    = rrp_done_row( $queue, $page, $language );
+		$items  = [];
+		$shared = [ 'header', 'footer' ];
+		foreach ( [ 'header', 'footer', 'body', 'aside' ] as $group ) {
+			$own     = in_array( $group, $shared, true ) ? '' : ':' . $row['id'];
+			$items[] = [
+				'groupId'       => $group,
+				'cache'         => [ 'hash' => hash( 'sha256', $language . ':' . $group . $own ) ],
+				'markerPayload' => '⟪item_0001⟫Text',
+			];
+		}
+		TranslationReadiness::record( (int) $row['id'], $language, $items );
+	}
+}
+$rows = $queue->list_rows();
+$planned = TranslationReadiness::batch_count( $rows );
+$asked   = [];
+$lookup  = static function ( string $language, array $hashes ) use ( &$asked ): array {
+	$asked[] = [ $language, count( $hashes ) ];
+	return [];
+};
+add_filter( 'translatewp_readiness_batches_per_pass', static fn (): int => 1000 );
+TranslationReadiness::refresh( $rows, 0, $lookup );
+remove_filter( 'translatewp_readiness_batches_per_pass' );
+rrp_check( 6 === $planned, 'Per language 122 distinct groups are two batches, six in all; counted by row it would have been eight, got ' . $planned );
+rrp_check( $planned === count( $asked ), 'The plan says ' . $planned . ' batches and the sweep sent ' . count( $asked ) );
+rrp_check( 366 === array_sum( array_column( $asked, 1 ) ), 'The sweep asked about each distinct group once, got ' . array_sum( array_column( $asked, 1 ) ) );
+
+/* With proven groups left out of the look-ups, they are left out of the plan too. */
+
+$prove = static function ( string $language, array $hashes ): array {
+	return array_fill_keys( $hashes, '⟪item_0001⟫Texte' );
+};
+add_filter( 'translatewp_readiness_batches_per_pass', static fn (): int => 1000 );
+TranslationReadiness::refresh( $rows, 0, $prove );
+remove_filter( 'translatewp_readiness_batches_per_pass' );
+add_filter( 'translatewp_readiness_skip_proven', static fn (): bool => true );
+$asked = [];
+rrp_check( 0 === TranslationReadiness::batch_count( $rows ), 'Nothing proven is left to plan, got ' . TranslationReadiness::batch_count( $rows ) );
+add_filter( 'translatewp_readiness_batches_per_pass', static fn (): int => 1000 );
+TranslationReadiness::refresh( $rows, 0, $lookup );
+rrp_check( [] === $asked, 'and the sweep asks about nothing' );
+remove_filter( 'translatewp_readiness_batches_per_pass' );
+remove_filter( 'translatewp_readiness_skip_proven' );
+
 if ( 0 === $failures ) {
 	echo "ReadinessRequestPathTest: all assertions passed\n";
 }
