@@ -137,7 +137,7 @@ function routes( array ...$sets ): array {
 
 const EDIT_ROUTES        = [ 'Admin POST create-lexicon-term', 'Admin GET get-lexicon-terms', 'Admin GET get-lexicon-categories' ];
 const RETRANSLATE_ROUTES = [ 'Admin GET retranslation-estimate', 'Indexing POST retranslate-page', 'Indexing POST retranslate-all', 'KeepWarmEndpoints POST apply-lexicon-now', 'KeepWarmEndpoints POST apply-localizer-now' ];
-const SETTINGS_ROUTES    = [ 'Admin GET get-post-types', 'Admin GET get-roles', 'Admin GET get-data', 'Admin POST update-data', 'Admin GET settings-revision', 'Admin POST switcher-position', 'KeepWarmEndpoints GET stale-translations' ];
+const SETTINGS_ROUTES    = [ 'Admin GET get-post-types', 'Admin GET get-data', 'Admin POST update-data', 'Admin GET settings-revision', 'Admin POST switcher-position', 'KeepWarmEndpoints GET stale-translations' ];
 const LEXICON_ROUTES     = [ 'Admin POST create-lexicon-term', 'Admin POST update-lexicon-term', 'Admin POST delete-lexicon-term', 'Admin GET get-lexicon-terms', 'Admin GET get-lexicon-categories', 'Admin GET get-data', 'KeepWarmEndpoints GET stale-translations', 'LexiconCandidates POST lexicon-candidates/scan', 'LexiconCandidates GET lexicon-candidates/scan', 'LexiconCandidates GET lexicon-candidates', 'LexiconCandidates POST lexicon-candidates/action' ];
 
 /**

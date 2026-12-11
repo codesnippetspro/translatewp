@@ -76,14 +76,6 @@ class Admin extends BaseApiEndpoints {
         );
         $get_post_types->useMiddleware( $cors );
 
-        $get_roles = new GetEndpoint(
-            $this->namespace,
-            'get-roles',
-            [ $this, 'get_roles' ],
-            [ $this, 'settings_permissions_check' ]
-        );
-        $get_roles->useMiddleware( $cors );
-
         $get_data = new GetEndpoint(
             $this->namespace,
             'get-data',
@@ -190,7 +182,6 @@ class Admin extends BaseApiEndpoints {
 			$switcher_position,
 			$service_blocked,
             $get_post_types,
-            $get_roles,
             $get_data,
             $update_data,
             $create_lexicon_term,
@@ -255,10 +246,6 @@ class Admin extends BaseApiEndpoints {
 
     public function get_post_types( $request ) {
         return get_post_types( [ 'public' => true ], 'objects' );
-    }
-
-    public function get_roles( $request ) {
-        return \TranslateWP\Components\Audience::role_names();
     }
 
     public function get_data( $request ) {
