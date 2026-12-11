@@ -41,8 +41,7 @@ class QuotaHandoff {
 
 	/**
 	 * Whether the handoff is on now: switched on by a quota refusal and not
-	 * yet past the quota window's end. Without a known end the switch holds
-	 * for an hour, then the next refusal or success decides again.
+	 * yet past the quota window's end.
 	 */
 	public static function is_active(): bool {
 		$state = self::state();

@@ -3,15 +3,13 @@
 namespace TranslateWP\Components;
 
 /**
- * CPT-backed store for the warm-up index queue (spec C3 pinned shape: queue
- * table or CPT rows; this is the CPT variant, core APIs only, except the
- * batched bulk delete in delete_all(), see CleanupInventory, and the
- * snapshot read in load_snapshot()).
+ * CPT-backed store for the index queue (core APIs only, except the batched
+ * bulk delete in delete_all(), see CleanupInventory, and the snapshot read
+ * in load_snapshot()).
  * Rows are unique per (object_type, object_id, language) and move
  * extract → push → done, with a retry cap that dead-letters instead of
  * looping forever. Claim transitions are read-modify-write through the
- * posts API; the rare double-claim is harmless because the proxy dedupe
- * and the remote API both dedupe pushed segments.
+ * posts API.
  */
 class IndexQueue {
 
@@ -812,8 +810,7 @@ class IndexQueue {
 	}
 
 	/**
-	 * Claim exactly the given pending rows (D61 inline fast-path: only the
-	 * requesting visitor's own segments, never a full tick).
+	 * Claim exactly the given pending rows, never a full tick.
 	 */
 	public function claim_rows( array $ids ): array {
 		$claimed = [];

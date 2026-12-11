@@ -5,9 +5,7 @@ namespace TranslateWP\Components;
 /**
  * After work is queued, the site asks itself to run the next drain
  * batch right away with a non-blocking request to its own REST route, so a
- * site whose scheduled tasks never fire still starts within seconds. The
- * request is signed with the site's credential key and is fresh for a short
- * window; the route runs one bounded batch under a lock.
+ * site whose scheduled tasks never fire still starts within seconds.
  */
 class LoopbackKick {
 

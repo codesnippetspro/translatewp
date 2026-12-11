@@ -12,11 +12,9 @@ namespace TranslateWP\Components;
  */
 class CrawlerTranslation {
 
-	// The service takes at most this many fingerprints in one lookup.
 	private const LOOKUP_BATCH_SIZE = 100;
 
-	// A complete answer is reused this long; an incomplete one only briefly,
-	// so a burst of crawler requests does not spend the lookup rate limit.
+	// A complete answer is reused longer than an incomplete one.
 	private const COMPLETE_TTL   = 600;
 	private const INCOMPLETE_TTL = 60;
 

@@ -178,14 +178,7 @@ class Sites {
     }
 
     /**
-     * Previous-site claim. When the site already holds credentials, the
-     * reconnect redirect carries the previous site id and a signature over the
-     * previous site id, the current canonical address and a timestamp, made
-     * with the held token. The service verifies it against that site's secret
-     * and, on owner approval, re-references the same site row; a site it does
-     * not recognise for the account falls through to a plain new-site connect.
-     * The parameter names live in one place so the contract can be adjusted
-     * without touching the connect flow.
+     * Claim parameters for reconnecting a previously connected site.
      *
      * @return array<string,string> Claim parameters, or an empty array when
      *                               there is no previous site to claim.
@@ -215,11 +208,9 @@ class Sites {
     }
 
     /**
-     * Canonical address the service signs, per the connect contract: the host
-     * with a leading www removed and the port kept, then the path and query
-     * with trailing slashes stripped and the scheme dropped. The plugin sends
-     * the full new home URL in the claim; the service canonicalises it the same
-     * way to check the signature.
+     * Canonical address used in the claim signature: the host with a leading
+     * www removed and the port kept, then the path and query with trailing
+     * slashes stripped and the scheme dropped.
      */
     public static function canonical_claim_url( string $url ): string {
         $parts = wp_parse_url( $url );

@@ -139,8 +139,7 @@ export class Translator
     }
 
     /**
-     * Translates a batch of entries, returning translated copies
-     * Batching is the right primitive here; real APIs charge per character and have rate limits, so we want to group calls
+     * Translates a batch of entries, returning translated copies.
      *
      * @param {TranslatableEntry[]}             entries
      * @returns {Promise<TranslatableEntry[]>}          Translated copies of all entries
