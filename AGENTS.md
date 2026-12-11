@@ -262,8 +262,7 @@ sandbox and pass outside it are sandbox artifacts.
 
 ## Pull requests
 
-Factual and professional: what changed and how it was verified. No narrative
-reasoning, no architectural rationale, no record of the deliberation.
+Factual: what changed and how it was verified.
 
 ## Docs
 
