@@ -3,8 +3,7 @@
 declare(strict_types=1);
 
 // The first translation of a spine page is not counted against the allowance. The service decides that; the site's part is
-// to send its spine catalog with its languages, to tell the service when it holds a pushed spine page's translation
-// unchanged (whatever kind of job carried it), and to keep spine work that the service hands back waiting on its own.
+// to send its spine catalog with its languages and to keep spine work that the service hands back waiting on its own.
 
 use TranslateWP\Components\DemandReads;
 use TranslateWP\Components\EngineLock;
@@ -13,8 +12,6 @@ use TranslateWP\Components\Options;
 use TranslateWP\Components\ReadinessBudget;
 use TranslateWP\Components\SiteConnection;
 use TranslateWP\Components\SiteLanguageSync;
-use TranslateWP\Components\SpinePublication;
-use TranslateWP\Components\TranslationFingerprint;
 use TranslateWP\Components\TranslationStore;
 use TranslateWP\Functionality\Indexer;
 use TranslateWP\Functionality\TranslationStoreSync;
@@ -22,16 +19,8 @@ use TranslateWP\Functionality\TranslationStoreSync;
 require dirname( __DIR__ ) . '/vendor/autoload.php';
 require_once __DIR__ . '/wp-test-stubs.php';
 
-if ( ! function_exists( 'get_post_modified_time' ) ) {
-	function get_post_modified_time( $format = 'U', $gmt = false, $post = null ) {
-		return $GLOBALS['wp_test_post_modified'][ (int) $post ] ?? 0;
-	}
-}
-
-const SF_SITE    = '00000000-0000-4000-8000-000000000001';
-const SF_JOB     = '00000000-0000-4000-8000-000000000099';
-const SF_RECEIPT = '_twp_spine_receipt';
-const SF_PAGE_URL = 'https://example.com/p7/';
+const SF_SITE = '00000000-0000-4000-8000-000000000001';
+const SF_JOB  = '00000000-0000-4000-8000-000000000099';
 
 /** The queue with a clock the test can move ahead, to let a hold run out. */
 class SfQueue extends IndexQueue {
@@ -61,36 +50,9 @@ function sf_site( bool $lane = true ): IndexQueue {
 	DemandReads::$queue                      = $queue;
 	$GLOBALS['wp_test_remote_posts']         = [];
 	$GLOBALS['wp_test_remote_puts']          = [];
-	$GLOBALS['wp_test_post_modified']        = [];
 	$GLOBALS['wp_test_spine_catalog_refused'] = false;
-	$GLOBALS['wp_test_spine_settled']        = true;
-	$GLOBALS['wp_test_spine_outage']         = '';
-	unset( $GLOBALS['wp_test_spine_response'] );
 
 	return $queue;
-}
-
-/** A published page the store can keep translations under. */
-function sf_page(): int {
-	return (int) wp_insert_post( [ 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Seven' ] );
-}
-
-/** A catalog page pushed as ordinary warm-up whose translation is stored, so its receipt is ready to send: [ row id, page id ]. */
-function sf_stored_catalog_page( IndexQueue $queue ): array {
-	$page = sf_catalog_page();
-	$id   = (int) $queue->enqueue_push( sf_row( $page, '', 'page', SF_PAGE_URL ) );
-	sf_drain( $queue );
-	TranslationStore::resolve_pending( SF_PAGE_URL, $page, 'fr', sf_lookup() );
-
-	return [ $id, $page ];
-}
-
-/** A published page that is in the spine catalog the service holds. */
-function sf_catalog_page(): int {
-	$page = sf_page();
-	SpinePublication::remember_catalog( [ [ 'key' => 'post:page:' . $page, 'pageUrl' => SF_PAGE_URL ] ] );
-
-	return $page;
 }
 
 function sf_row( int $id, string $purpose = '', string $type = 'page', string $url = '' ): array {
@@ -120,18 +82,6 @@ function sf_waiting( IndexQueue $queue ): int {
 
 function sf_drain( IndexQueue $queue ): array {
 	return ( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
-}
-
-/** The translations the service would hold for everything pushed so far: each pushed payload, marked as translated. */
-function sf_lookup(): callable {
-	$translated = [];
-	foreach ( $GLOBALS['wp_test_remote_posts'] as $request ) {
-		foreach ( $request['body']['items'] ?? [] as $item ) {
-			$translated[ (string) ( $item['cache']['hash'] ?? '' ) ] = $item['markerPayload'] . ' (fr)';
-		}
-	}
-
-	return static fn( string $locale, array $hashes ): array => array_intersect_key( $translated, array_flip( $hashes ) );
 }
 
 function sf_pause(): array {
@@ -277,207 +227,55 @@ $result = $indexer->drain_tick( 8.0 );
 sf_check( 0 === $queue->spine_hold()['until'] && 'allowance_hold' === $queue->row_hold( $rows[51] )['reason'], 'the page waits on its own' );
 sf_check( 1 === $result['processed'] && 'done' === get_post_meta( $other[52], '_twp_status', true ), 'and a page that is still free to go is pushed: ' . wp_json_encode( $result ) );
 
-// --- The catalog goes with the languages and is kept only when the service took it ---
+// --- The main pages are stored as soon as their translations exist; other pages wait for the usual back-fill ---
+foreach ( [ 'spine', '' ] as $purpose ) {
+	$queue = sf_site();
+	new TranslationStoreSync( 'translatewp', '1.0' );
+	$GLOBALS['wp_test_scheduled'][ TranslationStoreSync::BACKFILL_HOOK ] = time() + 600;
+	$page = (int) wp_insert_post( [ 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Seven' ] );
+	$queue->enqueue_push( sf_row( $page, $purpose, 'page', 'https://example.com/p7/' ) );
+	$pushed = sf_drain( $queue );
+	$when   = (int) wp_next_scheduled( TranslationStoreSync::BACKFILL_HOOK );
+	sf_check( 1 === $pushed['processed'], "the $purpose page is pushed: " . wp_json_encode( $pushed ) );
+	if ( 'spine' === $purpose ) {
+		sf_check( $when <= time(), 'a pushed main page brings the back-fill forward to now, got ' . ( $when - time() ) );
+	} else {
+		sf_check( time() + 600 === $when, 'an ordinary page leaves a planned back-fill where it is' );
+	}
+}
+
+// --- The catalog goes with the languages, and a service that does not take it still gets the languages ---
 sf_site();
 SiteLanguageSync::sync_active_languages();
 $put = $GLOBALS['wp_test_remote_puts'][0]['body'] ?? [];
 sf_check( 1 === count( $GLOBALS['wp_test_remote_puts'] ) && [ 'en', 'fr' ] === ( $put['languages'] ?? null ) && is_array( $put['spineSources'] ?? null ) && [] !== $put['spineSources'], 'the languages are sent with the spine catalog: ' . wp_json_encode( $put ) );
 $home = $put['spineSources'][0] ?? [];
 sf_check( 'route:' . hash( 'sha256', '/' ) === ( $home['key'] ?? '' ) && 'https://example.com/' === ( $home['pageUrl'] ?? '' ), 'a site with no static front page lists its home page first: ' . wp_json_encode( $home ) );
-sf_check( $home['key'] === SpinePublication::source_key( 'https://example.com/?lang=fr' ) && '' === SpinePublication::source_key( 'https://example.com/deep/' ), 'the kept catalog names the source of a page by its address, in any language' );
 
 sf_site();
-SpinePublication::remember_catalog( [ [ 'key' => 'post:page:7', 'pageUrl' => SF_PAGE_URL ] ] );
 $GLOBALS['wp_test_spine_catalog_refused'] = true;
 sf_check( SiteLanguageSync::sync_active_languages(), 'a service that takes no catalog still gets the languages' );
 $puts = $GLOBALS['wp_test_remote_puts'];
 sf_check( 2 === count( $puts ) && isset( $puts[0]['body']['spineSources'] ) && [ 'languages' => [ 'en', 'fr' ] ] === $puts[1]['body'], 'the languages are sent again, alone: ' . wp_json_encode( array_column( $puts, 'body' ) ) );
-sf_check( '' === SpinePublication::source_key( 'https://example.com/p7/' ), 'and no catalog is kept, so no receipt is sent for one the service never stored' );
 
-// --- The receipt: any job on the service's own model that pushed a catalog page gets one; it is sent only once the page is stored ---
-$queue = sf_site( false );
-new TranslationStoreSync( 'translatewp', '1.0' );
-$page       = sf_catalog_page();
-$in_catalog = (int) $queue->enqueue_push( sf_row( $page, '', 'page', SF_PAGE_URL ) );
-$outside    = (int) $queue->enqueue_push( sf_row( sf_page() ) );
-sf_drain( $queue );
-$receipt = get_post_meta( $in_catalog, SF_RECEIPT, true );
-sf_check( is_array( $receipt ) && SF_JOB === $receipt['job_id'] && 'post:page:' . $page === $receipt['key'] && 'fr' === $receipt['locale'] && [] !== $receipt['hashes'], 'an ordinary warm-up push of a catalog page keeps a receipt: ' . wp_json_encode( $receipt ) );
-sf_check( '' === get_post_meta( $outside, SF_RECEIPT, true ), 'a page outside the catalog keeps none' );
-sf_check( SpinePublication::report() > 0 && [] === sf_posts( '/v1/site/spine-publication' ) && is_array( get_post_meta( $in_catalog, SF_RECEIPT, true ) ), 'nothing is reported while the translation is not stored here, and the receipt waits' );
-TranslationStore::resolve_pending( SF_PAGE_URL, $page, 'fr', sf_lookup() );
-SpinePublication::report();
-$sent = sf_posts( '/v1/site/spine-publication' );
-sf_check( 1 === count( $sent ) && [ 'jobId' => SF_JOB, 'sourceKey' => 'post:page:' . $page, 'language' => 'fr' ] === $sent[0]['body'], 'once every pushed segment is stored the receipt is sent: ' . wp_json_encode( $sent ) );
-sf_check( '' === get_post_meta( $in_catalog, SF_RECEIPT, true ) && 0 === SpinePublication::report(), 'a settled receipt is forgotten' );
-
-// --- A visitor's page gets its receipt by its address ---
-$queue = sf_site( false );
-new TranslationStoreSync( 'translatewp', '1.0' );
-$page = sf_catalog_page();
-$miss = sf_row( 123456789, '', 'miss' );
-$miss['url'] = 'https://example.com/p7';
-$items       = json_decode( $miss['payload'], true );
-$items[0]['cache'] = [ 'siteId' => SF_SITE, 'hash' => str_repeat( 'a', 64 ) ];
-$miss_id     = (int) $queue->enqueue_miss_page( $miss, $items );
-sf_drain( $queue );
-$receipt = get_post_meta( $miss_id, SF_RECEIPT, true );
-sf_check( is_array( $receipt ) && 'post:page:' . $page === $receipt['key'] && 0 === $receipt['store_id'], 'a visitor row for a catalog page keeps a receipt for that page: ' . wp_json_encode( $receipt ) );
-TranslationStore::resolve_pending( 'https://example.com/p7', 0, 'fr', sf_lookup() );
-SpinePublication::report();
-sf_check( 1 === count( sf_posts( '/v1/site/spine-publication' ) ), 'and it is sent when the visitor\'s segments are stored' );
-
-// --- No receipt for work on the site's own key or for a forced retranslation ---
-$queue = sf_site( false );
-new TranslationStoreSync( 'translatewp', '1.0' );
-$page    = sf_catalog_page();
-$own_key = static fn( array $body ): array => $body + [ 'byok' => [ [ 'provider' => 'openai', 'modelId' => 'gpt-5-mini', 'apiKey' => 'sk-test' ] ] ];
-add_filter( 'translatewp_translation_batch_request_body', $own_key );
-$id = (int) $queue->enqueue_push( sf_row( $page, '', 'page', SF_PAGE_URL ) );
-sf_drain( $queue );
-sf_check( 'done' === get_post_meta( $id, '_twp_status', true ) && '' === get_post_meta( $id, SF_RECEIPT, true ), 'a push on the site\'s own key keeps no receipt' );
-remove_filter( 'translatewp_translation_batch_request_body', $own_key );
-
-// --- A receipt is dropped, unsent, when the page changed or the language is gone ---
-foreach ( [ 'edited', 'language removed' ] as $case ) {
-	$queue = sf_site( false );
-	new TranslationStoreSync( 'translatewp', '1.0' );
-	$page = sf_catalog_page();
-	$id   = (int) $queue->enqueue_push( sf_row( $page, '', 'page', SF_PAGE_URL ) );
-	sf_drain( $queue );
-	TranslationStore::resolve_pending( SF_PAGE_URL, $page, 'fr', sf_lookup() );
-	if ( 'edited' === $case ) {
-		$GLOBALS['wp_test_post_modified'][ $page ] = time() + 60;
-	} else {
-		Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ] ] );
-	}
-	sf_check( is_array( get_post_meta( $id, SF_RECEIPT, true ) ), "a receipt was kept ($case)" );
-	SpinePublication::report();
-	sf_check( [] === sf_posts( '/v1/site/spine-publication' ) && '' === get_post_meta( $id, SF_RECEIPT, true ), "the receipt is dropped without being sent ($case)" );
-}
-
-// --- Only an answer ends a receipt: a refusal ends it, a request that fails or a ledger that cannot be read does not ---
-$queue = sf_site( false );
-new TranslationStoreSync( 'translatewp', '1.0' );
-[ $id ] = sf_stored_catalog_page( $queue );
-$GLOBALS['wp_test_spine_settled'] = false;
-SpinePublication::report();
-SpinePublication::report();
-sf_check( 1 === count( sf_posts( '/v1/site/spine-publication' ) ) && '' === get_post_meta( $id, SF_RECEIPT, true ), 'a receipt the service refuses is answered and is not sent again' );
-
-$queue = sf_site( false );
-new TranslationStoreSync( 'translatewp', '1.0' );
-[ $id ] = sf_stored_catalog_page( $queue );
-$GLOBALS['wp_test_spine_outage'] = 'unreadable';
-SpinePublication::report();
-SpinePublication::report();
-sf_check( 1 === count( sf_posts( '/v1/site/spine-publication' ) ) && '' === get_post_meta( $id, SF_RECEIPT, true ), 'nor is a receipt the service says it cannot read' );
-
-foreach ( [ 'transport', 'ledger' ] as $outage ) {
-	$queue = sf_site( false );
-	new TranslationStoreSync( 'translatewp', '1.0' );
-	[ $id, $page ]                    = sf_stored_catalog_page( $queue );
-	$GLOBALS['wp_test_spine_outage'] = $outage;
-	for ( $look = 0; $look < 5; $look++ ) {
-		SpinePublication::report();
-	}
-	sf_check( 5 === count( sf_posts( '/v1/site/spine-publication' ) ) && is_array( get_post_meta( $id, SF_RECEIPT, true ) ), "five failed requests do not lose the receipt ($outage)" );
-	for ( $look = 0; $look < 20; $look++ ) {
-		$next = SpinePublication::report();
-	}
-	$due = (int) get_post_meta( $id, '_twp_spine_receipt_due', true );
-	sf_check( 6 === count( sf_posts( '/v1/site/spine-publication' ) ) && is_array( get_post_meta( $id, SF_RECEIPT, true ) ), "after the first looks it is still kept, and is no longer sent on every pass ($outage): " . count( sf_posts( '/v1/site/spine-publication' ) ) );
-	sf_check( $due >= time() + 290 && $due <= time() + 300 && $next >= 290 && $next <= 300, "its next look is five minutes away and the next pass is planned for then ($outage), got " . ( $due - time() ) . ' and ' . $next );
-	update_post_meta( $id, '_twp_spine_receipt_due', time() - 1 );
-	SpinePublication::report();
-	$due = (int) get_post_meta( $id, '_twp_spine_receipt_due', true );
-	sf_check( 7 === count( sf_posts( '/v1/site/spine-publication' ) ) && $due >= time() + 590 && $due <= time() + 600, "each failed look doubles the wait ($outage), got " . ( $due - time() ) );
-	update_post_meta( $id, '_twp_spine_receipt', array_replace( get_post_meta( $id, SF_RECEIPT, true ), [ 'attempts' => 400 ] ) );
-	update_post_meta( $id, '_twp_spine_receipt_due', time() - 1 );
-	SpinePublication::report();
-	$due = (int) get_post_meta( $id, '_twp_spine_receipt_due', true );
-	sf_check( is_array( get_post_meta( $id, SF_RECEIPT, true ) ) && $due > time() + 21000 && $due <= time() + 21600, "however often it failed it is kept, and looked at every six hours at the least ($outage)" );
-	$GLOBALS['wp_test_spine_outage'] = '';
-	update_post_meta( $id, '_twp_spine_receipt_due', time() - 1 );
-	$next = SpinePublication::report();
-	$sent = sf_posts( '/v1/site/spine-publication' );
-	sf_check( 9 === count( $sent ) && [ 'jobId' => SF_JOB, 'sourceKey' => 'post:page:' . $page, 'language' => 'fr' ] === end( $sent )['body'] && '' === get_post_meta( $id, SF_RECEIPT, true ) && 0 === $next, "when the service answers again the receipt is sent and settled ($outage)" );
-}
-
-// --- An answer that does not say settled or refused in the service's own terms is no answer: the receipt stays owed ---
-$not_answers = [
-	'an empty success'                     => [ 200, '{}' ],
-	'a page that is not the service'       => [ 200, '<html>Temporary service interruption</html>' ],
-	'a success with a settled that is not yes or no' => [ 200, '{"settled":"true"}' ],
-	'a success with no settled at all'     => [ 200, '{"ok":true}' ],
-	'a refusal that is not the service\'s' => [ 400, '<html>Bad Request</html>' ],
-	'a refusal with another code'          => [ 400, '{"error":"Bad","code":"something_else"}' ],
-	'a server error'                       => [ 500, '{"error":"Internal"}' ],
-];
-foreach ( $not_answers as $what => $response ) {
-	$queue = sf_site( false );
-	new TranslationStoreSync( 'translatewp', '1.0' );
-	[ $id, $page ]                     = sf_stored_catalog_page( $queue );
-	$GLOBALS['wp_test_spine_response'] = $response;
-	SpinePublication::report();
-	sf_check( is_array( get_post_meta( $id, SF_RECEIPT, true ) ) && 1 === ( get_post_meta( $id, SF_RECEIPT, true )['attempts'] ?? 0 ), "the receipt is kept after $what" );
-	unset( $GLOBALS['wp_test_spine_response'] );
-	SpinePublication::report();
-	$sent = sf_posts( '/v1/site/spine-publication' );
-	sf_check( 2 === count( $sent ) && '' === get_post_meta( $id, SF_RECEIPT, true ), "and is sent again and settled when the service answers ($what)" );
-}
-
-// --- A receipt whose translation can no longer arrive is not kept for ever ---
-$queue = sf_site( false );
-new TranslationStoreSync( 'translatewp', '1.0' );
-$page = sf_catalog_page();
-$id   = (int) $queue->enqueue_push( sf_row( $page, '', 'page', SF_PAGE_URL ) );
-sf_drain( $queue );
-TranslationStore::drop_pending( SF_PAGE_URL, $page, 'fr' );
-SpinePublication::report();
-sf_check( [] === sf_posts( '/v1/site/spine-publication' ) && '' === get_post_meta( $id, SF_RECEIPT, true ) && '' === get_post_meta( $id, '_twp_spine_receipt_due', true ), 'when the pushed segments are given up the receipt goes with them, unsent' );
-
-// --- Two jobs that pushed the same page can each prove what they pushed; a pair changed since proves nothing ---
+// --- A page with more segments than the store keeps waiting for is still stored whole; older waiting segments give way ---
 sf_site( false );
-$url   = 'https://example.com/p9/';
+$url        = 'https://example.com/p9/';
 $by_address = 0;
-$one   = [ 'hash' => str_repeat( '1', 64 ), 'markerPayload' => '⟪item_0001⟫First paragraph', 'kind' => 'text-flow' ];
-$two   = [ 'hash' => str_repeat( '2', 64 ), 'markerPayload' => '⟪item_0001⟫Second paragraph', 'kind' => 'text-flow' ];
-$known = [ $one['hash'] => '⟪item_0001⟫Premier paragraphe', $two['hash'] => '⟪item_0001⟫Deuxième paragraphe' ];
-$state = static fn( string $job, array $segments ): string => TranslationStore::spine_state( $url, $by_address, 'fr', $job, array_column( $segments, 'hash' ) );
-TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $one ], 'job-visitor' );
-TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $one, $two ], 'job-spine' );
-sf_check( 'waiting' === $state( 'job-spine', [ $one, $two ] ), 'nothing is proven before the translations are stored' );
-TranslationStore::resolve_pending( $url, $by_address, 'fr', static fn( string $locale, array $hashes ): array => array_intersect_key( $known, array_flip( $hashes ) ) );
-sf_check( 'applied' === $state( 'job-visitor', [ $one ] ), 'the first job proves its segment' );
-sf_check( 'applied' === $state( 'job-spine', [ $one, $two ] ), 'the second job proves both of its segments' );
-sf_check( 'gone' === $state( 'job-visitor', [ $one, $two ] ) && 'gone' === $state( 'job-other', [ $one ] ), 'a job proves only what it pushed' );
-TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $two ], 'job-spine' );
-sf_check( 'waiting' === $state( 'job-spine', [ $one, $two ] ), 'a job that pushes again keeps what it already proved and waits for the rest' );
-TranslationStore::resolve_pending( $url, $by_address, 'fr', static fn(): array => [ $two['hash'] => $known[ $two['hash'] ] ] );
-sf_check( 'applied' === $state( 'job-spine', [ $one, $two ] ), 'and proves it all when that arrives' );
-TranslationStore::forget_spine( $url, $by_address, 'fr', 'job-visitor' );
-sf_check( 'gone' === $state( 'job-visitor', [ $one ] ) && 'applied' === $state( 'job-spine', [ $one, $two ] ), 'forgetting one job leaves the other\'s proof' );
-$same_text = [ 'hash' => str_repeat( '3', 64 ), 'markerPayload' => $one['markerPayload'], 'kind' => 'attribute' ];
-TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $same_text ] );
-TranslationStore::resolve_pending( $url, $by_address, 'fr', static fn(): array => [ $same_text['hash'] => '⟪item_0001⟫Autre texte' ] );
-sf_check( 'gone' === $state( 'job-spine', [ $one, $two ] ), 'when the stored translation of a pushed text is replaced by other work, the push is no longer proven' );
-
-// --- A page with more segments than the store keeps waiting for is still stored and proven whole; older waiting segments give way ---
-sf_site( false );
-$earlier = [ 'hash' => str_repeat( 'e', 64 ), 'markerPayload' => '⟪item_0001⟫An earlier page text', 'kind' => 'text-flow' ];
-$large   = [];
-$answers = [];
+$earlier    = [ 'hash' => str_repeat( 'e', 64 ), 'markerPayload' => '⟪item_0001⟫An earlier page text', 'kind' => 'text-flow' ];
+$large      = [];
+$answers    = [ $earlier['hash'] => '⟪item_0001⟫Un texte antérieur' ];
 for ( $index = 0; $index < 130; $index++ ) {
 	$hash             = hash( 'sha256', 'large-' . $index );
 	$large[]          = [ 'hash' => $hash, 'markerPayload' => '⟪item_0001⟫Paragraph number ' . $index, 'kind' => 'text-flow' ];
 	$answers[ $hash ] = '⟪item_0001⟫Paragraphe ' . $index;
 }
-TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $earlier ], 'job-earlier' );
-TranslationStore::record_pending( $url, $by_address, 'fr', 'en', $large, 'job-large' );
-sf_check( 'gone' === $state( 'job-earlier', [ $earlier ] ) && 'waiting' === $state( 'job-large', $large ), 'the earlier push gives way and the large page waits for all of its own segments' );
+TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $earlier ] );
+TranslationStore::record_pending( $url, $by_address, 'fr', 'en', $large );
+sf_check( 130 === TranslationStore::pending_count( $url, 'fr' ), 'the earlier push gives way and the large page waits for all of its own segments' );
 TranslationStore::resolve_pending( $url, $by_address, 'fr', static fn( string $locale, array $hashes ): array => array_intersect_key( $answers, array_flip( $hashes ) ) );
-sf_check( 'applied' === $state( 'job-large', $large ) && 130 === count( TranslationStore::for_url( $url, 'fr' ) ), 'and proves them all once they are stored' );
+$map = TranslationStore::for_url( $url, 'fr' );
+sf_check( 130 === count( $map ) && ! isset( $map['An earlier page text'] ) && 0 === TranslationStore::pending_count( $url, 'fr' ), 'and every one of them is stored once it arrives' );
 
 // --- A result that arrives after the same text was asked for again does not replace what the later request stores ---
 sf_site( false );
@@ -486,19 +284,18 @@ $fresh = [ 'hash' => str_repeat( '5', 64 ), 'markerPayload' => '⟪item_0001⟫O
 $late  = static fn(): array => [ $old['hash'] => '⟪item_0001⟫Horaires (ancien)⟪item_0002⟫Fermé le lundi' ];
 TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ [ 'hash' => str_repeat( '6', 64 ), 'markerPayload' => '⟪item_0001⟫Opening hours' ] ] );
 TranslationStore::resolve_pending( $url, $by_address, 'fr', static fn(): array => [ str_repeat( '6', 64 ) => '⟪item_0001⟫Horaires' ] );
-TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $old ], 'job-old' );
-TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $fresh ], 'job-fresh' );
+TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $old ] );
+TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $fresh ] );
 TranslationStore::resolve_pending( $url, $by_address, 'fr', $late );
 $map = TranslationStore::for_url( $url, 'fr' );
 sf_check( 'Horaires' === ( $map['Opening hours'] ?? '' ), 'the late result does not replace the last good translation while the later request is still out, got ' . wp_json_encode( $map ) );
 sf_check( 'Fermé le lundi' === ( $map['Closed on Monday'] ?? '' ), 'the text nobody asked for again is still stored from it' );
-sf_check( 'gone' === $state( 'job-old', [ $old ] ), 'and the old job cannot prove a page it did not bring in full' );
 TranslationStore::resolve_pending( $url, $by_address, 'fr', static fn(): array => [ $fresh['hash'] => '⟪item_0001⟫Horaires d\'ouverture' ] );
-sf_check( 'Horaires d\'ouverture' === ( TranslationStore::for_url( $url, 'fr' )['Opening hours'] ?? '' ) && 'applied' === $state( 'job-fresh', [ $fresh ] ), 'the later request stores its translation and proves it' );
+sf_check( 'Horaires d\'ouverture' === ( TranslationStore::for_url( $url, 'fr' )['Opening hours'] ?? '' ), 'the later request stores its translation' );
 
 sf_site( false );
-TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $old ], 'job-old' );
-TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $fresh ], 'job-fresh' );
+TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $old ] );
+TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $fresh ] );
 TranslationStore::resolve_pending( $url, $by_address, 'fr', static fn(): array => [ $fresh['hash'] => '⟪item_0001⟫Horaires d\'ouverture' ] );
 TranslationStore::resolve_pending( $url, $by_address, 'fr', $late );
 sf_check( 'Horaires d\'ouverture' === ( TranslationStore::for_url( $url, 'fr' )['Opening hours'] ?? '' ), 'nor does it replace the later translation once that is stored' );
@@ -509,40 +306,6 @@ TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $fresh ] );
 TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $old ] );
 TranslationStore::resolve_pending( $url, $by_address, 'fr', static fn(): array => [ $fresh['hash'] => '⟪item_0001⟫Horaires d\'ouverture' ] + $late() );
 sf_check( 'Horaires (ancien)' === ( TranslationStore::for_url( $url, 'fr' )['Opening hours'] ?? '' ), 'a hash asked for again while it is still awaited is the current request again: its result is stored and the one in between is not, got ' . wp_json_encode( TranslationStore::for_url( $url, 'fr' ) ) );
-
-// --- The same text in two places of one push: one request, and the job proves the page with either translation ---
-sf_site( false );
-$button = [ 'hash' => str_repeat( '7', 64 ), 'markerPayload' => '⟪item_0001⟫Read more', 'kind' => 'text-flow' ];
-$link   = [ 'hash' => str_repeat( '8', 64 ), 'markerPayload' => '⟪item_0001⟫Read more', 'kind' => 'attribute' ];
-TranslationStore::record_pending( $url, $by_address, 'fr', 'en', [ $button, $link ], 'job-spine' );
-TranslationStore::resolve_pending( $url, $by_address, 'fr', static fn(): array => [ $button['hash'] => '⟪item_0001⟫Lire la suite', $link['hash'] => '⟪item_0001⟫En savoir plus' ] );
-sf_check( 'applied' === $state( 'job-spine', [ $button, $link ] ), 'two results for one text in one push do not undo each other\'s proof' );
-
-// --- A page with an address wording: the wording is kept in the address store and proven there ---
-$queue = sf_site( false );
-new TranslationStoreSync( 'translatewp', '1.0' );
-$page    = sf_catalog_page();
-$row     = sf_row( $page, '', 'page', SF_PAGE_URL );
-$items   = json_decode( $row['payload'], true );
-$items[] = [ 'groupId' => 'address', 'markerPayload' => '⟪item_0001⟫Seven', 'contextKey' => 'address', 'contextKind' => TranslationFingerprint::CONTEXT_KIND_ADDRESS ];
-$id      = (int) $queue->enqueue_push( array_merge( $row, [ 'payload' => wp_json_encode( $items ) ] ) );
-sf_drain( $queue );
-$receipt = get_post_meta( $id, SF_RECEIPT, true );
-TranslationStore::resolve_pending( SF_PAGE_URL, $page, 'fr', sf_lookup() );
-sf_check( 'Seven (fr)' === TranslationStore::translated_address( '', 'Seven', SF_PAGE_URL, 'fr', $page ) && ! isset( TranslationStore::for_url( SF_PAGE_URL, 'fr', $page )['Seven'] ), 'the address wording is stored as an address, not as page text' );
-sf_check( is_array( $receipt ) && count( $receipt['hashes'] ) >= count( $items ) && 'applied' === TranslationStore::spine_state( SF_PAGE_URL, $page, 'fr', SF_JOB, $receipt['hashes'] ), 'and the job proves every pushed segment, the address among them' );
-SpinePublication::report();
-sf_check( 1 === count( sf_posts( '/v1/site/spine-publication' ) ) && '' === get_post_meta( $id, SF_RECEIPT, true ), 'so the receipt of a page with an address is sent' );
-
-$queue = sf_site( false );
-new TranslationStoreSync( 'translatewp', '1.0' );
-$page = sf_catalog_page();
-$id   = (int) $queue->enqueue_push( array_merge( $row, [ 'object_id' => $page, 'payload' => wp_json_encode( $items ) ] ) );
-sf_drain( $queue );
-$partial = sf_lookup();
-TranslationStore::resolve_pending( SF_PAGE_URL, $page, 'fr', static fn( string $locale, array $hashes ): array => array_slice( $partial( $locale, $hashes ), 0, 1, true ) );
-SpinePublication::report();
-sf_check( [] === sf_posts( '/v1/site/spine-publication' ) && is_array( get_post_meta( $id, SF_RECEIPT, true ) ), 'a page whose address has not arrived is not reported as stored' );
 
 // --- A copy proves where it came from with a key derived from the old credential, bound to this one exchange ---
 sf_site();

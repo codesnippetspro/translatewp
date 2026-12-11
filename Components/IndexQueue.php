@@ -1663,7 +1663,6 @@ class IndexQueue {
 			'page_title'  => $this->stored_title( $post_id ),
 			'priority'    => (int) $this->meta( $post_id, self::META_PRIORITY ),
 			'items'       => is_array( $items ) ? array_values( array_filter( $items, 'is_array' ) ) : [],
-			'read_at'     => (int) $this->meta( $post_id, self::META_UPDATED_AT ),
 		];
 	}
 
@@ -2963,7 +2962,7 @@ class IndexQueue {
 		return $ids;
 	}
 
-	public function row_status( int $post_id ): string {
+	private function row_status( int $post_id ): string {
 		return (string) $this->meta( $post_id, self::META_STATUS );
 	}
 }

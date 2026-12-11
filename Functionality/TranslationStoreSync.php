@@ -4,7 +4,6 @@ namespace TranslateWP\Functionality;
 
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\SiteConnection;
-use TranslateWP\Components\SpinePublication;
 use TranslateWP\Components\TranslationStore;
 
 /**
@@ -148,13 +147,9 @@ class TranslationStoreSync {
 				];
 			}
 
-			$job_id = (string) ( $row['spine_job_id'] ?? '' );
-			if ( $segments && TranslationStore::record_pending( $url, $object_id, $language, $source_lang, $segments, $job_id ) ) {
+			if ( $segments && TranslationStore::record_pending( $url, $object_id, $language, $source_lang, $segments ) ) {
 				$recorded = true;
-				if ( '' !== $job_id ) {
-					SpinePublication::track( $row, $object_id, $language, array_column( $segments, 'hash' ) );
-					$spine = true;
-				}
+				$spine    = $spine || Indexer::SPINE_PURPOSE === (string) ( $row['purpose'] ?? '' );
 
 				if ( ! empty( $row['retranslate'] ) ) {
 					TranslationStore::hold_overwrite( $url, $object_id, $language, self::OVERWRITE_HOLD_SECONDS );
@@ -162,8 +157,15 @@ class TranslationStoreSync {
 			}
 		}
 
-		if ( $recorded ) {
-			self::schedule_backfill( $spine ? 0 : self::BACKFILL_DELAY_SECONDS );
+		if ( $spine ) {
+			// The main pages are stored as soon as their translations exist: a later planned back-fill is brought forward.
+			$planned = wp_next_scheduled( self::BACKFILL_HOOK );
+			if ( false !== $planned && (int) $planned > time() ) {
+				wp_unschedule_event( (int) $planned, self::BACKFILL_HOOK );
+			}
+			self::schedule_backfill( 0 );
+		} elseif ( $recorded ) {
+			self::schedule_backfill( self::BACKFILL_DELAY_SECONDS );
 		}
 	}
 
@@ -179,11 +181,8 @@ class TranslationStoreSync {
 		$reschedule = max( 0, (int) apply_filters( 'translatewp_store_backfill_reschedule', self::BACKFILL_RESCHEDULE_SECONDS ) );
 
 		$result = TranslationStore::run_backfill_batch( $batch );
-		$receipt_due = SpinePublication::report();
 		if ( $result['remaining'] > 0 ) {
-			self::schedule_backfill( $receipt_due > 0 ? min( $receipt_due, $reschedule ) : $reschedule );
-		} elseif ( $receipt_due > 0 ) {
-			self::schedule_backfill( $receipt_due );
+			self::schedule_backfill( $reschedule );
 		}
 	}
 

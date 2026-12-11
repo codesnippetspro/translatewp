@@ -13,7 +13,6 @@ use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\TranslationStore;
 use TranslateWP\Components\LoopbackKick;
 use TranslateWP\Components\SiteConnection;
-use TranslateWP\Components\SpinePublication;
 use TranslateWP\Components\SiteRequests;
 use TranslateWP\Components\Sites;
 use TranslateWP\Components\TranslationContext;
@@ -1457,14 +1456,6 @@ class Indexer {
 			$result['processed']++;
 		}
 
-		if ( ! $retranslate && empty( $job['own_key'] ) && empty( $batch_body['byok'] ) ) {
-			foreach ( $store_rows as &$store_row ) {
-				if ( empty( $store_row['retranslate'] ) && '' !== SpinePublication::source_key( (string) ( $store_row['url'] ?? '' ) ) ) {
-					$store_row['spine_job_id'] = $job_id;
-				}
-			}
-			unset( $store_row );
-		}
 		$this->announce_pushed_rows( $language, $store_rows );
 	}
 
@@ -1694,6 +1685,7 @@ class Indexer {
 			'object_type' => (string) ( $row['object_type'] ?? '' ),
 			'object_id'   => (int) ( $row['object_id'] ?? 0 ),
 			'retranslate' => $retranslate,
+			'purpose'     => $purpose,
 		];
 	}
 
@@ -1998,9 +1990,8 @@ class Indexer {
 		}
 
 		return [
-			'id'      => sanitize_text_field( (string) ( $response['jobId'] ?? '' ) ),
-			'own_key' => ! empty( $job_body['byok'] ),
-			'reason'  => '',
+			'id'     => sanitize_text_field( (string) ( $response['jobId'] ?? '' ) ),
+			'reason' => '',
 		];
 	}
 
