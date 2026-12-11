@@ -1,9 +1,4 @@
 <?php
-/**
- * The service learns the site's own language from each job and takes it out of
- * the languages the site saved: the job's source language must be the same
- * code as the default language in the saved list, whatever shape the locale has.
- */
 
 declare(strict_types=1);
 
