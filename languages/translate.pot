@@ -9,7 +9,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-12-12T10:10:28+00:00\n"
+"POT-Creation-Date: 2026-12-12T12:16:25+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.7.1\n"
 "X-Domain: translate\n"
@@ -42,19 +42,19 @@ msgstr ""
 msgid "Code Snippets"
 msgstr ""
 
-#: Components/AltTextNotice.php:49
+#: Components/AltTextNotice.php:47
 msgid "Image alt text translation is now part of TranslateWP Pro."
 msgstr ""
 
-#: Components/AltTextNotice.php:50
+#: Components/AltTextNotice.php:48
 msgid "From this version, image alt text on this site stays in its original language. Everything else keeps translating as before."
 msgstr ""
 
-#: Components/AltTextNotice.php:52
+#: Components/AltTextNotice.php:50
 msgid "See TranslateWP Pro"
 msgstr ""
 
-#: Components/AltTextNotice.php:54
+#: Components/AltTextNotice.php:52
 msgid "Open translation settings"
 msgstr ""
 
@@ -758,91 +758,91 @@ msgstr ""
 msgid "Your network admin manages %s for this site."
 msgstr ""
 
-#: Components/SiteConnection.php:1069
+#: Components/SiteConnection.php:1065
 msgid "Your site is connected. Translation is ready."
 msgstr ""
 
-#: Components/SiteConnection.php:1071
+#: Components/SiteConnection.php:1067
 msgid "Reconnected on the same account. Translation continues without interruption."
 msgstr ""
 
-#: Components/SiteConnection.php:1073
+#: Components/SiteConnection.php:1069
 msgid "Connection was not approved. Your site is still disconnected."
 msgstr ""
 
-#: Components/SiteConnection.php:1075
+#: Components/SiteConnection.php:1071
 msgid "The connection took too long. Connect again."
 msgstr ""
 
-#: Components/SiteConnection.php:1077
+#: Components/SiteConnection.php:1073
 msgid "The connection response was incomplete. Start connect again."
 msgstr ""
 
-#: Components/SiteConnection.php:1079
+#: Components/SiteConnection.php:1075
 msgid "The connection request was invalid. Start connect again."
 msgstr ""
 
-#: Components/SiteConnection.php:1081
+#: Components/SiteConnection.php:1077
 msgid "The connection code expired or was already used. Start connect again."
 msgstr ""
 
-#: Components/SiteConnection.php:1083
+#: Components/SiteConnection.php:1079
 msgid "This site is linked to another account. Disconnect it there or contact support."
 msgstr ""
 
-#: Components/SiteConnection.php:1085
+#: Components/SiteConnection.php:1081
 msgid "Another site in your account already uses this address. Remove that site from your sites list, then reconnect."
 msgstr ""
 
-#: Components/SiteConnection.php:1087
+#: Components/SiteConnection.php:1083
 msgid "Too many connection attempts. Wait a few minutes and try again."
 msgstr ""
 
-#: Components/SiteConnection.php:1089
+#: Components/SiteConnection.php:1085
 msgid "Connection is temporarily unavailable. Try again later."
 msgstr ""
 
-#: Components/SiteConnection.php:1091
+#: Components/SiteConnection.php:1087
 msgid "Connection could not be completed right now. Try again."
 msgstr ""
 
-#: Components/SiteConnection.php:1093
+#: Components/SiteConnection.php:1089
 msgid "You do not have permission to connect this site."
 msgstr ""
 
-#: Components/SiteConnection.php:1133
+#: Components/SiteConnection.php:1129
 #: build/admin.js:24
 #: build/setup.js:14
 msgid "The service no longer recognises this site's credentials. Reconnect it to keep it on the same account, or connect it as a new site if this is a copy."
 msgstr ""
 
-#: Components/SiteConnection.php:1135
+#: Components/SiteConnection.php:1131
 #: build/admin.js:25
 #: build/setup.js:15
 msgid "Reconnect this site"
 msgstr ""
 
-#: Components/SiteConnection.php:1137
+#: Components/SiteConnection.php:1133
 #: build/admin.js:25
 #: build/setup.js:15
 msgid "Connect as a new site"
 msgstr ""
 
 #. translators: 1: registered site address, 2: current site address
-#: Components/SiteConnection.php:1152
+#: Components/SiteConnection.php:1148
 msgid "The site address changed from %1$s to %2$s. Reconnect this site to keep it on the same account, or connect it as a new site. Translation keeps running until you choose."
 msgstr ""
 
-#: Components/SiteConnection.php:1164
+#: Components/SiteConnection.php:1160
 msgid "Connect your site to enable translation."
 msgstr ""
 
-#: Components/SiteConnection.php:1166
-#: Components/SiteConnection.php:1181
+#: Components/SiteConnection.php:1162
+#: Components/SiteConnection.php:1177
 msgid "Connect this site"
 msgstr ""
 
-#: Components/SiteConnection.php:1188
+#: Components/SiteConnection.php:1184
 #: build/admin.js:25
 #: build/setup.js:15
 msgid "Open your sites list"
@@ -872,7 +872,7 @@ msgstr ""
 msgid "The export did not finish, so no file was made. Try again."
 msgstr ""
 
-#: Components/TranslationProRetry.php:137
+#: Components/TranslationProRetry.php:136
 msgid "A Pro setting was not applied because this account is not on Pro."
 msgstr ""
 
@@ -1175,7 +1175,7 @@ msgstr ""
 msgid "Choose a slider value from 0 to 10."
 msgstr ""
 
-#: Functionality/Indexer.php:438
+#: Functionality/Indexer.php:436
 msgid "Page not found"
 msgstr ""
 
@@ -5538,9 +5538,9 @@ msgstr ""
 msgid "%1$s and %2$s"
 msgstr ""
 
-#. translators: %s: translator time, e.g. "4 weeks, 2 days and 4 hours".
+#. translators: %s: time saved, e.g. "4 weeks, 2 days and 4 hours".
 #: build/setup.js:26
-msgid "A translator would need about %s for this."
+msgid "You saved about %s."
 msgstr ""
 
 #: build/setup.js:26
