@@ -23,7 +23,7 @@ if ( LexiconRefresh::begin( [ 'plugin' ], [ 'fr' ] ) || null !== LexiconRefresh:
 update_option( LexiconRefresh::OPTION, [ 'id' => 'x', 'at' => 1, 'terms' => [ 'plugin' ], 'languages' => [ 'fr' ], 'state' => LexiconRefresh::WALKING, 'cursor' => 0, 'pages_seen' => 0, 'texts' => 0, 'pages' => 0, 'degraded' => false ], false );
 $before = serialize( $GLOBALS['wp_test_options_store'] );
 $answer = EngineStep::run( [], null, static fn (): array => [ 0, 0 ] );
-if ( 'done' !== $answer['state'] || 0 !== $answer['pending']['refill'] || serialize( $GLOBALS['wp_test_options_store'] ) !== $before ) {
+if ( 'paused' !== $answer['state'] || 'demand_reads_off' !== ( $answer['error']['code'] ?? '' ) || 0 !== $answer['pending']['refill'] || serialize( $GLOBALS['wp_test_options_store'] ) !== $before ) {
 	fwrite( STDERR, "FAIL: the engine walked a plan with the rollout off\n" );
 	$failed = true;
 }

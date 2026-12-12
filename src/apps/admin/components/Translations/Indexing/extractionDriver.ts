@@ -347,8 +347,7 @@ export function defaultLocale(languages: Language[] = readAdminExtractionConfig(
 /**
  * Build the push items for one queue row exactly the way the visitor pipeline
  * would: same extractor configuration, same grouping/fingerprinting, same
- * size filter and hash dedupe. Fingerprint parity is the whole point, a
- * warm-up that hashes differently warms nothing.
+ * size filter and hash dedupe.
  */
 export async function extractRowItems(
     row: ExtractRow,
@@ -623,54 +622,6 @@ export type IndexSiteHandlers = {
     statusPolled?: boolean;
 };
 
-type PendingExtractEstimate = {
-    total: number;
-    unit: PageCountUnit;
-};
-
-/**
- * Rows are claimed one per page per target language, so summing pending_extract
- * across languages counts rows, not pages. Languages enqueued together still
- * share the same page set, so an equal pending count across all of them is
- * that shared distinct-page total; once languages drift apart there is no way
- * to recover distinct pages from the aggregate, so the row sum is reported as
- * rows instead of pages.
- */
-function totalPendingExtract(status: IndexStatus): PendingExtractEstimate
-{
-    const pending = Object.values(status.languages).map(language => language.pending_extract);
-
-    if (!pending.length)
-    {
-        return { total: 0, unit: 'pages' };
-    }
-
-    const sharedAcrossLanguages = pending.every(count => count === pending[0]);
-    if (sharedAcrossLanguages)
-    {
-        return { total: pending[0], unit: 'pages' };
-    }
-
-    return { total: pending.reduce((sum, count) => sum + count, 0), unit: 'rows' };
-}
-
-/**
- * Active languages in list order, source included, so progress copy can name
- * every language a site owner sees.
- */
-export function activeLanguageLocales(): string[]
-{
-    return readAdminExtractionConfig().languages
-        .filter(language => language?.active)
-        .map(language => language.locale);
-}
-
-/**
- * The whole Index-my-site run as one pass: queue the warm-up index, drain the
- * extract stage in this tab (reusing runExtractionLoop), then sync what was
- * extracted. Stopping the caller's shouldContinue halts extraction cleanly and
- * the run still syncs the pages already extracted.
- */
 /**
  * The Read your site pass: queue the spine for reading and extract
  * it in this tab. Nothing is translated; the fan-out happens when languages
@@ -714,27 +665,6 @@ export async function runReadSiteAgain(handlers: IndexSiteHandlers): Promise<Ext
 
     handlers.onPhase('translating');
     await startTranslation({ force: true });
-
-    handlers.onPhase('done');
-
-    return progress;
-}
-
-export async function runIndexSite(handlers: IndexSiteHandlers): Promise<ExtractionProgress>
-{
-    handlers.onPhase('fetching');
-
-    const enqueueResponse = await enqueueIndex();
-    handlers.onStatus(enqueueResponse.status);
-    const pendingExtract = totalPendingExtract(enqueueResponse.status);
-    handlers.onTotal(pendingExtract.total, pendingExtract.unit);
-
-    const progress = await runExtractionLoop(handlers.shouldContinue, handlers.onProgress, handlers.extract);
-
-    handlers.onPhase('translating');
-
-    const syncResponse = await syncNow();
-    handlers.onStatus(syncResponse.status);
 
     handlers.onPhase('done');
 

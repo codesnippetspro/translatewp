@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { getWordPressPostTypes, getWordPressCategories, getWordPressLexiconCategories, getWordPressLexiconTerms, getWordPressRoles } from "@/shared/api/wordpress";
+import { getWordPressPostTypes, getWordPressCategories, getWordPressLexiconCategories, getWordPressLexiconTerms } from "@/shared/api/wordpress";
 
 export const getWordPressPostTypesQueryOptions = queryOptions({
     queryKey: ['getWordPressPostTypes'],
@@ -10,15 +10,6 @@ export const getWordPressPostTypesQueryOptions = queryOptions({
             label: postType.label,
             value: postType.name ?? postType.slug,
         })) as { label: string; value: string }[];
-    }
-});
-
-export const getWordPressRolesQueryOptions = queryOptions({
-    queryKey: ['getWordPressRoles'],
-    queryFn: async () => {
-        const roles = await getWordPressRoles() as Record<string, string>;
-
-        return Object.entries(roles).map(([value, label]) => ({ label, value })) as { label: string; value: string }[];
     }
 });
 

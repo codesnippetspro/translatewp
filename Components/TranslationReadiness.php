@@ -5,9 +5,7 @@ namespace TranslateWP\Components;
 class TranslationReadiness {
 
 	public const META = '_twp_delivery_manifest';
-	// Long enough for one full check cycle of a larger site under the service's
-	// look-up rate limit; settings and cache generation changes still withdraw
-	// readiness at once through the record scope.
+	// Settings and cache changes withdraw readiness at once.
 	private const PROOF_TTL = 600;
 	private const PROOF_GRACE_SECONDS = 1800;
 	private const BACKOFF   = 'twp_ready_backoff';

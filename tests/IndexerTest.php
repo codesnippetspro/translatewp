@@ -584,7 +584,7 @@ $ssrf_ids = array_values( array_unique( array_column( $queue->rows, 'object_id' 
 assert_true( [ -1, 10 ] === $ssrf_ids, 'SSRF guard: only the front page itself enqueues, no fetched links, got ' . wp_json_encode( $ssrf_ids ) );
 unset( $GLOBALS['wp_test_permalinks'] );
 
-// --- P8.3 wiring: overdue drain kicks inline on the indexing status route ---
+// --- Wiring: overdue drain kicks inline on the indexing status route ---
 wp_test_reset( connected_options() );
 $queue   = new InMemoryIndexQueue();
 $indexer = make_indexer( $queue );
@@ -887,7 +887,7 @@ assert_true( [ 21 ] === $indexer->priority_pins(), 'Pins must persist in the opt
 $claimed = $indexer->claim_extract_batch( 1 );
 assert_true( 21 === $claimed[0]['object_id'], 'Pinned object must be claimed first after reprioritize' );
 
-// --- D61 inline drain: pushes ONLY the requested rows, foreign rows untouched ---
+// --- Inline drain: pushes ONLY the requested rows, foreign rows untouched ---
 wp_test_reset( connected_options() );
 $queue   = new InMemoryIndexQueue();
 $indexer = make_indexer( $queue );
@@ -904,7 +904,7 @@ foreach ( $batch_bodies as $post ) {
 	}
 }
 
-// --- D61 inline drain: budget exhaustion releases without attempt charge ---
+// --- Inline drain: budget exhaustion releases without attempt charge ---
 wp_test_reset( connected_options() );
 $queue = new InMemoryIndexQueue();
 $tick  = 0;
@@ -919,7 +919,7 @@ assert_true( 0 === $inline['processed'] && 1 === $inline['released'], 'Budget ex
 $released_row = array_values( $queue->rows )[0];
 assert_true( 'pending' === $released_row['status'] && 0 === $released_row['attempts'], 'Released inline row must be pending with no attempt charge' );
 
-// --- D61 semaphore: cap, release, and TTL auto-release ---
+// --- Semaphore: cap, release, and TTL auto-release ---
 wp_test_reset( connected_options() );
 assert_true( true === Indexer::acquire_inline_slot(), 'First slot acquires' );
 assert_true( true === Indexer::acquire_inline_slot(), 'Second slot acquires' );
@@ -929,7 +929,7 @@ assert_true( true === Indexer::acquire_inline_slot(), 'Released slot must be reu
 $GLOBALS['wp_test_transient_expirations'][ Indexer::INLINE_SLOT_TRANSIENT ] = time() - 1;
 assert_true( true === Indexer::acquire_inline_slot(), 'Expired slot transient must auto-release (crash-leak protection)' );
 
-// --- D61 scheduler mode: no fastcgi_finish_request (CLI) -> cron fallback, no slot taken ---
+// --- Scheduler mode: no fastcgi_finish_request (CLI) -> cron fallback, no slot taken ---
 wp_test_reset( connected_options() );
 assert_true( 'cron' === Indexer::schedule_inline_drain( [ 1 ] ), 'Non-FPM must fall back to cron' );
 assert_true( false === get_transient( Indexer::INLINE_SLOT_TRANSIENT ), 'Cron fallback must not consume a slot' );

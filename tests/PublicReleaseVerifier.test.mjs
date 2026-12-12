@@ -51,41 +51,71 @@ function rejected(root, classification, mode = 'tree', extra = []) {
 	return result
 }
 
+const REFERENCE = ['REF', '209'].join('-')
+
+function policy(lines = ['/\\bREF-[0-9]+\\b/']) {
+	const path = join(mkdtempSync(join(tmpdir(), 'public-release-policy-')), 'deny.txt')
+	temporary.push(dirname(path))
+	writeFileSync(path, lines.join('\n') + '\n')
+	return ['--deny-file', path]
+}
+
 afterEach(() => {
 	for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true })
 })
 
 test('a clean selected tree with public product and regex language passes', () => {
 	const root = candidate()
-	write(root, 'tests/example.php', "<?php\n$pattern = '/TWP[- ][0-9]+/';\n$url = 'https://example.test';\n")
-	const result = verify(root)
+	write(root, 'tests/example.php', "<?php\n$url = 'https://example.test';\n")
+	const result = verify(root, 'tree', policy())
 	assert.equal(result.status, 0, result.stderr || result.stdout)
 	assert.equal(result.report.scope, 'tree')
 	assert.equal(result.report.files, 4)
 	assert.match(result.report.sha256, /^[a-f0-9]{64}$/)
 })
 
-test('selected documentation and fixture files cannot carry internal references', () => {
-	for (const path of ['docs/notes.md', 'tests/innocent.test.js']) {
+test('a denied pattern fails in any selected file, with its location', () => {
+	for (const path of ['docs/notes.md', 'tests/innocent.test.js', 'AGENTS.md']) {
 		const root = candidate()
-		write(root, path, 'First line\n' + ['TWP', '209'].join('-') + '\n')
-		const result = rejected(root, 'decision-reference')
-		assert.deepEqual(result.report.findings[0], { path, line: 2, classification: 'decision-reference' })
+		write(root, path, 'First line\n' + REFERENCE + '\n')
+		const result = rejected(root, 'denied-pattern', 'tree', policy())
+		assert.deepEqual(result.report.findings[0], { path, line: 2, classification: 'denied-pattern' })
 	}
 })
 
-test('numbered lane notes and private register paths fail without banning product plans', () => {
+test('a path-only pattern fails on a matching file path and not on a line that names it', () => {
 	const root = candidate()
-	write(root, 'docs/notes.md', ['lane', '019'].join('-') + '\n')
-	rejected(root, 'decision-reference')
-	write(root, 'docs/notes.md', ['translatewp', ['dd', 'ef'].join('')].join('-') + '/' + ['docs', 'spec', 'decisions', '\n'].join('/'))
-	rejected(root, 'private-record')
+	write(root, 'docs/notes.md', 'see hidden-area/readme.md\n')
+	assert.equal(verify(root, 'tree', policy(['path:/(?:^|\\/)hidden-area\\//i'])).status, 0)
+	write(root, 'Hidden-Area/readme.md', 'neutral text\n')
+	const result = rejected(root, 'denied-path', 'tree', policy(['path:/(?:^|\\/)hidden-area\\//i']))
+	assert.equal(result.stdout.includes('Hidden-Area'), false)
 })
 
-test('private endpoints and tunnel hosts fail even in tests', () => {
+test('a host listed in the deny file fails as a denied pattern', () => {
+	const root = candidate()
+	write(root, 'tests/request.txt', 'https://preview.tunnel.example\n')
+	assert.equal(verify(root).status, 0)
+	rejected(root, 'denied-pattern', 'tree', policy(['/\\.tunnel\\.example\\b/i']))
+})
+
+test('a pattern flag makes the match case-insensitive', () => {
+	const root = candidate()
+	write(root, 'docs/notes.md', 'ref-209\n')
+	assert.equal(verify(root, 'tree', policy(['/\\bREF-[0-9]+\\b/'])).status, 0)
+	rejected(root, 'denied-pattern', 'tree', policy(['/\\bREF-[0-9]+\\b/i']))
+})
+
+test('several denied patterns and literals apply together, and none is printed', () => {
+	const root = candidate()
+	write(root, 'docs/notes.md', ['ITEM', '019'].join(' ') + '\n')
+	const result = rejected(root, 'denied-pattern', 'tree', policy(['/\\bREF-[0-9]+\\b/', '/\\bITEM [0-9]+\\b/i', 'Corporate Mailbox 8472']))
+	assert.equal(result.stdout.includes('ITEM 019'), false)
+})
+
+test('private endpoints fail even in tests', () => {
 	for (const endpoint of [
 		'https://' + ['staff', 'internal'].join('.'),
-		'https://preview.' + ['try', 'cloudflare'].join('') + '.com',
 		'https://' + [10, 23, 45, 67].join('.'),
 		'postgresql:' + '//user:password@db.example.test/db',
 	]) {
@@ -116,10 +146,10 @@ test('literal credentials fail and neither output stream reveals the value', () 
 })
 
 test('private source and secret artifacts fail without reading key contents into output', () => {
-	for (const path of ['.env', 'backup.sql', 'id_rsa', 'translatewp-pro/Bootstrap.php']) {
+	for (const path of ['.env', 'backup.sql', 'id_rsa', '.ssh/config']) {
 		const root = candidate()
 		write(root, path, 'fixture')
-		rejected(root, path.startsWith('translatewp-pro/') ? 'private-source' : 'secret-artifact')
+		rejected(root, path.startsWith('.ssh/') ? 'private-source' : 'secret-artifact')
 	}
 })
 
@@ -137,14 +167,14 @@ test('tracked mode uses working files and excludes untracked secrets and git his
 	git(root, ['add', '.'])
 	write(root, '.env', 'do-not-read-this-value')
 	mkdirSync(join(root, '.git', 'objects', 'fixture'), { recursive: true })
-	write(root, '.git/objects/fixture/private', ['TWP', '209'].join('-'))
-	const result = verify(root, 'tracked')
+	write(root, '.git/objects/fixture/private', REFERENCE)
+	const result = verify(root, 'tracked', policy())
 	assert.equal(result.status, 0, result.stderr || result.stdout)
 	assert.equal(result.report.excludedUntracked, 1)
 	rejected(root, 'secret-artifact')
 	write(root, 'translatewp.php', readFileSync(join(root, 'translatewp.php'), 'utf8')
-		+ '\n' + ['TWP', '209'].join('-'))
-	rejected(root, 'decision-reference', 'tracked')
+		+ '\n' + REFERENCE)
+	rejected(root, 'denied-pattern', 'tracked', policy())
 })
 
 test('staged deletions are absent from tracked selection', () => {
@@ -193,11 +223,11 @@ test('an actual generated zip is inspected after extraction including untracked 
 	mkdirSync(unpacked)
 	assert.equal(spawnSync('unzip', ['-q', zip, '-d', unpacked]).status, 0)
 	assert.equal(verify(join(unpacked, 'translate'), 'package').status, 0)
-	write(root, 'build/private.js', ['TWP', '209'].join('-'))
+	write(root, 'build/private.js', REFERENCE)
 	assert.equal(spawnSync('zip', ['-qr', zip, 'translate'], { cwd: staging }).status, 0)
 	rmSync(unpacked, { recursive: true })
 	assert.equal(spawnSync('unzip', ['-q', zip, '-d', unpacked]).status, 0)
-	rejected(join(unpacked, 'translate'), 'decision-reference', 'package')
+	rejected(join(unpacked, 'translate'), 'denied-pattern', 'package', policy())
 	write(root, 'build/private.js', 'clean')
 	write(root, 'build/.env', 'fixture')
 	rejected(root, 'secret-artifact', 'package')
@@ -225,8 +255,9 @@ test('content changes alter the inspected tree digest without changing candidate
 
 test('identifiers hidden in filenames are rejected', () => {
 	const root = candidate()
-	write(root, 'docs/' + ['TWP', '209'].join('-') + '.md', 'notes')
-	rejected(root, 'decision-reference')
+	write(root, 'docs/' + REFERENCE + '.md', 'notes')
+	const result = rejected(root, 'denied-pattern', 'tree', policy())
+	assert.equal(result.stdout.includes(REFERENCE), false)
 })
 
 test('ignored artifacts are explicitly counted outside the tracked selection', () => {
@@ -270,9 +301,10 @@ test('packages cannot conceal repository metadata behind the history exclusion',
 
 test('public verification tooling and its synthetic fixtures can remain in a clean public tree', () => {
 	const root = candidate()
-	for (const path of ['scripts/verify-public-release.mjs', 'scripts/decision-reference-pattern.json',
-		'tests/PublicReleaseVerifier.test.mjs']) write(root, path, readFileSync(join(ROOT, path)))
-	const result = verify(root)
+	for (const path of ['scripts/verify-public-release.mjs', 'scripts/deny-list.mjs', 'tests/PublicReleaseVerifier.test.mjs']) {
+		write(root, path, readFileSync(join(ROOT, path)))
+	}
+	const result = verify(root, 'tree', policy())
 	assert.equal(result.status, 0, result.stdout)
 })
 
@@ -325,25 +357,6 @@ test('credential variables and configuration references remain allowed', () => {
 	assert.equal(result.status, 0, result.stdout)
 })
 
-
-test('the domain policy citation is allowed only in agent instruction files', () => {
-	const root = candidate()
-	const citation = ['TWP', '243'].join('-')
-	for (const path of ['AGENTS.md', 'CLAUDE.md', '.github/copilot-instructions.md']) {
-		write(root, path, 'Domain policy (' + citation + ')\n')
-	}
-	assert.equal(verify(root).status, 0)
-	write(root, 'Components/Example.php', '<?php // ' + citation)
-	rejected(root, 'decision-reference')
-})
-
-test('other internal citations remain forbidden in agent instruction files', () => {
-	const root = candidate()
-	write(root, 'AGENTS.md', ['TWP', '209'].join('-'))
-	rejected(root, 'decision-reference')
-})
-
-
 test('patch releases retain released changelog entries and exclude pre-release history', () => {
 	const root = candidate()
 	for (const file of ['translatewp.php', 'package.json', 'readme.txt']) {
@@ -356,16 +369,13 @@ test('patch releases retain released changelog entries and exclude pre-release h
 	rejected(root, 'readme-contract', 'tree', ['--version', '1.0.1'])
 })
 
-
-test('PHP source sweep allows the domain citation only in agent instructions', () => {
-	const root = candidate()
-	const citation = ['TWP', '243'].join('-')
-	write(root, 'tests/DecisionReferenceSweepTest.php', readFileSync(join(ROOT, 'tests/DecisionReferenceSweepTest.php')))
-	write(root, 'scripts/decision-reference-pattern.json', readFileSync(join(ROOT, 'scripts/decision-reference-pattern.json')))
-	mkdirSync(join(root, 'build'))
-	write(root, '.github/copilot-instructions.md', citation)
-	const run = () => spawnSync('php', [join(root, 'tests/DecisionReferenceSweepTest.php')], { encoding: 'utf8' })
-	assert.equal(run().status, 0)
-	write(root, 'Components/Example.php', '<?php // ' + citation)
-	assert.equal(run().status, 1)
+test('the domain check refuses a deny-file option without a file', () => {
+	const root = mkdtempSync(join(tmpdir(), 'domain-check-fixture-'))
+	temporary.push(root)
+	write(root, 'docs/readme.md', 'https://translatewp.ai/\n')
+	const run = args => spawnSync(process.execPath, [join(ROOT, 'scripts/check-domains.mjs'), '--root', root, '--shipped', ...args], { encoding: 'utf8' })
+	assert.equal(run([]).status, 0)
+	assert.notEqual(run(['--deny-file']).status, 0)
+	assert.notEqual(run(['--deny-file', '--public']).status, 0)
+	assert.equal(run(policy(['/\\.tunnel\\.example\\b/i'])).status, 0)
 })

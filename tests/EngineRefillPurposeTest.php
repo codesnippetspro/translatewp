@@ -11,6 +11,7 @@ use TranslateWP\Components\EngineLock;
 use TranslateWP\Components\EngineStep;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\Options;
+use TranslateWP\Components\EngineSwitch;
 use TranslateWP\Functionality\Indexer;
 use TranslateWP\Functionality\KeepWarm;
 
@@ -31,10 +32,10 @@ function rp_site( bool $engine ): IndexQueue {
 	wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 'test-only', 'connection_status' => 'connected' ] ] );
 	Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ], 'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => true, 'default' => false ] ] );
 	$GLOBALS['wp_test_permalinks'][7] = 'https://example.com/p7/';
-	if ( $engine ) {
-		add_filter( 'translatewp_demand_reads', static fn(): bool => true );
-	}
 	EngineLock::$clock  = static fn(): int => 1790000000;
+	if ( $engine ) {
+		EngineSwitch::called();
+	}
 	$queue              = new IndexQueue();
 	DemandReads::$queue = $queue;
 
@@ -325,6 +326,7 @@ for ( $attempt = 0; $attempt < DemandReads::MAX_ATTEMPTS; $attempt++ ) {
 	$entry = DemandReads::ledger()['entries'][7];
 	if ( DemandReads::QUEUED === $entry['state'] ) {
 		$now = $entry['not_before'];
+		EngineSwitch::called();
 		EngineStep::run();
 	}
 }

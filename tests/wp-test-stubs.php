@@ -1594,6 +1594,23 @@ function wp_next_scheduled( string $hook ) {
 	return $GLOBALS['wp_test_scheduled'][ $hook ] ?? false;
 }
 
+/** The scheduled events as WordPress lists them, each hook with the arguments it was last scheduled with. */
+function _get_cron_array(): array {
+	$crons = [];
+	foreach ( $GLOBALS['wp_test_scheduled'] ?? [] as $hook => $timestamp ) {
+		$args = [];
+		foreach ( $GLOBALS['wp_test_scheduled_log'] ?? [] as $entry ) {
+			if ( $hook === $entry['hook'] ) {
+				$args = $entry['args'];
+			}
+		}
+		$crons[ (int) $timestamp ][ $hook ][ md5( serialize( $args ) ) ] = [ 'args' => $args ];
+	}
+	ksort( $crons );
+
+	return $crons;
+}
+
 function wp_unschedule_event( int $timestamp, string $hook ): bool {
 	unset( $timestamp );
 	unset( $GLOBALS['wp_test_scheduled'][ $hook ] );
@@ -1715,6 +1732,13 @@ function wp_remote_request( string $url, array $args = [] ) {
 			'body'    => is_array( $body ) ? $body : [],
 			'blog_id' => get_current_blog_id(),
 		];
+
+		if ( ! empty( $GLOBALS['wp_test_spine_catalog_refused'] ) && isset( $body['spineSources'] ) ) {
+			return [
+				'response' => [ 'code' => 400 ],
+				'body'     => wp_json_encode( [ 'error' => 'Invalid site languages request', 'code' => 'validation_error' ] ),
+			];
+		}
 
 		if ( ! empty( $GLOBALS['wp_test_site_language_sync_fail'] ) ) {
 			return [

@@ -19,8 +19,6 @@ class AltTextNotice {
 	 * @param string|null $version The plugin version being updated to; the running one by default.
 	 */
 	public static function flag_if_affected( ?string $version = null ): void {
-		// A pre-release build below 1.0 still translates nothing differently
-		// from the site's point of view: the notice belongs to the 1.0 update.
 		$version = $version ?? ( defined( 'TRANSLATEWP_VERSION' ) ? (string) TRANSLATEWP_VERSION : '' );
 		if ( version_compare( $version, '1.0.0', '<' ) ) {
 			return;

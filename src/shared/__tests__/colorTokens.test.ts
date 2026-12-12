@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-// The values come from the portal: translatewp-app src/app/globals.css (@theme).
+// Expected token values.
 const PORTAL = {
     primary: '#0e3ecd',
     admin: '#2271B1',
@@ -17,11 +17,7 @@ const PORTAL = {
 
 const ACCESSIBLE_STATUS = { success: '#2E7D57', warning: '#946200', error: '#B32D2E' };
 
-// The portal's neutral surface scale (translatewp-app src/app/globals.css
-// @theme): the tones the ported chip and button surfaces sit on. The chrome
-// blue stays the product brand accent (translatewp-primary), not the portal's
-// second blue, so only the non-blue neutrals are mirrored here. White is
-// written short per the lint rule; the portal value #ffffff is the same.
+// Expected neutral surface tones. White is written short per the lint rule.
 const PORTAL_TWP = {
     'neutral-0': '#fff',
     'neutral-100': '#f0f0ee',

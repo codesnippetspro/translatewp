@@ -1,9 +1,8 @@
 import { isPickableLocale } from '@/shared/lib/languages';
 import { resolveCatalogLocale } from '@/shared/lib/languages/catalogLocale';
 
-// Most common target languages per source language. Static and offline by
-// design: these are quick-add suggestions, never preselected defaults. Keys are
-// the base language of the site's default locale; values are catalog locales.
+// Quick-add suggestions, never preselected. Keys are the base language of the
+// site's default locale; values are catalog locales.
 const COMMON_TARGETS_BY_SOURCE: Record<string, string[]> = {
     en: [ 'es', 'fr', 'de', 'pt-br', 'it', 'zh-hans' ],
     es: [ 'en-us', 'pt-br', 'fr', 'de', 'it', 'zh-hans' ],
