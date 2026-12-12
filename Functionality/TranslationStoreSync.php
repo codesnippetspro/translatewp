@@ -107,6 +107,7 @@ class TranslationStoreSync {
 		$language    = (string) $language;
 		$source_lang = (string) $source_lang;
 		$recorded    = false;
+		$spine       = false;
 
 		foreach ( $rows as $row ) {
 			if ( ! is_array( $row ) ) {
@@ -148,6 +149,7 @@ class TranslationStoreSync {
 
 			if ( $segments && TranslationStore::record_pending( $url, $object_id, $language, $source_lang, $segments ) ) {
 				$recorded = true;
+				$spine    = $spine || Indexer::SPINE_PURPOSE === (string) ( $row['purpose'] ?? '' );
 
 				if ( ! empty( $row['retranslate'] ) ) {
 					TranslationStore::hold_overwrite( $url, $object_id, $language, self::OVERWRITE_HOLD_SECONDS );
@@ -155,13 +157,20 @@ class TranslationStoreSync {
 			}
 		}
 
-		if ( $recorded ) {
+		if ( $spine ) {
+			// The main pages are stored as soon as their translations exist: a later planned back-fill is brought forward.
+			$planned = wp_next_scheduled( self::BACKFILL_HOOK );
+			if ( false !== $planned && (int) $planned > time() ) {
+				wp_unschedule_event( (int) $planned, self::BACKFILL_HOOK );
+			}
+			self::schedule_backfill( 0 );
+		} elseif ( $recorded ) {
 			self::schedule_backfill( self::BACKFILL_DELAY_SECONDS );
 		}
 	}
 
 	public function run_backfill(): void {
-		if ( ! SiteConnection::is_connected() ) {
+		if ( ! SiteConnection::is_connected() || \TranslateWP\Components\EngineSwitch::off() ) {
 			return;
 		}
 

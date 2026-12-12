@@ -46,5 +46,3 @@ export type PublicSwitcherSettings = {
 
 /** Solid paints the background colour; transparent shows the page through an outline; glass frosts it. */
 export type SwitcherBackgroundStyle = 'solid' | 'transparent' | 'glass';
-
-export type TranslationIntent = 'automatic' | 'user';

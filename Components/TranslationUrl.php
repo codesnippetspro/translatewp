@@ -12,6 +12,10 @@ namespace TranslateWP\Components;
  */
 class TranslationUrl {
 
+	// The characters that separate the parts of an address, and the escape sign itself.
+	private const KEPT_ESCAPED    = ":/?#[]@!$&'()*+,;=%";
+	private const FIRST_PRINTABLE = 0x21;
+
 	public const LANG_QUERY_PARAM = 'lang';
 
 	private const BLOCKED_FIRST_PATH_SEGMENTS = [ 'wp-admin', 'wp-login.php' ];
@@ -96,6 +100,43 @@ class TranslationUrl {
 		$query = self::canonical_query( (string) ( $parts['query'] ?? '' ) );
 
 		return 'https://' . $host . $port . $path . ( '' !== $query ? '?' . $query : '' );
+	}
+
+	/**
+	 * The form two addresses of the same page share, whichever side wrote
+	 * them: canonical, default port dropped, percent-escapes decoded and
+	 * Unicode composed (NFC), so a Cyrillic or accented slug written raw,
+	 * percent-encoded or decomposed compares equal.
+	 *
+	 * @param string $url An address.
+	 */
+	public static function match_key( string $url ): string {
+		// Raw Unicode is escaped first so the address parser sees plain ASCII, whichever side wrote it.
+		$escaped   = (string) preg_replace_callback( '/[^\x00-\x7F]+/', static fn( array $match ): string => rawurlencode( $match[0] ), $url );
+		$canonical = self::canonicalize( $escaped );
+		if ( '' === $canonical ) {
+			return '';
+		}
+
+		$canonical = (string) preg_replace( '#^https://([^/:]+):(?:80|443)(?=/|$)#', 'https://$1', $canonical );
+		// An escaped delimiter is part of a name, not a separator: it stays escaped, so two different pages never share a key.
+		$decoded = (string) preg_replace_callback(
+			'/%[0-9A-Fa-f]{2}/',
+			static function ( array $octet ): string {
+				$char = rawurldecode( $octet[0] );
+
+				return false !== strpos( self::KEPT_ESCAPED, $char ) || ord( $char ) < self::FIRST_PRINTABLE ? strtoupper( $octet[0] ) : $char;
+			},
+			$canonical
+		);
+		if ( class_exists( '\Normalizer' ) ) {
+			$composed = \Normalizer::normalize( $decoded, \Normalizer::FORM_C );
+
+			return false === $composed ? $decoded : $composed;
+		}
+
+		// Without the intl extension the letters are compared as written: an accent is part of the address.
+		return $decoded;
 	}
 
 	/**

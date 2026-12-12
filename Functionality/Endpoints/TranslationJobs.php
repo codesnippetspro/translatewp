@@ -203,6 +203,7 @@ class TranslationJobs extends BaseApiEndpoints {
 		$queued_ids  = [];
 		$total_bytes = 0;
 		$items       = [];
+		$candidates  = [];
 		$hashes      = [];
 		$subscription_hashes = [];
 
@@ -244,13 +245,7 @@ class TranslationJobs extends BaseApiEndpoints {
 			);
 			$subscription_hashes[] = $hash;
 
-			$claim = TranslationProxyDedupe::claim_segment( $site_id, $language, $hash );
-			if ( is_wp_error( $claim ) ) {
-				$deduped++;
-				continue;
-			}
-
-			$items[]  = array_merge(
+			$candidates[] = array_merge(
 				[
 					'groupId'       => $group_id,
 					'markerPayload' => $marker_payload,
@@ -265,6 +260,20 @@ class TranslationJobs extends BaseApiEndpoints {
 					],
 				]
 			);
+		}
+
+		// One claim for the whole request. A segment already held, or met earlier in this request, is not asked for again.
+		$candidate_hashes = array_map( static fn( array $item ): string => $item['cache']['hash'], $candidates );
+		$claimed          = TranslationProxyDedupe::claim_segments( $site_id, $language, $candidate_hashes );
+		$free             = array_flip( $claimed ?? $candidate_hashes );
+		foreach ( $candidates as $candidate ) {
+			$hash = $candidate['cache']['hash'];
+			if ( ! isset( $free[ $hash ] ) ) {
+				$deduped++;
+				continue;
+			}
+			unset( $free[ $hash ] );
+			$items[]  = $candidate;
 			$hashes[] = $hash;
 		}
 		$item_limit = TranslationProxyRateLimit::miss_items_limit( $site_id, $language );
@@ -562,18 +571,20 @@ class TranslationJobs extends BaseApiEndpoints {
 		$page_url       = $this->sanitize_page_url( (string) $request->get_param( 'url' ) );
 		$claimed_hashes = [];
 
-		foreach ( $items as $item ) {
-			$claim = TranslationProxyDedupe::claim_segment(
+		if ( $items ) {
+			$claimed_hashes = TranslationProxyDedupe::claim_segments(
 				$site_id,
 				$target_lang,
-				(string) ( $item['cache']['hash'] ?? '' )
+				array_map( static fn( array $item ): string => (string) ( $item['cache']['hash'] ?? '' ), $items )
 			);
-			if ( is_wp_error( $claim ) ) {
-				TranslationProxyDedupe::release_segments( $site_id, $target_lang, $claimed_hashes );
-				return $claim;
+			if ( null === $claimed_hashes ) {
+				return new \WP_Error( 'storage_unavailable', 'Segment claim storage failed', [ 'status' => 503 ] );
 			}
+			if ( count( $claimed_hashes ) !== count( $items ) ) {
+				TranslationProxyDedupe::release_segments( $site_id, $target_lang, $claimed_hashes );
 
-			$claimed_hashes[] = (string) $item['cache']['hash'];
+				return new \WP_Error( 'duplicate_segment', 'Segment already queued for this site and target language', [ 'status' => 409 ] );
+			}
 		}
 
 		$forward_items = [];

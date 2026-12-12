@@ -1,5 +1,5 @@
-const mockApi = { getRetranslationEstimate: jest.fn(), getQuota: jest.fn() };
-jest.mock('@/shared/api/admin', () => ({ getRetranslationEstimate: () => mockApi.getRetranslationEstimate() }));
+const mockApi = { getRetranslationEstimate: jest.fn(), getQuota: jest.fn(), getLexiconRefresh: jest.fn() };
+jest.mock('@/shared/api/admin', () => ({ getRetranslationEstimate: () => mockApi.getRetranslationEstimate(), getLexiconRefresh: () => mockApi.getLexiconRefresh() }));
 jest.mock('@/shared/api/quota', () => ({ getQuota: () => mockApi.getQuota() }));
 
 import { confirmLanguageRetranslation, useAdminConfirmStore } from '@/shared/lib/confirmLanguageRetranslation';
@@ -7,6 +7,7 @@ import type { ConfirmDialogContent } from '@/shared/components/confirmDialog';
 
 describe('confirmLanguageRetranslation, the addon prompt before a model change', () =>
 {
+    beforeEach(() => { mockApi.getLexiconRefresh.mockResolvedValue({ engine: false, plan: null, run: null }); });
     afterEach(() => { useAdminConfirmStore.getState().setRequest(null); jest.clearAllMocks(); });
 
     it('states the languages, the pages and the quota share, and returns the decision', async () =>
@@ -29,5 +30,15 @@ describe('confirmLanguageRetranslation, the addon prompt before a model change',
         await expect(confirmLanguageRetranslation(['it'])).resolves.toBe(false);
         useAdminConfirmStore.getState().setRequest(async () => false);
         await expect(confirmLanguageRetranslation([])).resolves.toBe(true);
+    });
+
+    it('asks nothing when the engine proposes the change as a refresh instead', async () =>
+    {
+        mockApi.getLexiconRefresh.mockResolvedValue({ engine: true, plan: null, run: null });
+        const request = jest.fn().mockResolvedValue(false);
+        useAdminConfirmStore.getState().setRequest(request);
+
+        await expect(confirmLanguageRetranslation(['it'])).resolves.toBe(true);
+        expect(request).not.toHaveBeenCalled();
     });
 });

@@ -2,12 +2,9 @@ import { hasTranslationLetters } from '@/shared/lib/translations/hasTranslationL
 import { ContextGroup, ContextGrouping } from '@/shared/lib/translations/ContextGrouping';
 import {
     computeFingerprintHash,
-    TRANSLATION_FINGERPRINT_SCHEMA_VERSION,
     type TranslationFingerprintSettings,
 } from '@/shared/lib/translations/fingerprintPayload';
 import { TranslatableEntry } from '@/shared/lib/translations/TranslatableEntry';
-
-export const TRANSLATION_CACHE_SCHEMA_VERSION = TRANSLATION_FINGERPRINT_SCHEMA_VERSION;
 
 export type LanguageCacheCoverage = 'empty' | 'full' | 'partial';
 

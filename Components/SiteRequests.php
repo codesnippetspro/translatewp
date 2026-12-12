@@ -30,6 +30,7 @@ class SiteRequests {
 
 		$headers = [
 			'Authorization'         => 'Bearer ' . $token,
+			'X-TranslateWP-Engine'  => '1',
 			'X-TranslateWP-Version' => defined( 'TRANSLATEWP_VERSION' ) ? (string) TRANSLATEWP_VERSION : '',
 		];
 

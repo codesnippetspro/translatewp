@@ -13,6 +13,9 @@ class TranslationProRetry {
 
 	public const NOTICE_TRANSIENT = 'translatewp_pro_required_notice';
 
+	/** The error returned instead of a retry when no time is left for it. */
+	public const DEADLINE_SPENT = 'deadline_spent';
+
 	private const ERROR_PRO_REQUIRED    = 'pro_required';
 	private const HTTP_FORBIDDEN        = 403;
 	private const NOTICE_TTL_SECONDS    = 300;
@@ -20,13 +23,14 @@ class TranslationProRetry {
 	/**
 	 * Posts a job or batch body, retrying once on each refusal this class handles.
 	 *
-	 * @param string $path            The service path.
-	 * @param array  $body            The request body.
-	 * @param int    $timeout_seconds The request timeout.
-	 * @param string $language        The target language of a batch, when the body does not name it.
-	 * @return array|\WP_Error
+	 * @param string        $path            The service path.
+	 * @param array         $body            The request body.
+	 * @param int           $timeout_seconds The request timeout.
+	 * @param string        $language        The target language of a batch, when the body does not name it.
+	 * @param callable|null $seconds_left fn(): int, the whole seconds a retry may still take; below one there is no retry. None means the usual timeout.
+	 * @return array|\WP_Error DEADLINE_SPENT when a retry was called for and no time was left.
 	 */
-	public static function post( string $path, array $body, int $timeout_seconds, string $language = '' ) {
+	public static function post( string $path, array $body, int $timeout_seconds, string $language = '', ?callable $seconds_left = null ) {
 		$job_id   = QuotaHandoff::job_id_of_path( $path );
 		$language = '' !== $language ? $language : self::language_of( $body );
 
@@ -40,8 +44,12 @@ class TranslationProRetry {
 		$response = SiteRequests::post( $path, $body, $timeout_seconds );
 		if ( self::is_pro_required( $response ) ) {
 			self::record_notice();
+			$retry_timeout = null === $seconds_left ? $timeout_seconds : (int) $seconds_left();
+			if ( $retry_timeout < 1 ) {
+				return self::deadline_spent();
+			}
 
-			return SiteRequests::post( $path, self::without_pro_only_ai_settings( $body ), $timeout_seconds );
+			return SiteRequests::post( $path, self::without_pro_only_ai_settings( $body ), $retry_timeout );
 		}
 
 		if ( QuotaHandoff::is_quota_refusal( $response ) && QuotaHandoff::enabled() && ! isset( $body['byok'] ) ) {
@@ -49,9 +57,13 @@ class TranslationProRetry {
 			if ( [] === $providers ) {
 				return $response;
 			}
+			$retry_timeout = null === $seconds_left ? $timeout_seconds : (int) $seconds_left();
+			if ( $retry_timeout < 1 ) {
+				return self::deadline_spent();
+			}
 			QuotaHandoff::activate( QuotaHandoff::window_end_of( $response ) );
 			ActionLog::record( sprintf( 'The plan\'s translation quota is exhausted; translations for %s continue with the site\'s own providers', $language ), 'warning' );
-			$response = SiteRequests::post( $path, array_merge( $body, [ 'byok' => $providers ] ), $timeout_seconds );
+			$response = SiteRequests::post( $path, array_merge( $body, [ 'byok' => $providers ] ), $retry_timeout );
 			self::pin_from_response( $job_id, $response );
 		}
 
@@ -61,6 +73,11 @@ class TranslationProRetry {
 		}
 
 		return $response;
+	}
+
+	/** Nothing is retried past the time the caller has; the caller gives its work back instead. */
+	private static function deadline_spent(): \WP_Error {
+		return new \WP_Error( self::DEADLINE_SPENT, 'No time was left to try again' );
 	}
 
 	/** A batch that closes the job's input ends the job on the service; a cancel is released where it is sent. */

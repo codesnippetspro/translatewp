@@ -108,6 +108,13 @@ describe('resolveOverviewAction, one next action per state', () =>
         expect(action).toEqual({ kind: 'retranslateStale', count: 7 });
     });
 
+    it('points to a Lexicon refresh waiting for confirmation, after stale pages', () =>
+    {
+        const sentence = 'This change affects 3 texts on 2 pages in 1 language.';
+        expect(resolveOverviewAction({ ...base, lexiconRefresh: sentence })).toEqual({ kind: 'lexiconRefresh', sentence });
+        expect(resolveOverviewAction({ ...base, staleCount: 7, lexiconRefresh: sentence })).toEqual({ kind: 'retranslateStale', count: 7 });
+    });
+
     it('offers Run sync now when scheduled tasks are late and content is otherwise settled', () =>
     {
         expect(resolveOverviewAction({ ...base, scheduledTasksLate: true }).kind).toBe('sync');

@@ -75,7 +75,7 @@ class InMemoryIndexQueue extends IndexQueue {
 		return $inserted;
 	}
 
-	public function claim_rows( array $ids ): array {
+	public function claim_rows( array $ids, ?string $stage = null ): array {
 		$claimed = [];
 		foreach ( array_map( 'intval', $ids ) as $id ) {
 			$key = $this->find( $id );
@@ -101,7 +101,7 @@ class InMemoryIndexQueue extends IndexQueue {
 		return $claimed;
 	}
 
-	public function enqueue_push( array $row ) {
+	public function enqueue_push( array $row, int $retranslate = 0 ) {
 		$key      = $row['object_type'] . '|' . $row['object_id'] . '|' . $row['language'];
 		$existing = $this->rows[ $key ] ?? null;
 		if ( null !== $existing ) {
@@ -830,19 +830,14 @@ $indexer->submit_extraction( $claimed[0]['id'], [ [
 	'contextKind'   => 'text-flow',
 	'cache'         => [ 'siteId' => '00000000-0000-4000-8000-000000000001', 'hash' => $row_hash ],
 ] ] );
-$claim_key = \TranslateWP\Components\TranslationProxyStorage::segment_claim_key(
-	'00000000-0000-4000-8000-000000000001',
-	'es',
-	$row_hash
-);
-$GLOBALS['wp_test_transients'][ $claim_key ] = 1;
-$GLOBALS['wp_test_transient_expirations'][ $claim_key ] = time() + 130;
-assert_true( false !== get_transient( $claim_key ), 'Claim must be held before the failing drain' );
+$site_for_claim = '00000000-0000-4000-8000-000000000001';
+\TranslateWP\Components\TranslationProxyStorage::claim_segments( $site_for_claim, 'es', [ $row_hash ] );
+assert_true( \TranslateWP\Components\TranslationProxyStorage::segment_claimed( $site_for_claim, 'es', $row_hash ), 'Claim must be held before the failing drain' );
 
 $GLOBALS['wp_test_batch_post_failures'] = 1;
 $result = $indexer->drain_tick();
 assert_true( 1 === $result['failed'], 'Failing drain must fail the row, got ' . wp_json_encode( $result ) );
-assert_true( false === get_transient( $claim_key ), 'Failing drain must release the dedupe claim' );
+assert_true( ! \TranslateWP\Components\TranslationProxyStorage::segment_claimed( $site_for_claim, 'es', $row_hash ), 'Failing drain must release the dedupe claim' );
 
 $GLOBALS['wp_test_batch_post_failures'] = 0;
 $second = $indexer->drain_tick();

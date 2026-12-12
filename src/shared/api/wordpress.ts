@@ -41,14 +41,6 @@ export const getWordPressPostTypes = async () =>
     });
 };
 
-export const getWordPressRoles = async () =>
-{
-    return await apiFetch({
-        path: '/translatewp/v1/admin/get-roles',
-        method: 'GET'
-    });
-};
-
 export const getWordPressCategories = async () =>
 {
     return await apiFetch({

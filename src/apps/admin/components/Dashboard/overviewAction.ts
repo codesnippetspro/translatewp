@@ -32,6 +32,7 @@ export type OverviewActionInput = {
     readPages: number;
     changedPages: number;
     staleCount: number;
+    lexiconRefresh?: string | null;
     firstPassDone: boolean;
     languages: OverviewLanguageStatus[];
 };
@@ -51,6 +52,7 @@ export type OverviewAction =
     | { kind: 'translateLanguage'; locale: string }
     | { kind: 'rereadChanged'; count: number }
     | { kind: 'retranslateStale'; count: number }
+    | { kind: 'lexiconRefresh'; sentence: string }
     | { kind: 'sync' }
     | { kind: 'preview'; locales: string[] };
 
@@ -122,6 +124,10 @@ export function resolveOverviewAction(input: OverviewActionInput): OverviewActio
 
     if (input.staleCount > 0) {
         return { kind: 'retranslateStale', count: input.staleCount };
+    }
+
+    if (input.lexiconRefresh) {
+        return { kind: 'lexiconRefresh', sentence: input.lexiconRefresh };
     }
 
     if (input.scheduledTasksLate) {

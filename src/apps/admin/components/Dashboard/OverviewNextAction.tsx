@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { applyLexiconNow, applyLocalizerNow, getStaleTranslations } from '@/shared/api/admin';
 import { getQuota } from '@/shared/api/quota';
 import { quotaCostSentence } from '@/shared/lib/retranslationScope';
+import { lexiconRefreshNextAction, lexiconRefreshQueryOptions } from '@/shared/lib/lexiconRefresh';
 import { buildAdminUrl } from '@/apps/admin/hooks/useNavigate';
 import { PENDING_PAGES_SECTION } from '@/apps/admin/components/Translations/Indexing/RetranslatePages';
 import { ConfirmDialog } from '@/shared/components/confirmDialog';
@@ -164,8 +165,10 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
         onError: () => setActionFailed(true),
     });
 
+    const { data: refresh } = useQuery(lexiconRefreshQueryOptions());
+    const engineRefresh = refresh?.engine === true;
     const staleMutation = useMutation({
-        mutationFn: async () => { await applyLexiconNow(); await applyLocalizerNow(); },
+        mutationFn: async () => { if (engineRefresh) return; await applyLexiconNow(); await applyLocalizerNow(); },
         onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['getStaleTranslations'] }); await refreshStatus(); },
         onError: () => setActionFailed(true),
     });
@@ -185,8 +188,8 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
         };
     });
 
-    const lexiconStale = stale ? Object.values(stale.lexicon).reduce((sum, count) => sum + count, 0) : 0;
-    const staleCount = stale
+    const lexiconStale = stale && !engineRefresh ? Object.values(stale.lexicon).reduce((sum, count) => sum + count, 0) : 0;
+    const staleCount = stale && !engineRefresh
         ? lexiconStale + Object.values(stale.localizer).reduce((sum, count) => sum + count, 0)
         : 0;
 
@@ -202,6 +205,7 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
         readPages: status?.read?.pages ?? 0,
         changedPages: status?.changedPages ?? 0,
         staleCount,
+        lexiconRefresh: lexiconRefreshNextAction(refresh),
         firstPassDone: status?.firstPassDone ?? false,
         languages,
     });
@@ -437,6 +441,22 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                         <a href={lexiconStale > 0 ? buildAdminUrl('lexicon') : buildAdminUrl('settings', 'translation')} className="text-sm text-translatewp-primary underline">
                             {__('Review what changed', 'translate')}
                         </a>
+                    </div>
+                );
+
+            case 'lexiconRefresh':
+                return (
+                    <div className="flex flex-wrap items-center gap-3">
+                        <span className="text-sm">{action.sentence}</span>
+                        {refresh?.plan?.scope === 'all' ? (
+                            <a href={buildAdminUrl('settings', 'translation')} className="text-sm text-translatewp-primary underline">
+                                {__('Review it in the translation settings', 'translate')}
+                            </a>
+                        ) : (
+                            <a href={buildAdminUrl('lexicon')} className="text-sm text-translatewp-primary underline">
+                                {__('Review it on the Lexicon page', 'translate')}
+                            </a>
+                        )}
                     </div>
                 );
 

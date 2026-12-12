@@ -8,7 +8,7 @@ class TranslationProxySettings {
 		return TranslationAiSettings::build( $language );
 	}
 
-	public static function active_lookup_languages(): array {
+	public static function active_lookup_languages( bool $sort = true ): array {
 		$configured = Options::get( 'languages.list', [] );
 		$languages  = [];
 
@@ -29,7 +29,9 @@ class TranslationProxySettings {
 			$languages[] = $locale;
 		}
 
-		sort( $languages );
+		if ( $sort ) {
+			sort( $languages );
+		}
 
 		return array_values( array_unique( $languages ) );
 	}

@@ -868,7 +868,7 @@ class Scanning extends BaseApiEndpoints {
 
 	/** The language the read found the content in, as a lowercase BCP 47 tag; empty when the model gave none. */
 	public static function language_tag( $raw ): string {
-		$tag = strtolower( str_replace( '_', '-', trim( (string) $raw ) ) );
+		$tag = \TranslateWP\Components\LanguageSlugs::from_locale( (string) $raw );
 
 		return 1 === preg_match( '/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/', $tag ) ? $tag : '';
 	}

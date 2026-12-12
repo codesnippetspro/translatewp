@@ -50,7 +50,7 @@ class PageTextTranslator {
 		$normalized = [];
 		foreach ( $map as $source => $translation ) {
 			if ( PlainText::has_letters( (string) $source ) ) {
-				$normalized[ self::normalize( (string) $source ) ] = trim( (string) $translation );
+				$normalized[ PlainText::collapse( (string) $source ) ] = trim( (string) $translation );
 			}
 		}
 
@@ -92,12 +92,12 @@ class PageTextTranslator {
 				continue;
 			}
 
-			$length = mb_strlen( self::normalize( html_entity_decode( $token, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
+			$length = mb_strlen( PlainText::collapse( html_entity_decode( $token, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
 			if ( null === $replacement ) {
 				$output .= $token;
 				if ( ! $in_title ) {
 					++$missing;
-					$unknown[]   = self::normalize( $token );
+					$unknown[]   = PlainText::collapse( $token );
 					$characters += $length;
 					$gap_chars  += $length;
 					$heading     = $heading || in_array( 'h1', $open, true );
@@ -134,7 +134,7 @@ class PageTextTranslator {
 		$replaced = preg_replace_callback(
 			'/(\s(?:' . implode( '|', array_map( 'preg_quote', $attributes ) ) . ')\s*=\s*)(["\'])(.*?)\2/is',
 			static function ( array $match ) use ( $normalized ): string {
-				$key = self::normalize( html_entity_decode( $match[3], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+				$key = PlainText::collapse( html_entity_decode( $match[3], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
 				if ( ! isset( $normalized[ $key ] ) ) {
 					return $match[0];
 				}
@@ -193,8 +193,8 @@ class PageTextTranslator {
 	 * looked up whole.
 	 */
 	private static function title_translation( string $title, array $normalized ): ?string {
-		$title = self::normalize( $title );
-		$site  = self::normalize( self::$site_name );
+		$title = PlainText::collapse( $title );
+		$site  = PlainText::collapse( self::$site_name );
 		if ( '' !== $site && $title !== $site ) {
 			$page = '';
 			$join = null;
@@ -206,7 +206,7 @@ class PageTextTranslator {
 				$join = static fn ( string $page_text, string $site_text ): string => $site_text . $start[1] . $page_text;
 			}
 			if ( null !== $join ) {
-				$page_text = $normalized[ self::normalize( $page ) ] ?? null;
+				$page_text = $normalized[ PlainText::collapse( $page ) ] ?? null;
 				$site_text = $normalized[ $site ] ?? null;
 				$whole     = $normalized[ $title ] ?? null;
 				if ( null !== $whole ) {
@@ -232,7 +232,7 @@ class PageTextTranslator {
 	/** The text with its translation swapped in and its own edge spaces kept, null when none is known. */
 	private static function translate_text( string $text, array $normalized ): ?string {
 		$decoded = html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-		$key     = self::normalize( $decoded );
+		$key     = PlainText::collapse( $decoded );
 		if ( ! isset( $normalized[ $key ] ) ) {
 			return null;
 		}
@@ -337,10 +337,4 @@ class PageTextTranslator {
 	}
 
 	private static string $site_name = '';
-
-	private static function normalize( string $text ): string {
-		$collapsed = preg_replace( '/\s+/u', ' ', $text );
-
-		return trim( is_string( $collapsed ) ? $collapsed : $text );
-	}
 }

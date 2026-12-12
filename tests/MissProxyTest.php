@@ -359,12 +359,7 @@ $expected_hash = TranslationFingerprint::compute_hash(
 	$valid_item['contextKind'],
 	TranslationProxySettings::ai_settings()
 );
-$claim_key = \TranslateWP\Components\TranslationProxyStorage::segment_claim_key(
-	'00000000-0000-4000-8000-000000000001',
-	'es',
-	$expected_hash
-);
-assert_true( false === get_transient( $claim_key ), 'Enqueue failure must release the dedupe claim' );
+assert_true( ! \TranslateWP\Components\TranslationProxyStorage::segment_claimed( '00000000-0000-4000-8000-000000000001', 'es', $expected_hash ), 'Enqueue failure must release the dedupe claim' );
 
 $GLOBALS['wp_test_insert_post_fail'] = false;
 $retried = $jobs->report_misses( make_request( 'POST', [ 'language' => 'es', 'items' => [ $valid_item ] ] ) );

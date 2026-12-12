@@ -3,9 +3,9 @@ Contributors: codesnippetspro, 0aksmith, ver3, johnpixle, carolinaop, tallblokeu
 Donate link: https://translatewp.ai/
 Tags: translation, multilingual, language switcher, localization, ai translation
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.1.2
+Stable tag: 1.2.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -173,6 +173,10 @@ Using your own AI provider on Pro also makes the provider's terms and privacy po
 
 == Upgrade Notice ==
 
+= 1.2.0 =
+
+Pages are now translated in the background and your first translation at setup is free. If you use TranslateWP Pro, update it to 1.2.0 at the same time.
+
 = 1.1.2 =
 
 Keeps the language list on screen on phones, gives search engines translated sharing titles, and tells you when a security header blocks translations.
@@ -202,6 +206,25 @@ Fixes sign-in from WordPress Playground and other framed WordPress admin screens
 AI translation, Lexicon, language switchers and role controls for WordPress. Back up your site and test translated pages, caching and any Pro features before updating a live site.
 
 == Changelog ==
+
+= 1.2.0 (2026-12-12) =
+
+* New: pages are translated in the background, in the order visitors and search engines ask for them, without an admin screen open.
+* New: after setup, the front page and main pages are translated first.
+* New: the first translation at setup does not count toward your plan's allowance.
+* New: a Lexicon change no longer retranslates anything on save. The Lexicon page shows how many texts on how many pages and languages it affects, and one button refreshes exactly those. Texts you corrected by hand are kept.
+* New: changes to tone, style, site context or date and number formats work the same way.
+* New: translated page addresses (for example /de/uber-uns/), off until you turn them on.
+* New: an Elementor widget to place the language switcher.
+* New: the language switcher can show language codes only (for example EN, DE).
+* Improved: large sites. The Indexing tab, "Read my site" and visitor page recording stay fast on lists of tens of thousands of entries.
+* Improved: search engines get category, tag and shop pages with language links and a correct canonical, and a page with only a few texts still missing is sent translated.
+* Improved: an edited page is translated again by itself, even when nobody visits it.
+* Improved: the blog's posts page is translated even when no menu links to it.
+* Improved: setup ends with the time you saved.
+* Improved: links on a translated page lead to pages in the same language.
+* Improved: the language switcher shows while you edit in Elementor.
+* Compatibility: tested with WordPress 7.2.
 
 = 1.1.2 (2026-11-20) =
 

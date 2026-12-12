@@ -51,8 +51,4 @@ class Scripts {
 			}
 		}
 	}
-
-	public function get_scripts_count() {
-		return $this->scripts_count;
-	}
 }

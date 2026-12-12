@@ -28,7 +28,7 @@ class TranslationProxyRateLimit {
 			);
 		}
 
-		$max = self::BUCKET_STATUS === $bucket ? self::STATUS_MAX : self::MUTATION_MAX;
+		$max = self::limit_for_bucket( $bucket );
 
 		return TranslationProxyStorage::increment_rate_limit(
 			$bucket,

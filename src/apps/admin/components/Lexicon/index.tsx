@@ -16,6 +16,8 @@ import { useConfirmDialog } from '@/shared/components/confirmDialog/useConfirmDi
 
 import { LexiconTable, type LexiconRow } from '@/apps/admin/components/Lexicon/LexiconTable';
 import { AddLexiconDrawer } from '@/apps/admin/components/Lexicon/AddLexiconDrawer';
+import { LexiconRefreshPanel } from '@/apps/admin/components/Lexicon/LexiconRefreshPanel';
+import { lexiconRefreshQueryOptions } from '@/shared/lib/lexiconRefresh';
 import { LexiconCandidates } from '@/apps/admin/components/Lexicon/Candidates';
 import { PAGE_INSET, PageBody, PageHeader } from '@/apps/admin/components/PageLayout';
 import { siteScanSuggestionsQueryOptions } from '@/shared/query-options/siteScanSuggestions';
@@ -62,7 +64,9 @@ export const Lexicon = () =>
         queryFn: getStaleTranslations,
         refetchInterval: 30000,
     });
-    const staleLexicon = stale?.lexicon ?? {};
+    const { data: refresh } = useQuery(lexiconRefreshQueryOptions());
+    const engineRefresh = refresh?.engine === true;
+    const staleLexicon = engineRefresh ? {} : stale?.lexicon ?? {};
     const stalePages = Object.values(staleLexicon).reduce((sum, count) => sum + count, 0);
     const staleLocales = Object.keys(staleLexicon);
     // Three names read; past that the count says more than a list would.
@@ -225,6 +229,8 @@ export const Lexicon = () =>
             {applyNotice && (
                 <p className={`-mt-2 text-sm text-translatewp-muted ${PAGE_INSET}`} role="status">{applyNotice}</p>
             )}
+
+            {engineRefresh && refresh && <LexiconRefreshPanel status={refresh} className={`-mt-2 ${PAGE_INSET}`} />}
 
             <PageBody className="gap-8 pt-4">
                 <LexiconCandidates />

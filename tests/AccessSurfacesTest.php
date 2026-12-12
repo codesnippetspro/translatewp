@@ -97,7 +97,6 @@ function reachable_routes(): array {
 
 const GRANTED_ROUTES = [
 	'Admin GET get-post-types',
-	'Admin GET get-roles',
 	'Admin GET get-data',
 	'Admin POST update-data',
 	'Admin POST create-lexicon-term',
@@ -112,6 +111,7 @@ const GRANTED_ROUTES = [
 	'LexiconCandidates GET lexicon-candidates',
 	'LexiconCandidates POST lexicon-candidates/action',
 	'KeepWarmEndpoints GET stale-translations',
+	'KeepWarmEndpoints GET lexicon-refresh',
 ];
 
 // --- an administrator reaches every route ---
