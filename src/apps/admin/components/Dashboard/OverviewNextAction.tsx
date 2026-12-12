@@ -29,7 +29,7 @@ import {
     type IndexStatus,
     type PageCountUnit,
 } from '@/apps/admin/components/Translations/Indexing/extractionDriver';
-import { indexProgressMessage } from '@/apps/admin/components/Translations/Indexing/indexProgressMessage';
+import { indexFailureReason, indexProgressMessage } from '@/apps/admin/components/Translations/Indexing/indexProgressMessage';
 import { resolveOverviewAction, type OverviewLanguageStatus } from '@/apps/admin/components/Dashboard/overviewAction';
 
 const languageName = (locale: string): string => getLanguageNameFromLocale(locale) || locale;
@@ -185,6 +185,7 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
             dead: row?.dead ?? 0,
             repairing: row?.repairing ?? 0,
             retranslating: row?.retranslating ?? 0,
+            heldReasons: Object.keys(row?.held_reasons ?? {}).filter(reason => (row?.held_reasons?.[reason] ?? 0) > 0),
         };
     });
 
@@ -273,6 +274,34 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                     <span className="text-sm text-translatewp-muted" role="status">
                         {__('Paused until the hourly limit resets; nothing to do.', 'translate')}
                     </span>
+                );
+
+            case 'providerWait':
+                return (
+                    <div className="flex flex-col gap-2" role="status">
+                        {action.waits.map(wait => (
+                            <div key={wait.reason} className="flex flex-col gap-1">
+                                <span className="text-sm font-semibold text-translatewp-neutral">
+                                    {sprintf(
+                                        /* translators: %s: language names or a language count. */
+                                        __('Translation into %s waits for your AI provider.', 'translate'),
+                                        wait.locales.length > 3
+                                            /* translators: %d: number of languages. */
+                                            ? sprintf(_n('%d language', '%d languages', wait.locales.length, 'translate'), wait.locales.length)
+                                            : wait.locales.map(languageName).join(', ')
+                                    )}
+                                </span>
+                                <span className="text-sm text-translatewp-muted">
+                                    {wait.reason === 'byok_model_unavailable'
+                                        ? indexFailureReason(wait.reason)
+                                        : __('Your provider rejected the API key. Check the key; the waiting pages continue on their own.', 'translate')}
+                                </span>
+                            </div>
+                        ))}
+                        <Button variant="secondary" className="rounded-sm! w-fit" href={buildAdminUrl('settings', 'ai-model')}>
+                            {__('Open AI models', 'translate')}
+                        </Button>
+                    </div>
                 );
 
             case 'addLanguage':

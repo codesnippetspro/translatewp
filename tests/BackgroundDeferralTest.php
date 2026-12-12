@@ -360,6 +360,8 @@ bd_check( 0 === $result['failed'] && count( $held ) === $result['deferred'] && 0
 bd_check( array_fill( 0, count( $held ), 'byok_invalid_key@later' ) === bd_holds( $held ), 'each waits with the code for the time the service named: ' . wp_json_encode( bd_holds( $held ) ) );
 bd_check( ! $queue->background_held(), 'background work as a whole is not held' );
 bd_check( [] === array_filter( $other, static fn( int $id ): bool => IndexQueue::STATUS_DONE !== (string) get_post_meta( $id, '_twp_status', true ) ), 'the other language, on a key that works, goes ahead' );
+$languages = ( new Indexer( '', '', $queue, null, false ) )->status()['languages'];
+bd_check( [ 'byok_invalid_key' => count( $held ) ] === $languages[ $refused ]['held_reasons'] && [] === $languages[ 'fr' === $refused ? 'de' : 'fr' ]['held_reasons'], 'the status says which language waits for the key and why: ' . wp_json_encode( array_map( static fn( array $language ): array => $language['held_reasons'], $languages ) ) );
 
 $queue = bd_site();
 $ids   = bd_rows( $queue, 3, 'background_refresh', 420 );

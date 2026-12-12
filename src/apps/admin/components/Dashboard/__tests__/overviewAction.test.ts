@@ -9,6 +9,7 @@ const lang = (locale: string, overrides: Partial<OverviewLanguageStatus> = {}): 
     dead: 0,
     repairing: 0,
     retranslating: 0,
+    heldReasons: [],
     ...overrides,
 });
 
@@ -136,6 +137,32 @@ describe('resolveOverviewAction, one next action per state', () =>
         expect(resolveOverviewAction({ ...base, hourlyPaused: true, changedPages: 5, staleCount: 5 }).kind).toBe('hourlyPause');
         expect(resolveOverviewAction({ ...base, hourlyPaused: false, quotaPaused: false }).kind).not.toBe('hourlyPause');
         expect(resolveOverviewAction({ ...base, quotaPaused: true, hourlyPaused: false }).kind).toBe('quota');
+    });
+
+    it('says which languages wait for the site own AI provider, before any progress', () =>
+    {
+        const languages = [
+            lang('de', { total: 10, readyTotal: 10, ready: 2, heldReasons: ['byok_invalid_key'], repairing: 1 }),
+            complete('fr'),
+            lang('it', { total: 10, readyTotal: 10, ready: 2, heldReasons: ['byok_invalid_key'] }),
+        ];
+        expect(resolveOverviewAction({ ...base, languages, staleCount: 4 })).toEqual({ kind: 'providerWait', waits: [{ reason: 'byok_invalid_key', locales: ['de', 'it'] }] });
+        expect(resolveOverviewAction({ ...base, hourlyPaused: true, languages }).kind).toBe('hourlyPause');
+        expect(resolveOverviewAction({ ...base, languages: [complete('de')] }).kind).not.toBe('providerWait');
+    });
+
+    it('keeps each language with its own provider reasons', () =>
+    {
+        const languages = [
+            lang('de', { total: 10, readyTotal: 10, heldReasons: ['byok_invalid_key'] }),
+            lang('fr', { total: 10, readyTotal: 10, heldReasons: ['byok_model_unavailable'] }),
+            lang('it', { total: 10, readyTotal: 10, heldReasons: ['byok_invalid_key', 'byok_model_unavailable'] }),
+        ];
+        expect(resolveOverviewAction({ ...base, languages })).toEqual({ kind: 'providerWait', waits: [
+            { reason: 'byok_invalid_key', locales: ['de', 'it'] },
+            { reason: 'byok_model_unavailable', locales: ['fr', 'it'] },
+        ] });
+        expect(resolveOverviewAction({ ...base, languages: [lang('de', { total: 10, readyTotal: 10, heldReasons: ['busy', 'site_budget'] })] }).kind).not.toBe('providerWait');
     });
 
     it('offers Try again when the status failed to load', () =>
