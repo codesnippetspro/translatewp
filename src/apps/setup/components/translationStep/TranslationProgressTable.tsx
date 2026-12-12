@@ -10,7 +10,7 @@ import { readinessFigure, readinessSummary, translationCellState } from '@/share
 import { setupTranslationProgressQueryOptions } from '@/shared/query-options/setupTranslationProgress';
 import { useSetupStore } from '@/apps/setup/stores/setupStore';
 import { useTranslationReadinessState } from '@/shared/hooks/useTranslationReadiness';
-import { completionSummaryText, humanComparisonText, progressLines } from '@/apps/setup/hooks/completionSummary';
+import { completionSummaryText, timeSavedText, progressLines } from '@/apps/setup/hooks/completionSummary';
 
 type LanguageState = 'ready' | 'translating' | 'queued';
 
@@ -160,7 +160,7 @@ export const TranslationProgressTable = ({ languages: chosen, action = null }: {
                         {completionSummaryText({ pages: pages.length, languages: languages.length, elapsedMs })}
                     </p>
                     <p className='m-0! max-w-[560px] text-sm! text-translatewp-muted!' data-completion-comparison>
-                        {humanComparisonText({ pages: pages.length, languages: languages.length })}
+                        {timeSavedText({ pages: pages.length, languages: languages.length })}
                     </p>
                 </>
             )}

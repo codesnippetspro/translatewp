@@ -58,14 +58,14 @@ export const formatWorkingTime = (hours: number): string =>
     return parts[0];
 };
 
-export const humanComparisonText = ({ pages, languages }: { pages: number; languages: number }): string =>
+export const timeSavedText = ({ pages, languages }: { pages: number; languages: number }): string =>
 {
     const hours = pages * languages * HUMAN_HOURS_PER_PAGE_TRANSLATION;
     if (hours <= 0) return '';
 
     return sprintf(
-        /* translators: %s: translator time, e.g. "4 weeks, 2 days and 4 hours". */
-        __('A translator would need about %s for this.', 'translate'),
+        /* translators: %s: time saved, e.g. "4 weeks, 2 days and 4 hours". */
+        __('You saved about %s.', 'translate'),
         formatWorkingTime(hours)
     );
 };
