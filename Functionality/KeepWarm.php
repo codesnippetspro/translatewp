@@ -6,6 +6,7 @@ use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\CacheVersions;
 use TranslateWP\Components\DebouncedTask;
 use TranslateWP\Components\IndexQueue;
+use TranslateWP\Components\LexiconRefresh;
 use TranslateWP\Components\SiteConnection;
 use TranslateWP\Components\TranslationProxySettings;
 use TranslateWP\Components\TranslationStore;
@@ -44,10 +45,11 @@ class KeepWarm {
 		add_action( 'translatewp_lexicon_changed', [ $this, 'schedule_lexicon_stale_mark' ] );
 		add_action(
 			'translatewp_translation_affecting_settings_saved',
-			[ $this, 'schedule_settings_rebuild' ],
+			[ $this, 'on_translation_affecting_change' ],
 			10,
 			1
 		);
+		add_action( 'translatewp_default_language_moved', [ $this, 'schedule_settings_rebuild' ] );
 		add_action( self::LEXICON_DEBOUNCE_HOOK, [ $this, 'mark_lexicon_stale' ] );
 		add_action( 'translatewp_localizer_settings_saved', [ $this, 'mark_localizer_stale' ] );
 		add_action( self::SETTINGS_DEBOUNCE_HOOK, [ $this, 'rebuild_after_settings_change' ] );
@@ -155,6 +157,14 @@ class KeepWarm {
 		CacheVersions::bump_lexicon_version();
 	}
 
+	public function on_translation_affecting_change( $languages = [] ): void {
+		$languages = is_array( $languages ) ? array_values( array_map( 'strval', $languages ) ) : [];
+		if ( LexiconRefresh::begin_all( $languages ) ) {
+			return;
+		}
+		$this->schedule_settings_rebuild( $languages );
+	}
+
 	/**
 	 * Debounce the retranslation a settings change calls for.
 	 *
@@ -193,6 +203,7 @@ class KeepWarm {
 
 	public function mark_localizer_stale(): void {
 		CacheVersions::bump_localizer_version();
+		LexiconRefresh::begin_all();
 	}
 
 	/**

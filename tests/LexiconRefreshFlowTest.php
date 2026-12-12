@@ -17,6 +17,7 @@ use TranslateWP\Components\TranslationFingerprint;
 use TranslateWP\Components\TranslationProxySettings;
 use TranslateWP\Components\TranslationStore;
 use TranslateWP\Functionality\Indexer;
+use TranslateWP\Functionality\KeepWarm;
 
 $failures = 0;
 function lr_check( bool $ok, string $message ): void {
@@ -63,6 +64,12 @@ function lr_read( IndexQueue $queue, int $page, string $title, array $texts ): v
 
 function lr_hash( string $text, string $language, string $kind = 'text-flow' ): string {
 	return TranslationFingerprint::compute_hash( LR_MARK . $text, TranslationProxySettings::default_locale(), $language, $kind, TranslationProxySettings::ai_settings( $language ) );
+}
+
+function lr_sorted( array $values ): array {
+	sort( $values );
+
+	return $values;
 }
 
 function lr_walk(): void {
@@ -161,6 +168,48 @@ foreach ( [ 1, 2, 3, 4 ] as $page ) {
 	}
 }
 lr_check( [ 'p1-fr' => 2, 'p1-de' => 2, 'p2-fr' => 2, 'p2-de' => 2, 'p3-fr' => 0, 'p3-de' => 0, 'p4-fr' => 0, 'p4-de' => 1 ] === $pending, 'the store fetches again what each page holds, a shared text on both pages: ' . wp_json_encode( $pending ) );
+
+$queue = lr_site();
+lr_read( $queue, 1, 'Home', [ 'Welcome.', 'Fresh bread.' ] );
+lr_read( $queue, 2, 'Shop', [ 'Fresh bread.', 'Order now.' ] );
+lr_read( $queue, 3, 'About', [ 'We bake.' ] );
+$GLOBALS['wp_test_corrected_fingerprints'] = [ 'fr' => [ lr_hash( 'Order now.', 'fr' ) ] ];
+TranslationStore::record_pending( 'https://example.com/p1/', $GLOBALS['lr_pages'][1], 'fr', 'en', [ [ 'hash' => lr_hash( 'Welcome.', 'fr' ), 'markerPayload' => LR_MARK . 'Welcome.', 'kind' => 'text-flow' ] ] );
+TranslationStore::resolve_pending( 'https://example.com/p1/', $GLOBALS['lr_pages'][1], 'fr', static fn ( string $locale, array $hashes ): array => array_fill_keys( $hashes, LR_MARK . 'Bienvenue.' ) );
+new KeepWarm( 'translatewp', '1.0' );
+do_action( 'translatewp_translation_affecting_settings_saved', [ 'fr' ] );
+lr_check( false === wp_next_scheduled( KeepWarm::SETTINGS_DEBOUNCE_HOOK ), 'with the engine on, the change schedules no retranslation' );
+lr_check( LexiconRefresh::SCOPE_ALL === LexiconRefresh::plan()['scope'] && [ 'fr' ] === LexiconRefresh::plan()['languages'], 'it proposes every text of the changed language: ' . wp_json_encode( LexiconRefresh::plan() ) );
+lr_walk();
+$summary = LexiconRefresh::summary()['plan'];
+lr_check( [ 'found', 6, 3, 1, 6 ] === [ $summary['state'], $summary['texts'], $summary['pages'], $summary['languages'], $summary['translations'] ], 'every text once, titles counted, the corrected one left out: ' . wp_json_encode( $summary ) );
+lr_check( 'This change affects all 6 texts on 3 pages in 1 language.' === $summary['sentence'], 'the owner reads: ' . $summary['sentence'] );
+lr_check( [] === array_filter( $GLOBALS['wp_test_remote_posts'], static fn ( $p ) => false !== strpos( (string) $p['path'], '/translation/' ) ), 'counting sent nothing' );
+
+lr_check( 'started' === LexiconRefresh::confirm( $summary['id'] ), 'the owner confirms' );
+LexiconRefreshPlanner::step();
+( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
+$sent = lr_sent_items();
+lr_check( 6 === count( $sent ) && 6 === LexiconRefresh::run()['sent'] && [] === array_filter( $sent, static fn ( $item ) => ! $item['retranslate'] ), 'exactly the six translations leave, forced: ' . wp_json_encode( array_column( $sent, 'text' ) ) );
+lr_check( ! in_array( lr_hash( 'Order now.', 'fr' ), array_column( $sent, 'hash' ), true ), 'the corrected text is not sent' );
+TranslationStore::flush_read_cache();
+lr_check( 'Bienvenue.' === ( TranslationStore::for_url( 'https://example.com/p1/', 'fr', $GLOBALS['lr_pages'][1] )['Welcome.'] ?? null ), 'the old translation keeps serving while the refresh runs' );
+
+$queue = lr_site();
+lr_read( $queue, 1, 'Home', [ 'Open at 8:00.' ] );
+new KeepWarm( 'translatewp', '1.0' );
+do_action( 'translatewp_localizer_settings_saved' );
+lr_check( LexiconRefresh::SCOPE_ALL === LexiconRefresh::plan()['scope'] && [ 'de', 'fr' ] === lr_sorted( LexiconRefresh::plan()['languages'] ), 'a format change proposes every language: ' . wp_json_encode( LexiconRefresh::plan()['languages'] ) );
+$queue = lr_site();
+lr_read( $queue, 1, 'Home', [ 'Fresh bread.' ] );
+new KeepWarm( 'translatewp', '1.0' );
+LexiconRefresh::begin( [ 'bread' ], [ 'fr' ] );
+do_action( 'translatewp_translation_affecting_settings_saved', [ 'de' ] );
+lr_check( LexiconRefresh::SCOPE_ALL === LexiconRefresh::plan()['scope'] && [ 'de', 'fr' ] === lr_sorted( LexiconRefresh::plan()['languages'] ), 'a waiting Lexicon change and a tone change become one refresh of every text in both languages' );
+LexiconRefresh::begin( [ 'cake' ] );
+lr_check( LexiconRefresh::SCOPE_ALL === LexiconRefresh::plan()['scope'], 'a later term change keeps it a refresh of every text' );
+do_action( 'translatewp_default_language_moved' );
+lr_check( false !== wp_next_scheduled( KeepWarm::SETTINGS_DEBOUNCE_HOOK ), 'moving the default language still retranslates as before' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "LexiconRefreshFlowTest: {$failures} failure(s)\n" );

@@ -4,14 +4,15 @@ import { jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import type { LexiconRefreshStatus } from '@/shared/api/admin';
-import { confirmLexiconRefresh } from '@/shared/api/admin';
+import { confirmLexiconRefresh, getLexiconRefresh } from '@/shared/api/admin';
 
 jest.mock('@/shared/api/admin', () => ({
     ...jest.requireActual<typeof import('@/shared/api/admin')>('@/shared/api/admin'),
     confirmLexiconRefresh: jest.fn(),
+    getLexiconRefresh: jest.fn(),
 }));
 
-import { LexiconRefreshPanel } from '@/apps/admin/components/Lexicon/LexiconRefreshPanel';
+import { LexiconRefreshPanel, RefreshPanel } from '@/apps/admin/components/Lexicon/LexiconRefreshPanel';
 import { LEXICON_REFRESH_QUERY_KEY } from '@/shared/lib/lexiconRefresh';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -19,7 +20,7 @@ import { LEXICON_REFRESH_QUERY_KEY } from '@/shared/lib/lexiconRefresh';
 const shown: LexiconRefreshStatus = {
     engine: true,
     run: null,
-    plan: { id: 'p1', state: 'found', texts: 3, pages: 2, languages: 1, translations: 3, rows: 0, lookedAt: 9, wide: '', sentence: 'This change affects 3 texts on 2 pages in 1 language.' },
+    plan: { id: 'p1', state: 'found', scope: 'terms', more: false, texts: 3, pages: 2, languages: 1, translations: 3, rows: 0, lookedAt: 9, wide: '', sentence: 'This change affects 3 texts on 2 pages in 1 language.' },
 };
 
 let root: Root | null = null;
@@ -60,7 +61,7 @@ describe('Lexicon refresh panel', () =>
 
     it('confirms exactly the proposal it shows and keeps the answer', async () =>
     {
-        const started: LexiconRefreshStatus = { engine: true, plan: null, run: { id: 'p1', state: 'sending', translations: 3, sent: 0, wide: '' } };
+        const started: LexiconRefreshStatus = { engine: true, plan: null, run: { id: 'p1', state: 'sending', scope: 'terms', translations: 3, sent: 0, wide: '' } };
         jest.mocked(confirmLexiconRefresh).mockResolvedValue({ started: true, status: started });
         const container = await render(shown);
         expect(container.textContent).toContain('This change affects 3 texts on 2 pages in 1 language.');
@@ -85,5 +86,27 @@ describe('Lexicon refresh panel', () =>
         const container = await render(shown);
         expect(container.textContent).toContain('This change affects 3 texts');
         expect(container.querySelector('button')).toBeNull();
+    });
+
+    it('on a settings page, shows a refresh of every text with its button, and nothing while the engine is off', async () =>
+    {
+        const all: LexiconRefreshStatus = { engine: true, run: null, plan: { ...shown.plan!, scope: 'all', texts: 6, pages: 3, sentence: 'This change affects all 6 texts on 3 pages in 1 language.' } };
+        const mount = async (status: LexiconRefreshStatus): Promise<HTMLElement> =>
+        {
+            await act(async () => { root?.unmount(); });
+            jest.mocked(getLexiconRefresh).mockResolvedValue(status);
+            const container = document.createElement('div');
+            document.body.appendChild(container);
+            root = createRoot(container);
+            client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+            await act(async () => { root!.render(<QueryClientProvider client={client}><RefreshPanel /></QueryClientProvider>); });
+            await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+            return container;
+        };
+
+        expect((await mount({ ...all, engine: false })).textContent).toBe('');
+        const container = await mount(all);
+        expect(container.textContent).toContain('This change affects all 6 texts on 3 pages in 1 language.');
+        expect(Array.from(container.querySelectorAll('button')).map(button => button.textContent)).toEqual(['Refresh these texts']);
     });
 });

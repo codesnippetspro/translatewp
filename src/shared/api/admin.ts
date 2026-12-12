@@ -176,6 +176,8 @@ export const getStaleTranslations = async (): Promise<StaleTranslations> =>
 export type LexiconRefreshPlan = {
     id: string;
     state: 'walking' | 'found';
+    scope: 'terms' | 'all';
+    more: boolean;
     texts: number;
     pages: number;
     languages: number;
@@ -189,6 +191,7 @@ export type LexiconRefreshPlan = {
 export type LexiconRefreshRun = {
     id: string;
     state: 'sending' | 'waiting' | 'settling' | 'done';
+    scope: 'terms' | 'all';
     translations: number;
     sent: number;
     wide: '' | 'terms' | 'many' | 'most';

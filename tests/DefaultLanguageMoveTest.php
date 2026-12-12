@@ -31,7 +31,7 @@ function languages_request( array $list ): WP_REST_Request {
 function rebuilds_fired(): int {
 	$count = 0;
 	foreach ( $GLOBALS['wp_test_actions_fired'] ?? [] as $fired ) {
-		if ( 'translatewp_translation_affecting_settings_saved' === ( $fired['tag'] ?? '' ) ) {
+		if ( 'translatewp_default_language_moved' === ( $fired['tag'] ?? '' ) ) {
 			$count++;
 		}
 	}

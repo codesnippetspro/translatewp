@@ -5,6 +5,7 @@ import { __, sprintf } from '@wordpress/i18n';
 
 import { getStaleTranslations } from '@/shared/api/admin';
 import { applyLocalizerNowMutationOptions } from '@/shared/mutation-options/admin';
+import { lexiconRefreshQueryOptions } from '@/shared/lib/lexiconRefresh';
 import { getLanguageNameFromLocale } from '@/shared/lib/languages';
 import { ConfirmDialog } from '@/shared/components/confirmDialog';
 import { useConfirmDialog } from '@/shared/components/confirmDialog/useConfirmDialog';
@@ -61,7 +62,8 @@ export const TranslationsSettings = () =>
         queryFn: getStaleTranslations,
         refetchInterval: 30000,
     });
-    const staleLocalizer = stale?.localizer ?? {};
+    const { data: refresh } = useQuery(lexiconRefreshQueryOptions());
+    const staleLocalizer = refresh?.engine === true ? {} : stale?.localizer ?? {};
     const stalePages = Object.values(staleLocalizer).reduce((sum, count) => sum + count, 0);
     const staleLanguages = Object.keys(staleLocalizer).map(locale => getLanguageNameFromLocale(locale)).join(', ');
     const applyLocalizerMutation = useMutation({

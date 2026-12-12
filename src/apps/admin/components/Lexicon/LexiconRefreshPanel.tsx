@@ -1,10 +1,10 @@
 import { useState } from '@wordpress/element';
 import { Button } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { confirmLexiconRefresh, type LexiconRefreshStatus } from '@/shared/api/admin';
-import { LEXICON_REFRESH_QUERY_KEY, lexiconRefreshOffer, lexiconRefreshProgress } from '@/shared/lib/lexiconRefresh';
+import { LEXICON_REFRESH_QUERY_KEY, lexiconRefreshOffer, lexiconRefreshProgress, lexiconRefreshQueryOptions } from '@/shared/lib/lexiconRefresh';
 import { managerCan } from '@/shared/lib/access';
 
 type Props = { status: LexiconRefreshStatus; className?: string };
@@ -53,4 +53,11 @@ export const LexiconRefreshPanel = ({ status, className = '' }: Props) =>
             {notice && <p className="m-0 text-translatewp-muted">{notice}</p>}
         </div>
     );
+};
+
+export const RefreshPanel = ({ className = '' }: { className?: string }) =>
+{
+    const { data } = useQuery(lexiconRefreshQueryOptions());
+
+    return data?.engine ? <LexiconRefreshPanel status={data} className={className} /> : null;
 };
