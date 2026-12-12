@@ -41,13 +41,13 @@ class DemandReads {
 		return self::$queue ?? new IndexQueue();
 	}
 
-	/** Whether demand reads are switched on for this site. */
+	/** Demand reads follow the engine; the constant overrides both ways. */
 	public static function enabled(): bool {
 		if ( defined( 'TRANSLATEWP_DEMAND_READS' ) ) {
 			return (bool) constant( 'TRANSLATEWP_DEMAND_READS' );
 		}
 
-		return (bool) apply_filters( 'translatewp_demand_reads', false );
+		return EngineSwitch::runs();
 	}
 
 	public const LEDGER_LOCK = 'demand_ledger';

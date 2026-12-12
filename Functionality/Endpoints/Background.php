@@ -52,6 +52,8 @@ class Background extends BaseApiEndpoints {
 			];
 		}
 
+		EngineSwitch::called();
+
 		$body = json_decode( $request->get_body(), true );
 		$body = is_array( $body ) ? $body : [];
 		EngineSwitch::set_paused( true === ( $body['pause'] ?? false ) );

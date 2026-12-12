@@ -19,6 +19,8 @@ define( 'TRANSLATEWP_ENGINE_TRACE', true );
 require dirname( __DIR__ ) . '/vendor/autoload.php';
 require_once __DIR__ . '/wp-test-stubs.php';
 
+define( 'TRANSLATEWP_DEMAND_READS', true );
+
 $failures = 0;
 
 function bd_check( bool $condition, string $message ): void {
@@ -32,7 +34,6 @@ function bd_check( bool $condition, string $message ): void {
 function bd_site(): IndexQueue {
 	wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 'test-only', 'connection_status' => 'connected' ] ] );
 	Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ], 'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => true, 'default' => false ] ] );
-	add_filter( 'translatewp_demand_reads', static fn(): bool => true );
 	EngineLock::$clock               = static fn(): int => time();
 	$queue                           = new IndexQueue();
 	DemandReads::$queue              = $queue;
