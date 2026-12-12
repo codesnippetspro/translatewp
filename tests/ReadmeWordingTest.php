@@ -33,7 +33,7 @@ assert_true( false !== strpos( $current, 'api.translatewp.ai' ), 'the disclosure
 if ( isset( $options['release'] ) ) {
 	$sections = explode( '== Changelog ==', $readme );
 	$changelog = $sections[1] ?? '';
-	preg_match_all( '/^=\s*([^=\r\n]+?)\s*=$/m', $changelog, $entries );
+	preg_match_all( '/^=\s*([^=\r\n]+?)(?:\s+\(\d{4}-\d{2}-\d{2}\))?\s*=$/m', $changelog, $entries );
 	assert_true( 2 === count( $sections ), 'the readme must contain one changelog' );
 	$versions = $entries[1] ?? [];
 	assert_true( ( $versions[0] ?? null ) === (string) $options['release'], 'the changelog must start with the requested release' );
