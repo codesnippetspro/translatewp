@@ -224,7 +224,6 @@ AI translation, Lexicon, language switchers and role controls for WordPress. Bac
 * Improved: setup ends with the time you saved.
 * Improved: links on a translated page lead to pages in the same language.
 * Improved: the language switcher shows while you edit in Elementor.
-* Fixed: on account, cart, checkout and order pages, and for signed-in visitors, the plugin only shows translations the site already has and sends no page text for translation.
 * Compatibility: tested with WordPress 7.2.
 
 = 1.1.2 (2026-11-20) =
