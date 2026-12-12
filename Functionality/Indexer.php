@@ -73,6 +73,8 @@ class Indexer {
 	private const CANCEL_TIMEOUT_SECONDS   = 2;
 	private const SLOW_JOB_REASON          = 'deadline_after_job';
 	public const SERVICE_DEFERRAL_CODE     = 'background_deferred';
+	// The service holds work on the site's own provider key while the key cannot be used.
+	public const OWN_KEY_HOLD_CODES        = [ 'byok_invalid_key', 'byok_model_unavailable' ];
 	private const HOLD_MIN_SECONDS         = 60;
 	private const HOLD_MAX_SECONDS         = 90000;
 	private const HOLD_DEFAULT_SECONDS     = 3600;
@@ -932,13 +934,13 @@ class Indexer {
 			} else {
 				$this->queue->enqueue_rewarm( [ array_merge( $row, [ 'purpose' => $purpose ] ) ] );
 			}
-			if ( in_array( $why, self::PAGE_HOLD_REASONS, true ) ) {
+			if ( self::holds_one_row( $why ) ) {
 				$this->queue->hold_row( (int) $row_id, time() + $wait, $why, $row['priority'] );
 				continue;
 			}
 			$held[ $purpose ] = [ max( $wait, $held[ $purpose ][0] ?? 0 ), $why ];
 		}
-		if ( ! $held && ! $pages && ! in_array( $reason, self::PAGE_HOLD_REASONS, true ) ) {
+		if ( ! $held && ! $pages && ! self::holds_one_row( $reason ) ) {
 			$held[ self::BACKGROUND_PURPOSE ] = [ $retry_after, $reason ];
 		}
 		foreach ( $held as $purpose => [ $wait, $why ] ) {
@@ -1004,14 +1006,15 @@ class Indexer {
 			$state = in_array( $state, [ 'finished', 'completed' ], true ) ? 'done' : ( 'canceled' === $state ? 'cancelled' : $state );
 			$state = 'open' === $state || in_array( $state, self::TERMINAL_JOB_OUTCOMES, true ) ? $state : 'unavailable';
 			$failure = is_array( $status['failure'] ?? null ) ? $status['failure'] : [];
-			if ( 'done' === $state && self::SERVICE_DEFERRAL_CODE === (string) ( $failure['code'] ?? '' ) ) {
+			$own_key = in_array( (string) ( $failure['code'] ?? '' ), self::OWN_KEY_HOLD_CODES, true );
+			if ( 'done' === $state && ( $own_key || self::SERVICE_DEFERRAL_CODE === (string) ( $failure['code'] ?? '' ) ) ) {
 				// Groups the service held back past the life of the job are not translated and not failed: their pages go back in line.
 				$state = 'deferred';
 				$this->requeue_deferred_job(
 					$job_id,
 					self::hold_seconds( $failure['retryAfterSeconds'] ?? null ),
-					sanitize_key( (string) ( $failure['reason'] ?? '' ) ),
-					self::held_pages( $failure )
+					sanitize_key( (string) ( $own_key ? $failure['code'] : ( $failure['reason'] ?? '' ) ) ),
+					$own_key ? [] : self::held_pages( $failure )
 				);
 			}
 		}
@@ -1416,7 +1419,7 @@ class Indexer {
 		$batch_hold = is_wp_error( $pushed ) ? self::service_deferral( $pushed ) : null;
 		if ( null !== $batch_hold ) {
 			SiteRequests::post( '/v1/translation/jobs/' . rawurlencode( $job_id ) . '/cancel', [], self::CANCEL_TIMEOUT_SECONDS );
-			$this->hand_back_rows( $language, $language_rows, $result, $batch_hold, $purpose );
+			$this->hand_back_rows( $language, $language_rows, $result, $batch_hold, $purpose, self::service_hold_reason( $pushed ) );
 			return;
 		}
 
@@ -1485,14 +1488,32 @@ class Indexer {
 		}
 	}
 
-	/** Gives claimed rows back, uncharged, and holds work of their kind for the time the service asked. */
+	/**
+	 * Gives claimed rows back, uncharged, and holds them for the time the
+	 * service asked: only these rows when the hold is theirs alone, else all
+	 * work of their kind.
+	 */
 	private function hand_back_rows( string $language, array $language_rows, array &$result, int $retry_after, ?string $purpose = null, string $reason = '' ): void {
+		$own = self::holds_one_row( $reason );
 		foreach ( $language_rows as $language_row ) {
 			$this->release_row_claims( $language, $language_row['items'] );
 			$this->queue->release( (int) $language_row['id'] );
+			if ( $own ) {
+				$this->queue->hold_row( (int) $language_row['id'], time() + $retry_after, $reason, (int) ( $language_row['priority'] ?? self::PRIORITY_DEFAULT ) );
+			}
 			$result['deferred']++;
 		}
+		if ( $own ) {
+			self::schedule_drain( $retry_after );
+			$this->schedule_wake();
+			return;
+		}
 		$this->hold_work( (string) $purpose, $retry_after, $reason );
+	}
+
+	/** A wait that holds only its own rows: one page's, or one language's on the site's own provider key. */
+	private static function holds_one_row( string $reason ): bool {
+		return in_array( $reason, self::PAGE_HOLD_REASONS, true ) || in_array( $reason, self::OWN_KEY_HOLD_CODES, true );
 	}
 
 	/**
@@ -1944,7 +1965,7 @@ class Indexer {
 					'id'          => '',
 					'reason'      => 'deferred',
 					'retry_after' => $hold,
-					'cause'       => sanitize_key( (string) ( self::error_payload( $response )['cause'] ?? '' ) ),
+					'cause'       => self::service_hold_reason( $response ),
 				];
 			}
 
@@ -1986,17 +2007,28 @@ class Indexer {
 	}
 
 	/**
-	 * The seconds background work waits, when the answer is an explicit deferral;
-	 * null for anything else.
+	 * The seconds the work waits, when the answer is an explicit deferral or a
+	 * hold on the site's own provider key; null for anything else. Neither is
+	 * charged to the rows.
 	 */
 	public static function service_deferral( \WP_Error $error ): ?int {
 		$data    = (array) $error->get_error_data();
 		$payload = is_array( $data['payload'] ?? null ) ? $data['payload'] : [];
-		if ( 429 !== (int) ( $data['status'] ?? 0 ) || self::SERVICE_DEFERRAL_CODE !== (string) ( $payload['code'] ?? '' ) ) {
+		$status  = (int) ( $data['status'] ?? 0 );
+		$code    = (string) ( $payload['code'] ?? '' );
+		if ( ! ( 429 === $status && self::SERVICE_DEFERRAL_CODE === $code ) && ! ( 409 === $status && in_array( $code, self::OWN_KEY_HOLD_CODES, true ) ) ) {
 			return null;
 		}
 
 		return self::hold_seconds( $payload['retryAfterSeconds'] ?? null );
+	}
+
+	/** Why the service asked the work to wait: its own word for a deferral, the hold code for the site's own key. */
+	private static function service_hold_reason( \WP_Error $error ): string {
+		$payload = self::error_payload( $error );
+		$code    = (string) ( $payload['code'] ?? '' );
+
+		return sanitize_key( in_array( $code, self::OWN_KEY_HOLD_CODES, true ) ? $code : (string) ( $payload['cause'] ?? '' ) );
 	}
 
 	/**
