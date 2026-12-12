@@ -293,39 +293,57 @@ class Indexer {
 					continue;
 				}
 
-				$items = $this->stamp_hashes( $language, $read_row['items'], $source_lang, $ai_settings );
-
-				if ( ! $items ) {
-					continue;
-				}
-
-				$object_id = $read_row['object_id'];
-				$is_spine  = isset( $spine[ $object_id ] ) && $spine[ $object_id ] === $read_row['object_type'];
-				$priority  = self::FILL_PURPOSE === $purpose ? self::PRIORITY_FILL : $read_row['priority'];
-				if ( $is_spine ) {
-					$offset   = $object_id === $this->front_page_id() ? 0 : 1;
-					$priority = self::SPINE_FRONT_PRIORITY + ( 2 * $language_index ) + $offset;
-				}
-
-				$row_id = $this->queue->enqueue_push(
-					[
-						'object_type' => $read_row['object_type'],
-						'object_id'   => $read_row['object_id'],
-						'url'         => $read_row['url'],
-						'page_title'  => $read_row['page_title'],
-						'language'    => $language,
-						'priority'    => $priority,
-						'payload'     => (string) wp_json_encode( $items ),
-						'purpose'     => $is_spine ? self::SPINE_PURPOSE : (string) $purpose,
-					]
-				);
-				if ( false !== $row_id ) {
+				$row = $this->push_row( $read_row, (string) $language, (int) $language_index, $purpose, $spine, $source_lang, $ai_settings );
+				if ( null !== $row && false !== $this->queue->enqueue_push( $row ) ) {
 					$queued++;
 				}
 			}
 		}
 
 		return $queued;
+	}
+
+	public function push_rows_for( array $pages, ?string $purpose ): array {
+		$source_lang = TranslationProxySettings::default_locale();
+		$ai_settings = [];
+		$rows        = [];
+		foreach ( $pages as [ $read_row, $languages ] ) {
+			foreach ( array_values( $languages ) as $language_index => $language ) {
+				$ai_settings[ $language ] ??= TranslationProxySettings::ai_settings( (string) $language );
+				$row = $this->push_row( $read_row, (string) $language, $language_index, $purpose, [], $source_lang, $ai_settings[ $language ] );
+				if ( null !== $row ) {
+					$rows[] = $row;
+				}
+			}
+		}
+
+		return $rows;
+	}
+
+	private function push_row( array $read_row, string $language, int $language_index, ?string $purpose, array $spine, string $source_lang, array $ai_settings ): ?array {
+		$items = $this->stamp_hashes( $language, $read_row['items'], $source_lang, $ai_settings );
+		if ( ! $items ) {
+			return null;
+		}
+
+		$object_id = $read_row['object_id'];
+		$is_spine  = isset( $spine[ $object_id ] ) && $spine[ $object_id ] === $read_row['object_type'];
+		$priority  = self::FILL_PURPOSE === $purpose ? self::PRIORITY_FILL : $read_row['priority'];
+		if ( $is_spine ) {
+			$offset   = $object_id === $this->front_page_id() ? 0 : 1;
+			$priority = self::SPINE_FRONT_PRIORITY + ( 2 * $language_index ) + $offset;
+		}
+
+		return [
+			'object_type' => $read_row['object_type'],
+			'object_id'   => $read_row['object_id'],
+			'url'         => $read_row['url'],
+			'page_title'  => $read_row['page_title'],
+			'language'    => $language,
+			'priority'    => $priority,
+			'payload'     => (string) wp_json_encode( $items ),
+			'purpose'     => $is_spine ? self::SPINE_PURPOSE : (string) $purpose,
+		];
 	}
 
 	/**
@@ -2139,7 +2157,8 @@ class Indexer {
 		$changed  = false;
 
 		foreach ( $counts as $language => $count ) {
-			if ( ! $this->is_language_complete( $count ) || in_array( $language, $reported, true ) ) {
+			if ( ! $this->is_language_complete( $count ) || in_array( $language, $reported, true )
+				|| FillCursor::holds_completion( $this->queue, (string) $language, $count ) ) {
 				continue;
 			}
 			// The report is repeated by the next drain; it does not start once this one's budget is spent.
