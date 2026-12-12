@@ -1611,6 +1611,54 @@ class IndexQueue {
 	}
 
 	/**
+	 * Gives $purpose to pending re-reads that carry no purpose and were queued
+	 * at or before $queued_before, at most $limit of them; returns how many.
+	 */
+	public function adopt_asked_rereads( string $purpose, int $queued_before, int $limit ): int {
+		$query = new \WP_Query(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => 50,
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- narrow private-queue query.
+				'meta_query'     => [
+					[
+						'key'   => self::META_STAGE,
+						'value' => self::STAGE_EXTRACT,
+					],
+					[
+						'key'   => self::META_STATUS,
+						'value' => self::STATUS_PENDING,
+					],
+					[
+						'key'   => self::META_TRANSLATE_ON_READ,
+						'value' => self::TRANSLATE_ON_READ_ASKED,
+					],
+				],
+			]
+		);
+
+		$adopted = 0;
+		foreach ( $query->posts as $id ) {
+			if ( $adopted >= $limit ) {
+				break;
+			}
+			$queued = strtotime( (string) get_post_field( 'post_modified_gmt', (int) $id ) . ' UTC' );
+			if ( false === $queued || $queued > $queued_before ) {
+				continue;
+			}
+			update_post_meta( (int) $id, self::META_TRANSLATE_ON_READ, $purpose );
+			++$adopted;
+		}
+
+		return $adopted;
+	}
+
+	/**
 	 * The read row just finished reading when its page was queued by a
 	 * rewarm, with the rewarm mark cleared and the purpose it was made for
 	 * (empty when somebody asked); null for any other row.

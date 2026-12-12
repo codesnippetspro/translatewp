@@ -71,6 +71,7 @@ class EngineStep {
 		$queue = DemandReads::queue();
 		$queue->reclaim_stale( Indexer::BACKGROUND_PURPOSE );
 		$rewarm_due = DebouncedTask::run_due( KeepWarm::REWARM_DEBOUNCE_HOOK, $now );
+		$queue->adopt_asked_rereads( Indexer::BACKGROUND_PURPOSE, $now - IndexQueue::STALE_CLAIM_SECONDS, self::MAX_WANT );
 		$due_before = self::due( $ledger, $now );
 
 		// 1. The service's answers for what it was asked to read.

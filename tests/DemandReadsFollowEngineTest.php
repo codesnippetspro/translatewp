@@ -117,6 +117,28 @@ $step = df_engine_calls();
 df_check( false === wp_next_scheduled( KeepWarm::REWARM_DEBOUNCE_HOOK ), 'the call after the delay runs the rewarm itself' );
 df_check( 'more' === $step['state'] && [ [ 'url' => 'https://example.com/p7/' ] ] === ( $step['want'] ?? [] ), 'and asks for the saved page in the same call, got ' . wp_json_encode( $step ) );
 
+// --- A re-read queued before the engine ever called is taken over once nobody has read it for a while ---
+foreach ( [ 'long enough' => IndexQueue::STALE_CLAIM_SECONDS, 'too recently' => IndexQueue::STALE_CLAIM_SECONDS - 1 ] as $label => $waited ) {
+	$queue = df_site();
+	$read  = df_read_page( $queue );
+	( new KeepWarm( 'translatewp', '1.0' ) )->rewarm_saved_object( 7, 'post' );
+	wp_update_post(
+		[
+			'ID'                => $read,
+			'post_modified_gmt' => gmdate( 'Y-m-d H:i:s', $now ),
+		]
+	);
+	df_check( 'pending' === $queue->read_state( 'post', 7 ) && '1' === (string) get_post_meta( $read, '_twp_translate_on_read', true ), "$label: precondition: the re-read was queued without a purpose" );
+	$now += $waited;
+	$step = df_engine_calls();
+	if ( IndexQueue::STALE_CLAIM_SECONDS === $waited ) {
+		df_check( Indexer::BACKGROUND_PURPOSE === (string) get_post_meta( $read, '_twp_translate_on_read', true ), 'a re-read nobody read for five minutes is taken over by the engine' );
+		df_check( [ [ 'url' => 'https://example.com/p7/' ] ] === ( $step['want'] ?? [] ), 'and asked for in the same call, got ' . wp_json_encode( $step ) );
+	} else {
+		df_check( '1' === (string) get_post_meta( $read, '_twp_translate_on_read', true ) && [] === ( $step['want'] ?? [] ), 'a re-read queued moments ago is left to whoever asked for it, got ' . wp_json_encode( $step ) );
+	}
+}
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "DemandReadsFollowEngineTest: {$failures} failure(s)\n" );
 	exit( 1 );
