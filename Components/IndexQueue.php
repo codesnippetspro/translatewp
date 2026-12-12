@@ -2514,7 +2514,7 @@ class IndexQueue {
 	 * snapshot the database does the grouping and no row is loaded; inside one,
 	 * the rows it already holds are grouped.
 	 *
-	 * @return array<int, array{0:string,1:string,2:string,3:string,4:bool,5:bool,6:bool,7:bool,8:bool,9:int}>
+	 * @return array<int, array{0:string,1:string,2:string,3:string,4:bool,5:bool,6:bool,7:bool,8:bool,9:string,10:int}>
 	 */
 	private function count_groups(): array {
 		if ( null === $this->snapshot ) {

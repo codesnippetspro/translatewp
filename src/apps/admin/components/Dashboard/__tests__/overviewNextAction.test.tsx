@@ -175,6 +175,57 @@ describe('the Overview next action, resolved and rendered', () =>
         expect(textOf(container)).toContain('Translating 3 page translations');
     });
 
+    it('says the own AI provider holds a language back, why, and where to fix it', async () =>
+    {
+        mockDriver.fetchIndexStatus.mockResolvedValue(status({
+            firstPassDone: true,
+            read: { pages: 10, pending: 0, failed: 0, segments: 40 },
+            languages: { de: row({ ready: 7, pending_push: 0, waiting_push: 3, held_reasons: { byok_invalid_key: 3 } }) },
+        }));
+        let container = await render();
+        expect(textOf(container)).toContain('Translation into German waits for your AI provider.');
+        expect(textOf(container)).toContain('Your provider rejected the API key. Check the key; the waiting pages continue on their own.');
+        expect(textOf(container)).not.toContain('Translating 3 page translations');
+        expect(Array.from(container.querySelectorAll('a')).some((link) => link.textContent === 'Open AI models' && (link.getAttribute('href') ?? '').includes('ai-model'))).toBe(true);
+        document.body.innerHTML = '';
+
+        mockDriver.fetchIndexStatus.mockResolvedValue(status({
+            firstPassDone: true,
+            read: { pages: 10, pending: 0, failed: 0, segments: 40 },
+            languages: { de: row({ ready: 7, pending_push: 0, waiting_push: 3, held_reasons: { byok_model_unavailable: 3 } }) },
+        }));
+        container = await render();
+        expect(textOf(container)).toContain('The provider does not offer this model to your key. Pick another model.');
+        document.body.innerHTML = '';
+
+        mockLanguages = [...defaultLanguages, { locale: 'fr', slug: 'fr', active: true, default: false }, { locale: 'it', slug: 'it', active: true, default: false }];
+        mockDriver.fetchIndexStatus.mockResolvedValue(status({
+            firstPassDone: true,
+            read: { pages: 10, pending: 0, failed: 0, segments: 40 },
+            languages: {
+                de: row({ ready: 7, pending_push: 0, waiting_push: 3, held_reasons: { byok_invalid_key: 3 } }),
+                fr: row({ ready: 7, pending_push: 0, waiting_push: 3, held_reasons: { byok_model_unavailable: 3 } }),
+                it: row({ ready: 7, pending_push: 0, waiting_push: 4, held_reasons: { byok_invalid_key: 2, byok_model_unavailable: 2 } }),
+            },
+        }));
+        container = await render();
+        const statusBox = container.querySelector('[role="status"]');
+        const parts = Array.from(statusBox?.children ?? []).map(child => child.textContent ?? '');
+        expect(parts).toContain('Translation into German, Italian waits for your AI provider.Your provider rejected the API key. Check the key; the waiting pages continue on their own.');
+        expect(parts).toContain('Translation into French, Italian waits for your AI provider.The provider does not offer this model to your key. Pick another model.');
+        expect(textOf(container)).not.toContain('German, French');
+        document.body.innerHTML = '';
+        mockLanguages = defaultLanguages;
+
+        mockDriver.fetchIndexStatus.mockResolvedValue(status({
+            firstPassDone: true,
+            read: { pages: 10, pending: 0, failed: 0, segments: 40 },
+            languages: { de: row({ ready: 7, pending_push: 0, waiting_push: 3, held_reasons: { busy: 3 } }) },
+        }));
+        container = await render();
+        expect(textOf(container)).not.toContain('waits for your AI provider');
+    });
+
     it('names a repair and a retranslation after a change', async () =>
     {
         mockDriver.fetchIndexStatus.mockResolvedValue(status({
