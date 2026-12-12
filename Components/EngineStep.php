@@ -3,6 +3,7 @@
 namespace TranslateWP\Components;
 
 use TranslateWP\Functionality\Indexer;
+use TranslateWP\Functionality\KeepWarm;
 use TranslateWP\Functionality\ReadinessReconcile;
 
 /**
@@ -69,6 +70,7 @@ class EngineStep {
 
 		$queue = DemandReads::queue();
 		$queue->reclaim_stale( Indexer::BACKGROUND_PURPOSE );
+		$rewarm_due = DebouncedTask::run_due( KeepWarm::REWARM_DEBOUNCE_HOOK, $now );
 		$due_before = self::due( $ledger, $now );
 
 		// 1. The service's answers for what it was asked to read.
@@ -197,7 +199,7 @@ class EngineStep {
 		$open     = DemandReads::counts( $ledger );
 		// Push work that waits for a time (a hold, a failed push backing off, a dead row with an automatic try left) is not
 		// finished work: the answer names the time it is due, so the site is asked again then.
-		$waits    = array_filter( [ $queue->next_push_due(), $dead_retry ], 'is_int' );
+		$waits    = array_filter( [ $queue->next_push_due(), $dead_retry, $rewarm_due ], 'is_int' );
 		$response = self::answer( ( $due || $push_pending > 0 || $open[ DemandReads::WANTED ] > 0 || $waits ) ? 'more' : 'done', $pending );
 		if ( $want ) {
 			$response['want'] = $want;

@@ -87,6 +87,36 @@ df_check( 'pending' === $queue->read_state( 'post', 7 ), 'precondition: the edit
 $step = df_engine_calls();
 df_check( 'more' === $step['state'] && [ [ 'url' => 'https://example.com/p7/' ] ] === ( $step['want'] ?? [] ), 'the engine\'s next call asks for the edited page, got ' . wp_json_encode( $step ) );
 
+/** Post 7 as it was read once, before any edit. */
+function df_read_page( IndexQueue $queue ): int {
+	$queue->enqueue_read( [ [ 'object_type' => 'post', 'object_id' => 7, 'url' => 'https://example.com/p7/', 'page_title' => 'Page 7', 'priority' => 1 ] ] );
+	$claimed = $queue->claim_batch( IndexQueue::STAGE_EXTRACT, 10 );
+	$queue->append_extraction( (int) $claimed[0]['id'], [ [ 'groupId' => 'g7', 'markerPayload' => '⟪item_0001⟫First reading.', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ], true );
+
+	return (int) $claimed[0]['id'];
+}
+
+// --- A save on a site the engine works: the engine's call after the save delay runs the rewarm and asks for the page ---
+$queue = df_site();
+$now   = time();
+df_engine_calls();
+df_read_page( $queue );
+$keepwarm          = new KeepWarm( 'translatewp', '1.0' );
+$post              = new WP_Post();
+$post->ID          = 7;
+$post->post_type   = 'post';
+$post->post_status = 'publish';
+$keepwarm->on_save_post( 7, $post );
+$rewarm_at = wp_next_scheduled( KeepWarm::REWARM_DEBOUNCE_HOOK );
+df_check( is_int( $rewarm_at ) && $rewarm_at > $now, 'precondition: the save waits for its delay' );
+$now  = $rewarm_at - 1;
+$step = df_engine_calls();
+df_check( [] === ( $step['want'] ?? [] ) && $rewarm_at === ( $step['nextDue'] ?? null ), 'a call before the delay is over names when the saved page is due, got ' . wp_json_encode( $step ) );
+$now  = $rewarm_at;
+$step = df_engine_calls();
+df_check( false === wp_next_scheduled( KeepWarm::REWARM_DEBOUNCE_HOOK ), 'the call after the delay runs the rewarm itself' );
+df_check( 'more' === $step['state'] && [ [ 'url' => 'https://example.com/p7/' ] ] === ( $step['want'] ?? [] ), 'and asks for the saved page in the same call, got ' . wp_json_encode( $step ) );
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "DemandReadsFollowEngineTest: {$failures} failure(s)\n" );
 	exit( 1 );
