@@ -325,7 +325,7 @@ $counts = bd_counts( $queue );
 bd_check( 1 === $result['processed'] && 1 === $counts['done'] && 0 === $counts['translated'] && 1 === $counts['confirming'], 'a row waiting on another request is done and still confirming, not translated: ' . wp_json_encode( $counts ) );
 bd_check( [] === array_filter( array_column( $GLOBALS['wp_test_remote_posts'], 'path' ), static fn( string $path ): bool => false !== strpos( $path, '/translation/jobs' ) ), 'and no job is opened for it' );
 
-// --- The site's own provider key (added to job and batch bodies by the Pro addon) is not sent with background work ---
+// --- The site's own provider key (added to job and batch bodies by the Pro addon) goes with every kind of work ---
 $queue = bd_site();
 $own_key = [ 'provider' => 'openai', 'modelId' => 'gpt-4o-mini', 'apiKey' => 'sk-own' ];
 wp_test_set_filter( 'translatewp_translation_job_request_body', static fn( array $body ): array => $body + [ 'byok' => $own_key ] );
@@ -335,18 +335,11 @@ bd_rows( $queue, 1, '', 301 );
 $GLOBALS['wp_test_remote_posts'] = [];
 ( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
 $sent = array_values( array_filter( $GLOBALS['wp_test_remote_posts'], static fn( array $r ): bool => false !== strpos( $r['path'], '/v1/translation/jobs' ) && false === strpos( $r['path'], '/cancel' ) ) );
-$by_purpose = [ 'background_refresh' => [], 'ordinary' => [] ];
-foreach ( $sent as $request ) {
-	if ( '/v1/translation/jobs' === $request['path'] ) {
-		$by_purpose[ $request['body']['purpose'] ?? 'ordinary' ][] = $request['body'];
-	}
-}
-bd_check( 1 === count( $by_purpose['background_refresh'] ) && ! isset( $by_purpose['background_refresh'][0]['byok'] ), 'a background job opens without the site\'s own key' );
-bd_check( 1 === count( $by_purpose['ordinary'] ) && isset( $by_purpose['ordinary'][0]['byok'] ), 'an ordinary job still carries it' );
+$jobs    = array_values( array_filter( $sent, static fn( array $r ): bool => '/v1/translation/jobs' === $r['path'] ) );
 $batches = array_values( array_filter( $sent, static fn( array $r ): bool => false !== strpos( $r['path'], '/batches' ) ) );
-bd_check( 2 === count( $batches ), 'both rows were pushed' );
-$with_key = array_values( array_filter( $batches, static fn( array $r ): bool => isset( $r['body']['byok'] ) ) );
-bd_check( 1 === count( $with_key ), 'only the ordinary batch carries the key, got ' . count( $with_key ) );
+bd_check( 2 === count( $jobs ) && 2 === count( array_filter( $jobs, static fn( array $r ): bool => isset( $r['body']['byok'] ) ) ), 'background and ordinary jobs both open with the site\'s own key' );
+bd_check( 2 === count( $batches ) && 2 === count( array_filter( $batches, static fn( array $r ): bool => isset( $r['body']['byok'] ) ) ), 'and both batches carry it' );
+
 unset( $GLOBALS['wp_test_filters']['translatewp_translation_job_request_body'], $GLOBALS['wp_test_filters']['translatewp_translation_batch_request_body'] );
 
 if ( $failures > 0 ) {
