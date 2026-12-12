@@ -55,6 +55,12 @@ lt_check( [ [ 'plugin' ], [ 'de' ] ] === lt_plan(), 'a new term proposes its tex
 lt_check( [] === $GLOBALS['wp_test_remote_posts'], 'and nothing is sent' );
 
 lt_site();
+$id = lt_term( 'Fern &amp; Finch', [ 'de' ] );
+LexiconRefreshTrigger::on_inserted( $id, get_post( $id ), false );
+LexiconRefreshTrigger::flush();
+lt_check( [ [ 'Fern & Finch' ], [ 'de' ] ] === lt_plan(), 'a term is proposed as the text pages show: ' . wp_json_encode( lt_plan() ) );
+
+lt_site();
 $id     = lt_term( 'plugin', [ 'de' ] );
 $before = get_post( $id );
 LexiconRefreshTrigger::on_languages_changing( 1, $id, Lexicon::LANGUAGES_META_KEY );

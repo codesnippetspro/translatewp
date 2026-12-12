@@ -3,6 +3,7 @@
 namespace TranslateWP\Functionality;
 
 use TranslateWP\Components\LexiconRefresh;
+use TranslateWP\Components\PlainText;
 use TranslateWP\Entities\CPTs\Lexicon;
 
 class LexiconRefreshTrigger {
@@ -24,11 +25,11 @@ class LexiconRefreshTrigger {
 		if ( ! self::is_term( $after ) || ! is_object( $before ) ) {
 			return;
 		}
-		if ( $after->post_title === $before->post_title && $after->post_content === $before->post_content && $after->post_status === $before->post_status ) {
+		if ( self::term_text( $after ) === self::term_text( $before ) && $after->post_content === $before->post_content && $after->post_status === $before->post_status ) {
 			return;
 		}
 
-		self::note( (int) $post_id, [ (string) $before->post_title, (string) $after->post_title ] );
+		self::note( (int) $post_id, [ self::term_text( $before ), self::term_text( $after ) ] );
 	}
 
 	public static function on_inserted( $post_id, $post, $update ): void {
@@ -36,7 +37,7 @@ class LexiconRefreshTrigger {
 			return;
 		}
 
-		self::note( (int) $post_id, [ (string) $post->post_title ], false );
+		self::note( (int) $post_id, [ self::term_text( $post ) ], false );
 	}
 
 	public static function on_deleting( $post_id ): void {
@@ -45,7 +46,7 @@ class LexiconRefreshTrigger {
 			return;
 		}
 
-		self::note( (int) $post_id, [ (string) $post->post_title ] );
+		self::note( (int) $post_id, [ self::term_text( $post ) ] );
 	}
 
 	public static function on_languages_changing( $meta_id, $post_id, $meta_key ): void {
@@ -58,7 +59,11 @@ class LexiconRefreshTrigger {
 			return;
 		}
 
-		self::note( (int) $post_id, [ (string) $post->post_title ] );
+		self::note( (int) $post_id, [ self::term_text( $post ) ] );
+	}
+
+	private static function term_text( $post ): string {
+		return PlainText::decode( (string) $post->post_title );
 	}
 
 	private static function note( int $post_id, array $terms, array|false|null $before = null ): void {
