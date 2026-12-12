@@ -38,9 +38,14 @@ class EngineStep {
 		if ( EngineSwitch::off() ) {
 			return self::answer( 'paused', $zero );
 		}
-		// When switched off the endpoint does no work.
+		// Demand reads switched off: no work, and the answer names why.
 		if ( ! DemandReads::enabled() ) {
-			return self::answer( 'done', $zero );
+			return self::answer( 'paused', $zero ) + [
+				'error' => [
+					'code'    => 'demand_reads_off',
+					'message' => 'Demand reads are switched off on this site.',
+				],
+			];
 		}
 		$token = EngineLock::acquire( self::LOCK, self::LOCK_SECONDS );
 		if ( null === $token ) {
