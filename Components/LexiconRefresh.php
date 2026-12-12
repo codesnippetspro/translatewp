@@ -4,11 +4,6 @@ namespace TranslateWP\Components;
 
 use TranslateWP\Functionality\Indexer;
 
-/**
- * The proposed Lexicon refresh and the confirmed one. Unconfirmed changes add
- * up into one proposal; nothing is translated until its exact count is
- * confirmed.
- */
 class LexiconRefresh {
 
 	public const OPTION     = 'translatewp_lexicon_refresh';
@@ -31,16 +26,6 @@ class LexiconRefresh {
 	public const MAX_DISTINCT_TEXTS = 5000;
 	public const MAX_SHARE_PERCENT  = 50;
 
-	/**
-	 * Proposes a refresh for changed terms. While an earlier proposal is not
-	 * confirmed, its terms and languages are kept and the walk starts over
-	 * with both. Languages are those the change applies to; none given means
-	 * every translation language. False when the engine is off or nothing
-	 * can be looked for.
-	 *
-	 * @param string[] $terms     Term texts, old and new.
-	 * @param string[] $languages Locales the change applies to.
-	 */
 	public static function begin( array $terms, array $languages = [] ): bool {
 		if ( ! DemandReads::enabled() ) {
 			return false;
@@ -100,14 +85,12 @@ class LexiconRefresh {
 		return true;
 	}
 
-	/** The proposal waiting for the owner, or null when there is none. */
 	public static function plan(): ?array {
 		$plan = get_option( self::OPTION, null );
 
 		return is_array( $plan ) && isset( $plan['id'], $plan['state'], $plan['terms'], $plan['languages'] ) ? $plan : null;
 	}
 
-	/** The refresh the owner confirmed, or null when there is none. */
 	public static function run(): ?array {
 		$run = get_option( self::RUN_OPTION, null );
 
@@ -134,11 +117,6 @@ class LexiconRefresh {
 		return null !== $run && in_array( $run['state'], [ self::SENDING, self::WAITING, self::SETTLING ], true );
 	}
 
-	/**
-	 * When the engine should next take a slice of this work: a time at or
-	 * before now when a slice is due, a later time when the work waits, and
-	 * null when there is nothing to do.
-	 */
 	public static function due( int $now ): ?int {
 		$times = [];
 		$plan  = self::plan();
@@ -153,13 +131,6 @@ class LexiconRefresh {
 		return $times ? min( $times ) : null;
 	}
 
-	/**
-	 * The owner confirms the proposal they were shown. Refused when the
-	 * proposal changed since, when its walk has not ended, or while an
-	 * earlier refresh is still running.
-	 *
-	 * @return string 'started', 'changed', 'not_ready' or 'busy'.
-	 */
 	public static function confirm( string $plan_id ): string {
 		$plan = self::plan();
 		if ( null === $plan || $plan['id'] !== $plan_id ) {
@@ -212,11 +183,6 @@ class LexiconRefresh {
 		delete_option( self::OPTION );
 	}
 
-	/**
-	 * What the owner is told about the proposal and the running refresh.
-	 *
-	 * @return array{plan:?array,run:?array}
-	 */
 	public static function summary(): array {
 		$plan = self::plan();
 		$run  = self::run();
@@ -244,7 +210,6 @@ class LexiconRefresh {
 		];
 	}
 
-	/** The proposal as the owner reads it. */
 	public static function sentence( array $plan ): string {
 		if ( self::FOUND !== $plan['state'] ) {
 			/* translators: %s: number of pages looked at so far. */

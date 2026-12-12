@@ -757,10 +757,6 @@ class Indexer {
 		return $queued;
 	}
 
-	/**
-	 * The pages a retranslation of everything queues, for every translation
-	 * language or the given ones: [ rows, store entries to clear, languages ].
-	 */
 	public function everything_rows( array $only_languages = [] ): array {
 		$rows      = [];
 		$purges    = [];
@@ -789,12 +785,6 @@ class Indexer {
 		return [ $rows, $purges, $languages ];
 	}
 
-	/**
-	 * Translate every indexed page again, of every translation language or of
-	 * the given ones: the explicit path a saved change to the brief, style or
-	 * model takes, and the "Retranslate all" action. Returns the rows queued
-	 * and the languages touched.
-	 */
 	public function retranslate_everything( array $only_languages = [] ): array {
 		[ $rows, $purges, $languages ] = $this->everything_rows( $only_languages );
 
@@ -1556,7 +1546,6 @@ class Indexer {
 		return $stamped;
 	}
 
-	/** The item a page's title is translated as, or null for a page without a title. */
 	public static function title_item( string $title ): ?array {
 		$title = trim( $title );
 		if ( '' === $title ) {

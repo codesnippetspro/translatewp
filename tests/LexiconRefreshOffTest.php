@@ -1,8 +1,4 @@
 <?php
-/**
- * The walk is behind the engine's switch: with the rollout off nothing is
- * planned and a plan that is somehow there is not walked.
- */
 
 declare(strict_types=1);
 

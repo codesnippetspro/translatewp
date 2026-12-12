@@ -68,14 +68,12 @@ class KeepWarmEndpoints extends BaseApiEndpoints {
 		];
 	}
 
-	/** What a Lexicon change would refresh, and how far a confirmed refresh has got. */
 	public function lexicon_refresh( $request ) {
 		unset( $request );
 
 		return [ 'engine' => DemandReads::enabled() ] + LexiconRefresh::summary();
 	}
 
-	/** Starts the confirmed refresh; any other answer is a 409 with the current state. */
 	public function confirm_lexicon_refresh( $request ) {
 		$result = LexiconRefresh::confirm( sanitize_text_field( (string) $request->get_param( 'planId' ) ) );
 		if ( 'started' === $result ) {

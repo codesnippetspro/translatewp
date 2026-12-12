@@ -173,7 +173,6 @@ export const getStaleTranslations = async (): Promise<StaleTranslations> =>
     }) as StaleTranslations;
 }
 
-/** What a Lexicon change would refresh, and how far a confirmed refresh has got. */
 export type LexiconRefreshPlan = {
     id: string;
     state: 'walking' | 'found';
@@ -213,7 +212,6 @@ const lexiconRefreshStatus = (raw: RawStatus): LexiconRefreshStatus => ({
 export const getLexiconRefresh = async (): Promise<LexiconRefreshStatus> =>
     lexiconRefreshStatus(await apiFetch({ path: '/translatewp/v1/admin/lexicon-refresh', method: 'GET' }) as RawStatus);
 
-/** Confirms the proposal the owner was shown; a number that changed since is refused with the new one. */
 export const confirmLexiconRefresh = async (planId: string): Promise<{ started: boolean; status: LexiconRefreshStatus }> =>
 {
     try

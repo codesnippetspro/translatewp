@@ -57,9 +57,7 @@ class IndexQueue {
 	private const META_CLAIMED_AT  = '_twp_claimed_at';
 	private const META_STARTED_AT  = '_twp_started_at';
 	private const META_RETRANSLATE = '_twp_retranslate';
-	// A forced retranslation of only the texts in the row's payload, without the page title.
 	public const RETRANSLATE_ONLY_THESE = 2;
-	// The refresh a page row was pushed for.
 	public const META_REFRESH_PLAN = '_twp_lexicon_push';
 	private const META_PURPOSE     = '_twp_purpose';
 	private const META_UPDATED_AT  = '_twp_updated_at';
@@ -685,11 +683,6 @@ class IndexQueue {
 	/**
 	 * Upsert a ready-to-push row (miss-proxy path): new and finished rows
 	 * (re)enter the push stage with a fresh payload; in-flight rows dedupe.
-	 */
-	/**
-	 * Queue one page and language for a push of the given payload. A forced
-	 * retranslation passes $retranslate; a row that is already waiting or
-	 * being pushed is left alone and false is returned.
 	 */
 	public function enqueue_push( array $row, int $retranslate = 0 ) {
 		$object_type = (string) $row['object_type'];
@@ -1436,13 +1429,6 @@ class IndexQueue {
 		return $rows;
 	}
 
-	/**
-	 * The next finished read pages after a row id, in id order, with their
-	 * items: a cursor over the pages the site has read, so a walk of any size
-	 * is done in bounded slices and nothing is skipped when rows come and go.
-	 *
-	 * @return array<int, array{id:int,object_type:string,object_id:int,url:string,page_title:string,priority:int,items:array}>
-	 */
 	public function finished_read_rows_after( int $cursor, int $limit ): array {
 		$after = static function ( $where, $query = null ) use ( $cursor ): string {
 			global $wpdb;
@@ -1494,7 +1480,6 @@ class IndexQueue {
 		return array_map( fn ( int $post_id ): array => $this->read_row( $post_id ), $ids );
 	}
 
-	/** Read rows that carry the given meta, in id order after $cursor. */
 	public function read_rows_with_meta_after( string $meta_key, int $cursor, int $limit ): array {
 		$ids = $this->ids_after(
 			$cursor,
@@ -1510,12 +1495,6 @@ class IndexQueue {
 		return array_map( fn ( int $post_id ): array => $this->read_row( $post_id ) + [ 'meta' => get_post_meta( $post_id, $meta_key, true ) ], $ids );
 	}
 
-	/**
-	 * How many page rows pushed for a refresh still wait to be pushed or for
-	 * their job to end, and the ids of a few whose job is still open.
-	 *
-	 * @return array{0:int,1:int[]}
-	 */
 	public function open_refresh_pushes( string $plan_id, int $sample ): array {
 		$open = 0;
 		$jobs = [];
@@ -1545,12 +1524,10 @@ class IndexQueue {
 		return [ $open, $jobs ];
 	}
 
-	/** Forgets which refresh the page rows were pushed for. */
 	public function forget_refresh_pushes(): void {
 		delete_post_meta_by_key( self::META_REFRESH_PLAN );
 	}
 
-	/** Queue rows matching $meta_query, in id order after $cursor; a limit of -1 takes them all. */
 	private function ids_after( int $cursor, int $limit, array $meta_query ): array {
 		$after = static function ( $where ) use ( $cursor ): string {
 			global $wpdb;

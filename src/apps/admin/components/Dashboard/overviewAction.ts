@@ -32,7 +32,6 @@ export type OverviewActionInput = {
     readPages: number;
     changedPages: number;
     staleCount: number;
-    /** The sentence of a Lexicon refresh waiting for the owner's confirmation, when the engine runs it. */
     lexiconRefresh?: string | null;
     firstPassDone: boolean;
     languages: OverviewLanguageStatus[];

@@ -5,19 +5,8 @@ namespace TranslateWP\Functionality;
 use TranslateWP\Components\LexiconRefresh;
 use TranslateWP\Entities\CPTs\Lexicon;
 
-/**
- * Proposes a Lexicon refresh for every term change, once per request at its
- * end, when the term's languages are final.
- */
 class LexiconRefreshTrigger {
 
-	/**
-	 * Changed terms by post id: the term texts involved and the languages
-	 * the term applied to before the change ([] = every language, false =
-	 * the term did not exist).
-	 *
-	 * @var array<int,array{terms:array<string,string>,before:array|false}>
-	 */
 	private static array $changed = [];
 
 	public function __construct( $plugin_name, $plugin_version ) {
@@ -72,7 +61,6 @@ class LexiconRefreshTrigger {
 		self::note( (int) $post_id, [ (string) $post->post_title ] );
 	}
 
-	/** Records a change; the languages before it are read the first time the request touches the term. */
 	private static function note( int $post_id, array $terms, array|false|null $before = null ): void {
 		if ( ! isset( self::$changed[ $post_id ] ) ) {
 			self::$changed[ $post_id ] = [
@@ -91,14 +79,12 @@ class LexiconRefreshTrigger {
 		return is_object( $post ) && Lexicon::POST_TYPE === ( $post->post_type ?? '' );
 	}
 
-	/** The languages a term applies to: [] when it applies to every language. */
 	private static function languages( int $post_id ): array {
 		$languages = get_post_meta( $post_id, Lexicon::LANGUAGES_META_KEY, true );
 
 		return is_array( $languages ) ? array_values( array_filter( array_map( 'strval', $languages ) ) ) : [];
 	}
 
-	/** Proposes one refresh for everything this request changed. */
 	public static function flush(): void {
 		$changed      = self::$changed;
 		self::$changed = [];

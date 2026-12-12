@@ -168,7 +168,6 @@ class EngineStep {
 			$push_pending = (int) ( call_user_func( $pusher, true )[1] ?? 0 );
 		}
 
-		// 5. One slice of a Lexicon refresh (finding its texts, or sending, waiting for or storing them), only when nothing above had work.
 		if ( 0 === $rows && $walking_before ) {
 			$rows += (int) LexiconRefreshPlanner::step()[0];
 			$phase = $rows > 0 ? 'refill' : $phase;

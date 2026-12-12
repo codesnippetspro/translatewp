@@ -84,7 +84,6 @@ function lr_sent_items(): array {
 	return $items;
 }
 
-// --- The count: each text once, a title counts, a corrected translation is left out ---
 $queue = lr_site();
 lr_read( $queue, 1, 'Plugin guide', [ 'Install our plugin today.', 'Fresh bread.' ] );
 lr_read( $queue, 2, 'Second', [ 'Install our plugin today.', 'Our plugins are fast.' ] );
@@ -101,7 +100,6 @@ lr_check( [ 'found', 4, 3, 2, 7 ] === [ $summary['state'], $summary['texts'], $s
 lr_check( 'This change affects 4 texts on 3 pages in 2 languages.' === $summary['sentence'], 'the owner reads: ' . $summary['sentence'] );
 lr_check( [] === array_filter( $GLOBALS['wp_test_remote_posts'], static fn ( $p ) => false !== strpos( (string) $p['path'], '/translation/' ) ), 'counting sent nothing to translate' );
 
-// --- A second change before the confirmation adds up, and the old number can no longer be confirmed ---
 $shown = $summary['id'];
 lr_check( LexiconRefresh::begin( [ 'bread' ], [ 'fr' ] ), 'another change proposes again' );
 lr_check( [ 'plugin', 'bread' ] === LexiconRefresh::plan()['terms'] && [ 'de', 'fr' ] === LexiconRefresh::plan()['languages'], 'with both changes\' terms and languages: ' . wp_json_encode( LexiconRefresh::plan()['languages'] ) );
@@ -110,13 +108,11 @@ lr_check( 'changed' === LexiconRefresh::confirm( $shown ), 'the number shown bef
 $both = LexiconRefresh::summary()['plan'];
 lr_check( [ 5, 4, 9 ] === [ $both['texts'], $both['pages'], $both['translations'] ], 'the new number counts the bread too: ' . wp_json_encode( $both ) );
 
-// Back to the plugin change alone, to follow it through.
 LexiconRefresh::cancel();
 LexiconRefresh::begin( [ 'plugin' ] );
 lr_walk();
 $plan = LexiconRefresh::plan();
 
-// --- Confirmed: exactly the shown translations leave, each text once per language, forced ---
 lr_check( 'started' === LexiconRefresh::confirm( $plan['id'] ), 'the owner confirms the number shown' );
 lr_check( null === LexiconRefresh::plan() && LexiconRefresh::SENDING === LexiconRefresh::run()['state'], 'the proposal becomes the running refresh' );
 lr_check( LexiconRefresh::begin( [ 'bread' ] ), 'a change made while the refresh runs proposes again' );
@@ -146,7 +142,6 @@ sort( $got_hashes );
 lr_check( $hashes === $got_hashes, 'what the push sent is exactly the seven confirmed translations: ' . wp_json_encode( array_column( $sent, 'text' ) ) );
 lr_check( count( $sent ) === $run['sent'] && [] === array_filter( $sent, static fn ( $item ) => ! $item['retranslate'] ), 'every one of them as a forced retranslation, and the count matches' );
 
-// --- After the jobs end, every page holding a refreshed text asks the store for it again ---
 LexiconRefreshPlanner::step();
 lr_check( LexiconRefresh::WAITING === LexiconRefresh::run()['state'] && LexiconRefresh::run()['check_at'] > EngineLock::now(), 'the refresh waits while its jobs are open, and looks again later' );
 lr_check( [] === array_filter( [ 1, 2, 4 ], static fn ( $page ) => TranslationStore::pending_count( "https://example.com/p$page/", 'fr', $GLOBALS['lr_pages'][ $page ] ) > 0 && 2 === $page ), 'a page that only holds a text another page sends is not asked to fetch it before the jobs end' );

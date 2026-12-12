@@ -25,7 +25,6 @@ export type LexiconRefreshOffer = {
     wide: boolean;
 };
 
-/** What a term change proposes, when the engine runs the refresh; null when there is nothing to say. */
 export const lexiconRefreshOffer = (status?: LexiconRefreshStatus | null): LexiconRefreshOffer | null =>
 {
     const plan = status?.engine ? status.plan : null;
@@ -43,7 +42,6 @@ export const lexiconRefreshOffer = (status?: LexiconRefreshStatus | null): Lexic
     };
 };
 
-/** How far a confirmed refresh has got; null when none runs or a new proposal is shown instead. */
 export const lexiconRefreshProgress = (status?: LexiconRefreshStatus | null): string | null =>
 {
     const run = status?.engine ? status.run : null;
@@ -74,7 +72,6 @@ export const lexiconRefreshProgress = (status?: LexiconRefreshStatus | null): st
     }
 };
 
-/** A line for the Dashboard: what is waiting for the owner on the Lexicon page. */
 export const lexiconRefreshNextAction = (status?: LexiconRefreshStatus | null): string | null =>
 {
     const offer = lexiconRefreshOffer(status);

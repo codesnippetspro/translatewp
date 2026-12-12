@@ -45,7 +45,6 @@ function lt_plan(): array {
 	return null === $plan ? [] : [ $plan['terms'], $plan['languages'] ];
 }
 
-// A new term: only its own languages.
 lt_site();
 $id = lt_term( 'plugin', [ 'de' ] );
 LexiconRefreshTrigger::on_inserted( $id, get_post( $id ), false );
@@ -55,7 +54,6 @@ LexiconRefreshTrigger::flush();
 lt_check( [ [ 'plugin' ], [ 'de' ] ] === lt_plan(), 'a new term proposes its text in its languages: ' . wp_json_encode( lt_plan() ) );
 lt_check( [] === $GLOBALS['wp_test_remote_posts'], 'and nothing is sent' );
 
-// A renamed term moved to other languages: both texts, both language sets.
 lt_site();
 $id     = lt_term( 'plugin', [ 'de' ] );
 $before = get_post( $id );
@@ -67,7 +65,6 @@ LexiconRefreshTrigger::on_updated( $id, $after, $before );
 LexiconRefreshTrigger::flush();
 lt_check( [ [ 'plugin', 'add-on' ], [ 'de', 'fr' ] ] === lt_plan(), 'a rename that moves languages proposes both texts in both: ' . wp_json_encode( lt_plan() ) );
 
-// A term for every language, deleted: every language.
 lt_site();
 $id = lt_term( 'plugin', [] );
 LexiconRefreshTrigger::on_deleting( $id );
@@ -75,7 +72,6 @@ wp_delete_post( $id, true );
 LexiconRefreshTrigger::flush();
 lt_check( [ [ 'plugin' ], [ 'de', 'fr', 'it' ] ] === lt_plan(), 'deleting a term for every language proposes every language: ' . wp_json_encode( lt_plan() ) );
 
-// Only the description changed: the term's own text, its languages.
 lt_site();
 $id                  = lt_term( 'plugin', [ 'it' ] );
 $before              = get_post( $id );
@@ -85,7 +81,6 @@ LexiconRefreshTrigger::on_updated( $id, $after, $before );
 LexiconRefreshTrigger::flush();
 lt_check( [ [ 'plugin' ], [ 'it' ] ] === lt_plan(), 'a new description proposes the term in its languages: ' . wp_json_encode( lt_plan() ) );
 
-// An unchanged save and a post of another type propose nothing.
 lt_site();
 $id = lt_term( 'plugin', [ 'it' ] );
 LexiconRefreshTrigger::on_updated( $id, get_post( $id ), get_post( $id ) );

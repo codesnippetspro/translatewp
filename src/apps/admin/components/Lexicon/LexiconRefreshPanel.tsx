@@ -9,7 +9,6 @@ import { managerCan } from '@/shared/lib/access';
 
 type Props = { status: LexiconRefreshStatus; className?: string };
 
-/** The Lexicon page's own line about a term change: what it would refresh, the one button, then the progress. */
 export const LexiconRefreshPanel = ({ status, className = '' }: Props) =>
 {
     const queryClient = useQueryClient();

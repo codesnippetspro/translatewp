@@ -5,14 +5,6 @@ namespace TranslateWP\Components;
 use TranslateWP\Functionality\Indexer;
 use TranslateWP\Functionality\TranslationStoreSync;
 
-/**
- * A Lexicon refresh, one bounded slice per engine step: the walk records on
- * each read page the texts that hold a changed term, with their fingerprint
- * per language and corrected ones left out; the first page holding a text
- * sends it. After the owner confirms, each text is pushed once per language,
- * the run waits for those jobs to end, then every page holding a refreshed
- * text asks the store for it again.
- */
 class LexiconRefreshPlanner {
 
 	public const SLICE_ROWS          = 100;
@@ -21,24 +13,12 @@ class LexiconRefreshPlanner {
 	public const WAIT_CHECK_SECONDS  = 60;
 	public const JOB_POLLS_PER_CHECK = 3;
 
-	/**
-	 * The queue tests replace.
-	 *
-	 * @var IndexQueue|null
-	 */
 	public static ?IndexQueue $queue = null;
 
 	private static function queue(): IndexQueue {
 		return self::$queue ?? new IndexQueue();
 	}
 
-	/**
-	 * One slice of whichever work is due: the proposal's walk first, then the
-	 * confirmed refresh. Returns whether anything changed and whether more is
-	 * due now.
-	 *
-	 * @return array{0:int,1:bool}
-	 */
 	public static function step( int $rows_limit = self::SLICE_ROWS, float $seconds = self::SLICE_SECONDS ): array {
 		$now  = EngineLock::now();
 		$plan = LexiconRefresh::plan();
@@ -146,7 +126,6 @@ class LexiconRefreshPlanner {
 		return 1;
 	}
 
-	/** A plan that cannot be narrowed counts what a retranslation of every page in its languages queues. */
 	private static function finish_wide( array $plan ): int {
 		delete_post_meta_by_key( LexiconRefresh::META_PREFIX . $plan['id'] );
 		$plan['keys']         = [];
@@ -160,12 +139,6 @@ class LexiconRefreshPlanner {
 		return 1;
 	}
 
-	/**
-	 * The corrected fingerprints per language: none on a 404, null on any
-	 * other failure.
-	 *
-	 * @return array<string,string[]>|null
-	 */
 	private static function corrections(): ?array {
 		$response = SiteRequests::get( '/v1/site/translation-overrides/fingerprints' );
 		if ( is_wp_error( $response ) ) {
@@ -182,7 +155,6 @@ class LexiconRefreshPlanner {
 		return $corrections;
 	}
 
-	/** A read page's items and its title, the way a push sends them. */
 	public static function page_items( array $row ): array {
 		$items = is_array( $row['items'] ?? null ) ? array_values( array_filter( $row['items'], 'is_array' ) ) : [];
 		$title = Indexer::title_item( (string) ( $row['page_title'] ?? '' ) );
@@ -200,13 +172,6 @@ class LexiconRefreshPlanner {
 		return $distinct;
 	}
 
-	/**
-	 * The items whose text holds a term, keyed like page_items(): the same
-	 * text of the same kind is one text, however often a page repeats it.
-	 *
-	 * @param array       $items    From page_items().
-	 * @param string|null $compiled From LexiconMatcher::compile().
-	 */
 	public static function matched_items( array $items, ?string $compiled ): array {
 		return array_filter( $items, static fn ( array $item ): bool => LexiconMatcher::matches( $compiled, (string) $item['markerPayload'] ) );
 	}
@@ -234,7 +199,6 @@ class LexiconRefreshPlanner {
 		return 1;
 	}
 
-	/** One push row per page and language; a row already waiting or being pushed is retried after the rest. */
 	private static function send( array $run, int $rows_limit, float $seconds, int $now ): array {
 		$queue   = self::queue();
 		$started = microtime( true );
@@ -313,7 +277,6 @@ class LexiconRefreshPlanner {
 		return $run;
 	}
 
-	/** The refresh waits until no page row it pushed is still in line or in an open job. */
 	private static function wait( array $run, int $now ): array {
 		$queue        = self::queue();
 		[ $open, $jobs ] = $queue->open_refresh_pushes( (string) $run['id'], self::JOB_POLLS_PER_CHECK );
@@ -323,7 +286,6 @@ class LexiconRefreshPlanner {
 			foreach ( $jobs as $row_id ) {
 				$indexer->job_outcome_for_row( (int) $row_id, $known );
 			}
-			// A job that ended frees every row it carried.
 			$open = $queue->open_refresh_pushes( (string) $run['id'], 0 )[0];
 		}
 		if ( $open > 0 ) {
@@ -339,7 +301,6 @@ class LexiconRefreshPlanner {
 		return $run;
 	}
 
-	/** Marks every page that holds a refreshed text for the store back-fill, then bumps the cache generation. */
 	private static function settle( array $run, int $rows_limit, float $seconds ): array {
 		$started = microtime( true );
 		$meta    = LexiconRefresh::META_PREFIX . $run['id'];

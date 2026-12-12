@@ -43,7 +43,6 @@ function fresh( array $languages = [ 'fr', 'de' ] ): void {
 	$GLOBALS['wp_test_corrected_fingerprints'] = [];
 }
 
-/** A page's items: some contain the term "plugin", the rest do not. Returns [ items, texts that carry the term ]. */
 function items_for( int $page, array $plan ): array {
 	$items = [];
 	$hits  = [];
@@ -57,7 +56,6 @@ function items_for( int $page, array $plan ): array {
 			$hits[ $kind[1] . '|' . $payload ] = $payload;
 		}
 	}
-	// A repeated sentence on the same page is one text.
 	if ( $hits ) {
 		$items[] = $items[ array_key_first( array_filter( $plan, static fn ( $k ) => 'term' === $k[0] ) ) ];
 	}
@@ -78,7 +76,6 @@ function noop_pusher( bool $count_only = false ): array {
 	return [ 0, 0 ];
 }
 
-// --- A small site on the real queue: the walk, the counts, the exact fingerprints ---
 fresh();
 $queue     = new IndexQueue();
 $expect    = [ 'texts' => 0, 'pages' => 0 ];
@@ -122,7 +119,6 @@ check( [ $expect['texts'], $expect['pages'], 1, $expect['texts'], 6 ] === [ $sum
 check( 'This change affects 6 texts on 4 pages in 1 language.' === $summary['sentence'], 'the owner reads: ' . $summary['sentence'] );
 check( [ 0, false ] === LexiconRefreshPlanner::step( 3 ), 'a finished walk has nothing more to do' );
 
-// No language given means every translation language; the walk queues and sends nothing.
 LexiconRefresh::cancel();
 LexiconRefresh::begin( [ 'plugin' ], [] );
 $plan = LexiconRefresh::plan();
@@ -132,7 +128,6 @@ check( [ 'de', 'fr' ] === $every, 'no language given means every translation lan
 $rows_after = count( array_filter( $GLOBALS['wp_test_inserted_posts'], static fn ( $post ) => 'twp_index_item' === ( $post['post_type'] ?? '' ) ) );
 check( $rows_before === $rows_after && [] === $GLOBALS['wp_test_remote_posts'], 'nothing was queued and nothing was sent' );
 
-// A term nothing contains.
 LexiconRefresh::cancel();
 LexiconRefresh::begin( [ 'unicorn' ], [ 'fr' ] );
 while ( LexiconRefreshPlanner::step( 50 )[1] ) {
@@ -141,7 +136,6 @@ $none = LexiconRefresh::summary()['plan'];
 check( [ 0, 0 ] === [ $none['texts'], $none['pages'] ] && 'No translated text contains the changed terms, so nothing needs a refresh.' === $none['sentence'], 'a term no text contains finds nothing and says so' );
 check( 'not_ready' === LexiconRefresh::confirm( $none['id'] ), 'and there is nothing to confirm' );
 
-// --- The engine runs the walk, behind its switch, after its other work ---
 fresh();
 $queue = new IndexQueue();
 LexiconRefreshPlanner::$queue = $queue;
@@ -182,7 +176,6 @@ for ( $n = 0; $n < 200; ++$n ) {
 check( serialize( $GLOBALS['wp_test_options_store'] ) === $before, 'at the fixed point 200 more steps write nothing' );
 check( [] === $GLOBALS['wp_test_remote_posts'], 'and nothing was sent' );
 
-// Paused: no slice, no change.
 LexiconRefresh::begin( [ 'plugin' ], [ 'fr' ] );
 EngineSwitch::set_paused( true );
 $before = serialize( $GLOBALS['wp_test_options_store'] );
@@ -190,7 +183,6 @@ $answer = EngineStep::run( [], null, 'noop_pusher' );
 check( 'paused' === $answer['state'] && serialize( $GLOBALS['wp_test_options_store'] ) === $before, 'a paused engine does not walk' );
 EngineSwitch::set_paused( false );
 
-// Killed in the middle of a slice: the plan is as it was, and the next slice gives the same totals.
 LexiconRefresh::cancel();
 LexiconRefresh::begin( [ 'plugin' ], [ 'fr' ] );
 class DyingQueue extends IndexQueue {
@@ -218,7 +210,6 @@ while ( LexiconRefreshPlanner::step( 4 )[1] ) {
 $resumed = LexiconRefresh::summary()['plan'];
 check( [ 5, 5 ] === [ $resumed['texts'], $resumed['pages'] ], 'and the walk resumes to the same totals' );
 
-// --- Large sites from a generated source of read pages, fake clock ---
 class GeneratedReadPages extends IndexQueue {
 	public int $slices = 0;
 	public function __construct( private int $pages, private int $density_percent ) {}
@@ -255,7 +246,6 @@ foreach ( [ 15, 300, 5000 ] as $size ) {
 		for ( $id = 1; $id <= $size; ++$id ) {
 			$term_pages += ( $id * 37 ) % 100 < $density ? 1 : 0;
 		}
-		// "Our plugin on page N" always holds the term; the second text only on a term page; the title never.
 		$expected_texts = $size + $term_pages;
 		$expected_wide  = $expected_texts > LexiconRefresh::MAX_DISTINCT_TEXTS ? LexiconRefresh::WIDE_MANY : ( $expected_texts * 100 > 3 * $size * LexiconRefresh::MAX_SHARE_PERCENT ? LexiconRefresh::WIDE_MOST : '' );
 		$steps = 0;
