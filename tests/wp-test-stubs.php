@@ -532,6 +532,7 @@ class WP_Testwpdb {
 					'cold'          => (int) $number( $meta['_twp_cold_retries'] ?? '' ),
 					'forced'        => (int) $number( $meta['_twp_retranslate'] ?? '' ),
 					'held'          => (int) ( (int) ( $meta['_twp_held_until'] ?? 0 ) > $this->held_after ),
+					'reason'        => (string) ( $meta['_twp_hold_reason'] ?? '' ),
 				];
 				$key            = implode( '|', $tuple );
 				$groups[ $key ] = isset( $groups[ $key ] ) ? array_merge( $tuple, [ 'total' => $groups[ $key ]['total'] + 1 ] ) : array_merge( $tuple, [ 'total' => 1 ] );

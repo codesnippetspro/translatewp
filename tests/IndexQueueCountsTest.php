@@ -65,12 +65,15 @@ qc_row( 'it', 'dead', 'push' );
 qc_row( 'de', 'done', 'push', [ '_twp_translated_at' => 100 ], 'twp_archived' );
 qc_row( 'it', 'pending', 'push', [], 'twp_archived' );
 qc_row( '', 'done', 'read', [ '_twp_translated_at' => 100 ] );
+qc_row( 'de', 'pending', 'push', [ '_twp_held_until' => 4102444800, '_twp_hold_reason' => 'byok_invalid_key' ] );
+qc_row( 'de', 'pending', 'push', [ '_twp_held_until' => 4102444800, '_twp_hold_reason' => 'byok_invalid_key' ] );
+qc_row( 'de', 'pending', 'push', [ '_twp_held_until' => 1, '_twp_hold_reason' => 'byok_invalid_key' ] );
 qc_row( 'xx', 'pending', 'push' );
 qc_row( 'de', '', '' );
 
 $expected = [
-	'de' => [ 'total' => 11, 'done' => 4, 'dead' => 1, 'pending_extract' => 1, 'pending_push' => 5, 'waiting_push' => 0, 'translated' => 2, 'confirming' => 1, 'repairing' => 2, 'retranslating' => 2 ],
-	'it' => [ 'total' => 3, 'done' => 1, 'dead' => 1, 'pending_extract' => 1, 'pending_push' => 0, 'waiting_push' => 0, 'translated' => 1, 'confirming' => 0, 'repairing' => 0, 'retranslating' => 0 ],
+	'de' => [ 'total' => 14, 'done' => 4, 'dead' => 1, 'pending_extract' => 1, 'pending_push' => 6, 'waiting_push' => 2, 'translated' => 2, 'confirming' => 1, 'repairing' => 2, 'retranslating' => 2, 'held_reasons' => [ 'byok_invalid_key' => 2 ] ],
+	'it' => [ 'total' => 3, 'done' => 1, 'dead' => 1, 'pending_extract' => 1, 'pending_push' => 0, 'waiting_push' => 0, 'translated' => 1, 'confirming' => 0, 'repairing' => 0, 'retranslating' => 0, 'held_reasons' => [] ],
 ];
 
 $queue                                  = new IndexQueue();

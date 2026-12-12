@@ -33,6 +33,11 @@ class Lyfecycle {
     public static function activate( $network_wide ) {
 		update_option( self::REWRITE_FLUSH_OPTION, TRANSLATEWP_VERSION );
 		\TranslateWP\Components\Migrations::seed_for_fresh_install();
+		if ( $network_wide && is_multisite() ) {
+			CleanupInventory::each_site( [ \TranslateWP\Functionality\Indexer::class, 'reschedule_pending_front_page_read' ] );
+		} else {
+			\TranslateWP\Functionality\Indexer::reschedule_pending_front_page_read();
+		}
 		// At uninstall the plugin is inactive, so whether it was network active is read from here.
 		if ( is_multisite() ) {
 			update_site_option( self::ACTIVATION_SCOPE_OPTION, $network_wide ? self::SCOPE_NETWORK : self::SCOPE_SITE );

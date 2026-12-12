@@ -81,6 +81,11 @@ $first = wp_next_scheduled( Indexer::FRONT_PAGE_READ_HOOK );
 $indexer->watch_front_page_options();
 fpr_check( is_int( wp_next_scheduled( Indexer::FRONT_PAGE_READ_HOOK ) ) && wp_next_scheduled( Indexer::FRONT_PAGE_READ_HOOK ) >= $first, 'Both options changing in one request leave one pending check' );
 fpr_check( [] === fpr_read_rows(), 'The change itself queues nothing until the check runs' );
+fpr_check( (bool) get_option( Indexer::FRONT_PAGE_READ_PENDING_OPTION ), 'A scheduled check is marked as not run yet' );
+$indexer->queue_front_page_read( 2 );
+fpr_check( (bool) get_option( Indexer::FRONT_PAGE_READ_PENDING_OPTION ), 'Reading one page does not count as the check' );
+$indexer->queue_front_page_read();
+fpr_check( false === get_option( Indexer::FRONT_PAGE_READ_PENDING_OPTION ), 'Running the check clears the mark' );
 
 // A front page with no read row is queued, ahead of other work, and not sent anywhere.
 [ $queue, $indexer ] = fpr_site();

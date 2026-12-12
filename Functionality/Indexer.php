@@ -38,6 +38,7 @@ class Indexer {
 
 	public const DRAIN_HOOK = 'translatewp_index_queue_drain';
 	public const FRONT_PAGE_READ_HOOK = 'translatewp_front_page_read';
+	public const FRONT_PAGE_READ_PENDING_OPTION = 'translatewp_front_page_read_pending';
 
 	public const BATCH_SIZE = 10;
 	public const TICK_BUDGET_SECONDS = 20;
@@ -121,11 +122,25 @@ class Indexer {
 
 	/** Read these options after all Reading settings updates finish. */
 	public function watch_front_page_options(): void {
+		self::schedule_front_page_read();
+	}
+
+	public static function schedule_front_page_read(): void {
+		update_option( self::FRONT_PAGE_READ_PENDING_OPTION, 1, false );
 		DebouncedTask::schedule( self::FRONT_PAGE_READ_HOOK );
+	}
+
+	public static function reschedule_pending_front_page_read(): void {
+		if ( get_option( self::FRONT_PAGE_READ_PENDING_OPTION ) ) {
+			self::schedule_front_page_read();
+		}
 	}
 
 	/** With $only_post_id, only that page, and only if it is the front or posts page. */
 	public function queue_front_page_read( int $only_post_id = 0 ): int {
+		if ( 0 === $only_post_id ) {
+			delete_option( self::FRONT_PAGE_READ_PENDING_OPTION );
+		}
 		if ( ! SiteConnection::is_connected() || ! TranslationProxySettings::active_lookup_languages() ) {
 			return 0;
 		}

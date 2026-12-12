@@ -108,6 +108,7 @@ export type LanguageIndexStatus = {
     confirming?: number;
     repairing?: number;
     retranslating?: number;
+    held_reasons?: Record<string, number>;
     complete: boolean;
     reported: boolean;
 };

@@ -18,7 +18,10 @@ export type OverviewLanguageStatus = {
     dead: number;
     repairing: number;
     retranslating: number;
+    heldReasons: string[];
 };
+
+const PROVIDER_WAIT_REASONS = ['byok_invalid_key', 'byok_model_unavailable'];
 
 export type OverviewActionInput = {
     connected: boolean;
@@ -42,6 +45,7 @@ export type OverviewAction =
     | { kind: 'retry' }
     | { kind: 'quota' }
     | { kind: 'hourlyPause' }
+    | { kind: 'providerWait'; waits: { reason: string; locales: string[] }[] }
     | { kind: 'addLanguage' }
     | { kind: 'read' }
     | { kind: 'repairing'; count: number }
@@ -75,6 +79,13 @@ export function resolveOverviewAction(input: OverviewActionInput): OverviewActio
 
     if (input.hourlyPaused) {
         return { kind: 'hourlyPause' };
+    }
+
+    const waits = PROVIDER_WAIT_REASONS
+        .map(reason => ({ reason, locales: input.languages.filter(language => language.heldReasons.includes(reason)).map(language => language.locale) }))
+        .filter(wait => wait.locales.length > 0);
+    if (waits.length > 0) {
+        return { kind: 'providerWait', waits };
     }
 
     if (!input.hasTargetLanguage) {

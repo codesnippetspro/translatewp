@@ -2532,7 +2532,7 @@ class IndexQueue {
 		$held    = $this->held_purposes();
 
 		foreach ( $this->count_groups() as $group ) {
-			[ $language, $status, $stage, $purpose, $translated, $retranslating, $cold, $retranslate, $row_held, $rows ] = $group;
+			[ $language, $status, $stage, $purpose, $translated, $retranslating, $cold, $retranslate, $row_held, $hold_reason, $rows ] = $group;
 			$targets[ $language ] ??= self::is_target_row_language( $language );
 			if ( ! $targets[ $language ] ) {
 				continue;
@@ -2548,6 +2548,7 @@ class IndexQueue {
 				'confirming'      => 0,
 				'repairing'       => 0,
 				'retranslating'   => 0,
+				'held_reasons'    => [],
 			];
 
 			$counts[ $language ]['total'] += $rows;
@@ -2569,6 +2570,9 @@ class IndexQueue {
 					$counts[ $language ]['pending_extract'] += $rows;
 				} elseif ( $row_held || in_array( $purpose, $held, true ) ) {
 					$counts[ $language ]['waiting_push'] += $rows;
+					if ( $row_held && '' !== $hold_reason ) {
+						$counts[ $language ]['held_reasons'][ $hold_reason ] = ( $counts[ $language ]['held_reasons'][ $hold_reason ] ?? 0 ) + $rows;
+					}
 				} else {
 					$counts[ $language ]['pending_push'] += $rows;
 				}
@@ -2589,7 +2593,7 @@ class IndexQueue {
 	 * snapshot the database does the grouping and no row is loaded; inside one,
 	 * the rows it already holds are grouped.
 	 *
-	 * @return array<int, array{0:string,1:string,2:string,3:string,4:bool,5:bool,6:bool,7:bool,8:bool,9:int}>
+	 * @return array<int, array{0:string,1:string,2:string,3:string,4:bool,5:bool,6:bool,7:bool,8:bool,9:string,10:int}>
 	 */
 	private function count_groups(): array {
 		if ( null === $this->snapshot ) {
@@ -2611,9 +2615,10 @@ class IndexQueue {
 				(int) $this->meta( $post_id, self::META_COLD_RETRIES ) > 0,
 				(int) $this->meta( $post_id, self::META_RETRANSLATE ) > 0,
 				(int) get_post_meta( $post_id, self::META_HELD_UNTIL, true ) > $this->now(),
+				(string) get_post_meta( $post_id, self::META_HOLD_REASON, true ),
 			];
 			$key            = wp_json_encode( $tuple );
-			$groups[ $key ] = isset( $groups[ $key ] ) ? [ ...$tuple, $groups[ $key ][9] + 1 ] : [ ...$tuple, 1 ];
+			$groups[ $key ] = isset( $groups[ $key ] ) ? [ ...$tuple, $groups[ $key ][10] + 1 ] : [ ...$tuple, 1 ];
 		}
 
 		return array_values( $groups );
@@ -2663,6 +2668,7 @@ class IndexQueue {
 				'status'   => self::META_STATUS,
 				'stage'    => self::META_STAGE,
 				'purpose'  => self::META_PURPOSE,
+				'reason'   => self::META_HOLD_REASON,
 			],
 			[
 				'translated'    => self::META_TRANSLATED_AT,
@@ -2674,7 +2680,7 @@ class IndexQueue {
 			[ 'held' => $this->now() ]
 		);
 		// Grouped by the exact bytes, as the PHP counts are: a differently cased or space-padded value is a group of its own.
-		$sql = "SELECT BINARY language AS language, BINARY status AS status, BINARY stage AS stage, BINARY purpose AS purpose, translated, retranslating, cold, forced, held, COUNT(*) AS total FROM ({$inner}) rows_ GROUP BY BINARY language, BINARY status, BINARY stage, BINARY purpose, translated, retranslating, cold, forced, held"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$sql = "SELECT BINARY language AS language, BINARY status AS status, BINARY stage AS stage, BINARY purpose AS purpose, translated, retranslating, cold, forced, held, BINARY reason AS reason, COUNT(*) AS total FROM ({$inner}) rows_ GROUP BY BINARY language, BINARY status, BINARY stage, BINARY purpose, translated, retranslating, cold, forced, held, BINARY reason"; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- a read-only aggregate over the private queue, built from prepared parts.
 		$rows = $wpdb->get_results( $sql, ARRAY_A );
@@ -2693,6 +2699,7 @@ class IndexQueue {
 				(bool) (int) $row['cold'],
 				(bool) (int) $row['forced'],
 				(bool) (int) $row['held'],
+				(string) $row['reason'],
 				(int) $row['total'],
 			],
 			$rows
