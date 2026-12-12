@@ -156,6 +156,12 @@ $result = PageTextTranslator::translate( '<title>Contact</title>', [ 'Dance Stud
 assert_same( '<title>Contact</title>', $result['html'], 'A title without the site name is looked up whole' );
 $GLOBALS['wp_test_bloginfo']['name'] = '';
 
+foreach ( json_decode( (string) file_get_contents( __DIR__ . '/fixtures/whitespace-edges.json' ), true )['cases'] as $case ) {
+	$map = [ $case['source'] => $case['translation'] ];
+	assert_same( '<p>' . $case['expected'] . '</p>', PageTextTranslator::translate( '<p>' . $case['source'] . '</p>', $map )['html'], 'text keeps the source edges: ' . wp_json_encode( $case ) );
+	assert_same( '<img alt="' . $case['expected'] . '">', PageTextTranslator::translate( '<img alt="' . $case['source'] . '">', $map )['html'], 'an attribute keeps the source edges: ' . wp_json_encode( $case ) );
+}
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "PageTextTranslatorTest: {$failures} assertion(s) failed\n" );
 	exit( 1 );

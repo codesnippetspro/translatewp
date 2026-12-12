@@ -139,7 +139,7 @@ class PageTextTranslator {
 					return $match[0];
 				}
 
-				return $match[1] . $match[2] . htmlspecialchars( $normalized[ $key ], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) . $match[2];
+				return $match[1] . $match[2] . self::with_source_edges( $match[3], htmlspecialchars( $normalized[ $key ], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) . $match[2];
 			},
 			$tag
 		);
@@ -237,9 +237,14 @@ class PageTextTranslator {
 			return null;
 		}
 
-		preg_match( '/^(\s*).*?(\s*)$/su', $text, $edges );
+		return self::with_source_edges( $text, htmlspecialchars( $normalized[ $key ], ENT_NOQUOTES | ENT_HTML5, 'UTF-8' ) );
+	}
 
-		return ( $edges[1] ?? '' ) . htmlspecialchars( $normalized[ $key ], ENT_NOQUOTES | ENT_HTML5, 'UTF-8' ) . ( $edges[2] ?? '' );
+	private static function with_source_edges( string $source, string $translation ): string {
+		preg_match( '/^(\s*).*?(\s*)$/su', $source, $edges );
+		$core = preg_replace( '/^\s+|\s+$/u', '', $translation );
+
+		return ( $edges[1] ?? '' ) . ( is_string( $core ) ? $core : $translation ) . ( $edges[2] ?? '' );
 	}
 
 	/**
