@@ -9,6 +9,7 @@ import { AiProviders } from '@/apps/admin/components/AiProviders';
 import { SettingsConnection } from '@/apps/admin/components/Settings/Connection';
 import { SettingsAdvanced } from '@/apps/admin/components/Settings/Advanced';
 import { VisitorLanguage } from '@/apps/admin/components/SettingsPage/VisitorLanguage';
+import { RefreshPanel } from '@/apps/admin/components/Lexicon/LexiconRefreshPanel';
 
 import { usePageHash } from '@/apps/admin/hooks/usePageHash';
 import { PageBody, PageHeader, NavigationPage } from '@/apps/admin/components/PageLayout';
@@ -39,6 +40,7 @@ export const SETTINGS_PAGES = [
         description: __('What is translated, how it reads, and what the translations know about your site.', 'translate'),
         content: (
             <div className="flex flex-col gap-8">
+                <RefreshPanel />
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
                     <TranslationsContext />
                     <TranslationsAdvancedStyle />
@@ -72,7 +74,8 @@ export const SETTINGS_PAGES = [
         heading: __('AI models', 'translate'),
         description: __('Choose the AI models used to translate your content.', 'translate'),
         content: (
-            <section aria-labelledby="twp-ai-models">
+            <section aria-labelledby="twp-ai-models" className="flex flex-col gap-6">
+                <RefreshPanel />
                 <AiProviders embedded />
             </section>
         ),

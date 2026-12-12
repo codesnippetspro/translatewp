@@ -332,7 +332,7 @@ describe('the Overview with the engine running Lexicon refreshes', () =>
         (window as { TranslateWP?: unknown }).TranslateWP = { context: { home_url: 'https://example.com/' } };
         mockApi.getConnectStatus.mockResolvedValue({ connected: true, connectionStatus: 'connected', addressChange: null });
         mockApi.getJobEvents.mockResolvedValue({ events: [] });
-        mockApi.getLexiconRefresh.mockResolvedValue({ engine: true, run: null, plan: { id: 'p1', state: 'found', texts: 3, pages: 2, languages: 1, translations: 3, rows: 0, lookedAt: 10, wide: '', sentence } });
+        mockApi.getLexiconRefresh.mockResolvedValue({ engine: true, run: null, plan: { id: 'p1', state: 'found', scope: 'terms', more: false, texts: 3, pages: 2, languages: 1, translations: 3, rows: 0, lookedAt: 10, wide: '', sentence } });
         mockDriver.fetchIndexStatus.mockResolvedValue(settled());
     });
 
@@ -351,18 +351,24 @@ describe('the Overview with the engine running Lexicon refreshes', () =>
         expect(container.textContent).not.toContain('Apply your changes');
     });
 
-    it('counts and applies only the format changes, never the Lexicon ones', async () =>
+    it('points a refresh of every text to the translation settings', async () =>
+    {
+        const all = 'This change affects all 6 texts on 3 pages in 1 language.';
+        mockApi.getLexiconRefresh.mockResolvedValue({ engine: true, run: null, plan: { id: 'p2', state: 'found', scope: 'all', more: false, texts: 6, pages: 3, languages: 1, translations: 6, rows: 0, lookedAt: 3, wide: '', sentence: all } });
+        mockApi.getStaleTranslations.mockResolvedValue({ lexicon: {}, localizer: { de: 2 } });
+        const container = await render();
+        expect(container.textContent).toContain(all);
+        const link = Array.from(container.querySelectorAll('a')).find(anchor => anchor.textContent === 'Review it in the translation settings');
+        expect(link?.getAttribute('href')).toContain('translation');
+        expect(container.textContent).not.toContain('Review it on the Lexicon page');
+    });
+
+    it('counts and applies neither Lexicon nor format changes, which the refresh proposes instead', async () =>
     {
         mockApi.getStaleTranslations.mockResolvedValue({ lexicon: { de: 3 }, localizer: { de: 2 } });
-        mockApi.applyLocalizerNow.mockResolvedValue({ success: true, requeued: 2 });
         const container = await render();
-        const apply = Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Apply your changes to 2 pages');
-        expect(apply).toBeDefined();
-        await act(async () => { apply!.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
-        const confirm = Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Retranslate');
-        expect(confirm).toBeDefined();
-        await act(async () => { confirm!.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
-        expect(mockApi.applyLocalizerNow).toHaveBeenCalledTimes(1);
+        expect(Array.from(container.querySelectorAll('button')).find(button => (button.textContent ?? '').startsWith('Apply your changes'))).toBeUndefined();
+        expect(mockApi.applyLocalizerNow).not.toHaveBeenCalled();
         expect(mockApi.applyLexiconNow).not.toHaveBeenCalled();
     });
 });

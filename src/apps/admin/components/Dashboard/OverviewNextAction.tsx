@@ -168,7 +168,7 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
     const { data: refresh } = useQuery(lexiconRefreshQueryOptions());
     const engineRefresh = refresh?.engine === true;
     const staleMutation = useMutation({
-        mutationFn: async () => { if (!engineRefresh) await applyLexiconNow(); await applyLocalizerNow(); },
+        mutationFn: async () => { if (engineRefresh) return; await applyLexiconNow(); await applyLocalizerNow(); },
         onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['getStaleTranslations'] }); await refreshStatus(); },
         onError: () => setActionFailed(true),
     });
@@ -189,7 +189,7 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
     });
 
     const lexiconStale = stale && !engineRefresh ? Object.values(stale.lexicon).reduce((sum, count) => sum + count, 0) : 0;
-    const staleCount = stale
+    const staleCount = stale && !engineRefresh
         ? lexiconStale + Object.values(stale.localizer).reduce((sum, count) => sum + count, 0)
         : 0;
 
@@ -448,9 +448,15 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                 return (
                     <div className="flex flex-wrap items-center gap-3">
                         <span className="text-sm">{action.sentence}</span>
-                        <a href={buildAdminUrl('lexicon')} className="text-sm text-translatewp-primary underline">
-                            {__('Review it on the Lexicon page', 'translate')}
-                        </a>
+                        {refresh?.plan?.scope === 'all' ? (
+                            <a href={buildAdminUrl('settings', 'translation')} className="text-sm text-translatewp-primary underline">
+                                {__('Review it in the translation settings', 'translate')}
+                            </a>
+                        ) : (
+                            <a href={buildAdminUrl('lexicon')} className="text-sm text-translatewp-primary underline">
+                                {__('Review it on the Lexicon page', 'translate')}
+                            </a>
+                        )}
                     </div>
                 );
 

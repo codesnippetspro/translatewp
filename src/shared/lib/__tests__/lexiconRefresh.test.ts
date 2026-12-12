@@ -2,10 +2,10 @@ import type { LexiconRefreshPlan, LexiconRefreshRun, LexiconRefreshStatus } from
 import { lexiconRefreshNextAction, lexiconRefreshOffer, lexiconRefreshProgress } from '@/shared/lib/lexiconRefresh';
 
 const plan = (over: Partial<LexiconRefreshPlan> = {}): LexiconRefreshPlan => ({
-    id: 'p1', state: 'found', texts: 120, pages: 40, languages: 6, translations: 700, rows: 0, lookedAt: 900, wide: '',
+    id: 'p1', state: 'found', texts: 120, pages: 40, languages: 6, translations: 700, rows: 0, lookedAt: 900, wide: '', scope: 'terms', more: false,
     sentence: 'This change affects 120 texts on 40 pages in 6 languages.', ...over,
 });
-const run = (over: Partial<LexiconRefreshRun> = {}): LexiconRefreshRun => ({ id: 'r1', state: 'sending', translations: 700, sent: 210, wide: '', ...over });
+const run = (over: Partial<LexiconRefreshRun> = {}): LexiconRefreshRun => ({ id: 'r1', state: 'sending', scope: 'terms', translations: 700, sent: 210, wide: '', ...over });
 const status = (over: Partial<LexiconRefreshStatus> = {}): LexiconRefreshStatus => ({ engine: true, plan: null, run: null, ...over });
 
 describe('Lexicon refresh wording', () =>
@@ -38,6 +38,7 @@ describe('Lexicon refresh wording', () =>
         expect(lexiconRefreshProgress(status({ run: run({ state: 'waiting', sent: 700 }) }))).toBe('Refreshing the texts: 700 translations are being made.');
         expect(lexiconRefreshProgress(status({ run: run({ state: 'settling', sent: 700 }) }))).toBe('Refreshing the texts: putting the new translations on your pages.');
         expect(lexiconRefreshProgress(status({ run: run({ state: 'done', sent: 700 }) }))).toBe('Refreshed 700 translations with the current terms.');
+        expect(lexiconRefreshProgress(status({ run: run({ state: 'done', sent: 700, scope: 'all' }) }))).toBe('Refreshed 700 translations with the current settings.');
         expect(lexiconRefreshProgress(status({ plan: plan(), run: run({ state: 'done', sent: 700 }) }))).toBeNull();
         expect(lexiconRefreshProgress(status({ run: run({ state: 'done', wide: 'many', translations: 80, sent: 80 }) }))).toBe('80 pages are being translated again.');
     });

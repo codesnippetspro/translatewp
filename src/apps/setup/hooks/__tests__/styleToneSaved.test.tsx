@@ -19,6 +19,7 @@ jest.mock('@/shared/api/setup', () => ({
 
 jest.mock('@/shared/api/admin', () => ({
     getRetranslationEstimate: jest.fn().mockResolvedValue({ pages: 12, languages: 2 }),
+    getLexiconRefresh: jest.fn().mockResolvedValue({ engine: false, plan: null, run: null }),
 }));
 
 jest.mock('@/shared/api/connect', () => ({

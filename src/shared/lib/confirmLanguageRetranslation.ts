@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { getRetranslationEstimate } from '@/shared/api/admin';
 import { getQuota } from '@/shared/api/quota';
 import { getLanguageNameFromLocale } from '@/shared/lib/languages';
+import { engineRefreshes } from '@/shared/lib/lexiconRefresh';
 import { quotaCostSentence } from '@/shared/lib/retranslationScope';
 import type { ConfirmDialogContent } from '@/shared/components/confirmDialog';
 
@@ -31,7 +32,7 @@ export const useAdminConfirmStore = create<AdminConfirmStore>()((set) => ({
  */
 export const confirmLanguageRetranslation = async (languages: string[]): Promise<boolean> =>
 {
-    if (languages.length === 0) {
+    if (languages.length === 0 || await engineRefreshes()) {
         return true;
     }
     const request = useAdminConfirmStore.getState().request;

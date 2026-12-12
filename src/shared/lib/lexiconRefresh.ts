@@ -17,6 +17,10 @@ export const lexiconRefreshQueryOptions = () => ({
         query.state.data?.plan?.state === 'walking' || running(query.state.data) ? BUSY_POLL_MS : IDLE_POLL_MS,
 });
 
+/** Whether a change of terms, tone, brief, model or formats is proposed as a refresh the owner confirms later, instead of asked about first. */
+export const engineRefreshes = async (): Promise<boolean> =>
+    (await getLexiconRefresh().catch(() => null))?.engine === true;
+
 export type LexiconRefreshOffer = {
     planId: string;
     sentence: string;
@@ -65,8 +69,10 @@ export const lexiconRefreshProgress = (status?: LexiconRefreshStatus | null): st
         case 'settling':
             return __('Refreshing the texts: putting the new translations on your pages.', 'translate');
         default:
-            return status?.plan
-                ? null
+            if (status?.plan) return null;
+            return run.scope === 'all'
+                /* translators: %s: number of translations. */
+                ? sprintf(_n('Refreshed %s translation with the current settings.', 'Refreshed %s translations with the current settings.', run.sent, 'translate'), run.sent.toLocaleString())
                 /* translators: %s: number of translations. */
                 : sprintf(_n('Refreshed %s translation with the current terms.', 'Refreshed %s translations with the current terms.', run.sent, 'translate'), run.sent.toLocaleString());
     }
