@@ -20,6 +20,8 @@ class IndexQueue {
 
 	public const ROW_KEY_PREFIX     = 'twpq-';
 	public const ROW_KEYS_OPTION    = 'translatewp_queue_keys_named';
+	public const ROW_KEYS_DONE      = '2';
+	public const ROW_KEYS_CURSOR    = 'translatewp_queue_keys_cursor';
 	public const NAMING_BATCH_SIZE  = 500;
 	public const POST_TYPE = 'twp_index_item';
 
@@ -3042,13 +3044,13 @@ class IndexQueue {
 	}
 
 	public static function row_keys_complete(): bool {
-		return '1' === (string) get_option( self::ROW_KEYS_OPTION, '' );
+		return self::ROW_KEYS_DONE === (string) get_option( self::ROW_KEYS_OPTION, '' );
 	}
 
 	/**
-	 * Names the rows made by an earlier version, a batch at a time within a time
-	 * budget; once none is left, a page without a named row is known to have none.
-	 * Returns how many rows it named.
+	 * Names the rows made by an earlier version, and renames those an earlier version
+	 * called unmatched, a batch at a time within a time budget; once none is left, a
+	 * page without a named row is known to have none. Returns how many rows it named.
 	 */
 	public function name_unnamed_rows( int $budget_seconds ): int {
 		if ( self::row_keys_complete() ) {
@@ -3056,18 +3058,22 @@ class IndexQueue {
 		}
 
 		global $wpdb;
-		$deadline = microtime( true ) + $budget_seconds;
-		$named    = 0;
+		$deadline  = microtime( true ) + $budget_seconds;
+		$named     = 0;
+		$unmatched = self::ROW_KEY_PREFIX . 'unmatched-';
 
 		do {
+			$after = (int) get_option( self::ROW_KEYS_CURSOR, 0 );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one bounded batch of the private queue, posts table only.
 			$ids = array_map(
 				'intval',
 				(array) $wpdb->get_col(
 					$wpdb->prepare(
-						"SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_name NOT LIKE %s LIMIT %d",
+						"SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND ID > %d AND ( post_name NOT LIKE %s OR post_name LIKE %s ) ORDER BY ID LIMIT %d",
 						self::POST_TYPE,
+						$after,
 						$wpdb->esc_like( self::ROW_KEY_PREFIX ) . '%',
+						$wpdb->esc_like( $unmatched ) . '%',
 						self::NAMING_BATCH_SIZE
 					)
 				)
@@ -3077,7 +3083,8 @@ class IndexQueue {
 				return $named;
 			}
 			if ( ! $ids ) {
-				update_option( self::ROW_KEYS_OPTION, '1', true );
+				update_option( self::ROW_KEYS_OPTION, self::ROW_KEYS_DONE, true );
+				delete_option( self::ROW_KEYS_CURSOR );
 
 				return $named;
 			}
@@ -3088,11 +3095,12 @@ class IndexQueue {
 				$type     = (string) get_post_meta( $post_id, self::META_OBJECT_TYPE, true );
 				$language = (string) get_post_meta( $post_id, self::META_LANGUAGE, true );
 				$key      = '' === $type || ! metadata_exists( 'post', $post_id, self::META_LANGUAGE )
-					? self::ROW_KEY_PREFIX . 'unmatched-' . $post_id
+					? $unmatched . $post_id
 					: self::row_key( $type, (int) get_post_meta( $post_id, self::META_OBJECT_ID, true ), $language );
 				$this->name_row( $post_id, $key );
 				++$named;
 			}
+			update_option( self::ROW_KEYS_CURSOR, max( $ids ), false );
 		} while ( microtime( true ) < $deadline );
 
 		return $named;

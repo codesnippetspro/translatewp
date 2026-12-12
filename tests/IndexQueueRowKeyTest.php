@@ -55,7 +55,7 @@ function rk_name( int $id ): string {
 
 // --- New rows carry their key, and every lookup is by name: no meta search at all once the queue is named ---
 $queue = rk_reset();
-update_option( IndexQueue::ROW_KEYS_OPTION, '1' );
+update_option( IndexQueue::ROW_KEYS_OPTION, IndexQueue::ROW_KEYS_DONE );
 $first = (int) rk_miss( $queue, 11 );
 rk_check( IndexQueue::row_key( 'miss', 11, 'de' ) === rk_name( $first ), 'a new miss row is named by its key' );
 rk_check( IndexQueue::row_key( 'miss', 11, 'de' ) !== IndexQueue::row_key( 'miss', 11, 'it' ) && IndexQueue::row_key( 'miss', 11, 'de' ) !== IndexQueue::row_key( 'page', 11, 'de' ), 'the key tells language and kind apart' );
@@ -106,6 +106,15 @@ rk_check( IndexQueue::row_key( 'miss', 22, 'de' ) === rk_name( (int) $legacy[22]
 rk_check( 0 === strpos( rk_name( (int) $orphan ), IndexQueue::ROW_KEY_PREFIX ), 'a row without its meta is named too, so it is not looked at again' );
 rk_check( IndexQueue::row_keys_complete(), 'with none left the queue is complete' );
 rk_check( 0 === $queue->name_unnamed_rows( 5 ), 'a complete queue is not walked again' );
+rk_check( IndexQueue::ROW_KEY_PREFIX . 'unmatched-' . $orphan === rk_name( (int) $orphan ), 'a row without its meta keeps its unmatched name' );
+rk_check( false === get_option( IndexQueue::ROW_KEYS_CURSOR, false ), 'and the naming position is cleared once naming is done' );
+
+$queue = rk_reset();
+for ( $row = 0; $row <= IndexQueue::NAMING_BATCH_SIZE; $row++ ) {
+	wp_insert_post( [ 'post_type' => 'twp_index_item', 'post_status' => 'private', 'post_title' => 'x', 'post_name' => 'twpq-unmatched-old', 'meta_input' => [] ] );
+}
+$passes = [ $queue->name_unnamed_rows( 0 ), $queue->name_unnamed_rows( 0 ), $queue->name_unnamed_rows( 0 ) ];
+rk_check( [ IndexQueue::NAMING_BATCH_SIZE, 1, 0 ] === $passes && IndexQueue::row_keys_complete(), 'more unmatched rows than a batch: each pass goes on where the last stopped, and naming finishes: ' . wp_json_encode( $passes ) );
 $GLOBALS['wp_test_queue_meta_queries'] = 0;
 rk_check( false !== rk_miss( $queue, 31, 'de' ), 'a new page is queued' );
 rk_check( 0 === $GLOBALS['wp_test_queue_meta_queries'], 'and, the queue being named, a page without a row costs no meta search' );
@@ -116,7 +125,7 @@ $by_meta = new ReflectionMethod( IndexQueue::class, 'find_row_by_meta' );
 $by_meta->setAccessible( true );
 $by_name = new ReflectionMethod( IndexQueue::class, 'find_row' );
 $by_name->setAccessible( true );
-update_option( IndexQueue::ROW_KEYS_OPTION, '1' );
+update_option( IndexQueue::ROW_KEYS_OPTION, IndexQueue::ROW_KEYS_DONE );
 $same = true;
 foreach ( [ 'de', 'it' ] as $language ) {
 	for ( $i = 100; $i < 110; $i++ ) {

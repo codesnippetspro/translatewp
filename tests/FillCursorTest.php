@@ -47,7 +47,7 @@ function fc_site( array $languages, array $pages, bool $fill = true ): IndexQueu
 	}
 	EngineLock::$clock = static fn(): int => 1800000000;
 	EngineSwitch::called();
-	update_option( IndexQueue::ROW_KEYS_OPTION, '1' );
+	update_option( IndexQueue::ROW_KEYS_OPTION, IndexQueue::ROW_KEYS_DONE );
 	$GLOBALS['wp_test_permalink_cold'] = [];
 	$GLOBALS['wp_test_permalink_cost'] = 0;
 	$queue              = new IndexQueue();
@@ -438,6 +438,27 @@ $queue->name_unnamed_rows( 5 );
 fc_check( IndexQueue::row_keys_complete(), 'precondition: the rows are named' );
 fc_check( 2 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'then the read made earlier is used' );
 fc_check( [] === fc_fill_reads() && [ '51:de' => Indexer::PRIORITY_FILL, '51:fr' => Indexer::PRIORITY_FILL ] === fc_fill_pushes(), 'no second read; its languages are filled from it: ' . wp_json_encode( [ fc_fill_reads(), fc_fill_pushes() ] ) );
+
+// --- A read an earlier version named as unmatched is renamed and used, whether that version finished naming or not ---
+foreach ( [ 'finished' => '1', 'unfinished' => null ] as $earlier => $flag ) {
+	$queue = fc_site( [ 'fr', 'de' ], [ 52 => '2026-12-01 10:00:00' ], false );
+	$queue->enqueue_read( [ [ 'object_type' => 'page', 'object_id' => 52, 'url' => 'https://example.com/p52/', 'page_title' => 'P', 'priority' => 100 ] ] );
+	$legacy = (int) $queue->read_row_id( 'page', 52 );
+	$queue->claim_rows( [ $legacy ], IndexQueue::STAGE_EXTRACT );
+	$queue->append_extraction( $legacy, [ [ 'groupId' => 'legacy-52', 'markerPayload' => '⟪item_0001⟫Text 52', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ], true );
+	update_post_meta( $legacy, '_twp_updated_at', strtotime( '2026-12-30 00:00:00 UTC' ) );
+	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $index => $post ) {
+		if ( (int) $post['ID'] === $legacy ) {
+			$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $index ]['post_name'] = 'twpq-unmatched-' . $legacy;
+		}
+	}
+	null === $flag ? delete_option( IndexQueue::ROW_KEYS_OPTION ) : update_option( IndexQueue::ROW_KEYS_OPTION, $flag );
+	FillCursor::observe( FC_SETTINGS );
+	fc_check( 0 === FillCursor::step( $queue, fc_indexer( $queue ) ) && [] === fc_fill_reads(), "$earlier naming by an earlier version: the fill waits" );
+	$queue->name_unnamed_rows( 5 );
+	fc_check( IndexQueue::row_keys_complete() && $legacy === (int) $queue->read_row_id( 'page', 52 ), "$earlier naming by an earlier version: the read is found by its name" );
+	fc_check( 2 === FillCursor::step( $queue, fc_indexer( $queue ) ) && [] === fc_fill_reads() && [ '52:de' => Indexer::PRIORITY_FILL, '52:fr' => Indexer::PRIORITY_FILL ] === fc_fill_pushes(), "$earlier naming by an earlier version: no second read: " . wp_json_encode( [ fc_fill_reads(), fc_fill_pushes() ] ) );
+}
 
 // --- A step keeps within its query limit when permalinks cost queries, and the walk resumes where it stopped ---
 $queue = fc_site( [ 'fr' ], fc_pages( 120, 500 ) );

@@ -575,14 +575,18 @@ class WP_Testwpdb {
 			);
 		}
 		if ( false !== strpos( $this->last_query, 'post_name NOT LIKE' ) ) {
-			$prefix = rtrim( (string) ( $this->prepared_args[1] ?? '' ), '%' );
-			$limit  = (int) ( $this->prepared_args[2] ?? 500 );
-			$ids    = [];
+			$after     = (int) ( $this->prepared_args[1] ?? 0 );
+			$prefix    = rtrim( (string) ( $this->prepared_args[2] ?? '' ), '%' );
+			$unmatched = rtrim( (string) ( $this->prepared_args[3] ?? '' ), '%' );
+			$limit     = (int) ( $this->prepared_args[4] ?? 500 );
+			$ids       = [];
 			foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
-				if ( 'twp_index_item' === (string) ( $post['post_type'] ?? '' ) && 0 !== strpos( (string) ( $post['post_name'] ?? '' ), $prefix ) ) {
+				$name = (string) ( $post['post_name'] ?? '' );
+				if ( 'twp_index_item' === (string) ( $post['post_type'] ?? '' ) && (int) $post['ID'] > $after && ( 0 !== strpos( $name, $prefix ) || 0 === strpos( $name, $unmatched ) ) ) {
 					$ids[] = (int) $post['ID'];
 				}
 			}
+			sort( $ids );
 
 			return array_slice( $ids, 0, $limit );
 		}
@@ -1671,7 +1675,7 @@ function delete_post_meta( $post_id, $key, $value = '' ) {
 }
 
 function update_meta_cache( $type, $ids ) {
-	$GLOBALS['wp_test_meta_cache_primed'][] = [ (string) $type, array_values( (array) $ids ) ];
+	unset( $type, $ids );
 	return true;
 }
 
