@@ -16,6 +16,7 @@ import { CacheFirstTranslator } from '@/shared/lib/translations/CacheFirstTransl
 import { HeadTitleTranslator } from '@/shared/lib/translations/headTitle';
 import { HydrationStore } from '@/shared/lib/translations/hydrationStore';
 import { scheduleHydration } from '@/shared/lib/translations/hydrationScheduler';
+import { isPersonalPage } from '@/shared/lib/translations/personalPage';
 import { MissReportCoalescer } from '@/shared/lib/translations/MissReportCoalescer';
 import { TranslationSession } from '@/shared/lib/translations/TranslationSession';
 import { resolveFrontendSlot, updateFrontendPageState } from '@/shared/host/frontend';
@@ -463,7 +464,7 @@ export const TranslateWP = () =>
 
     useEffect(() =>
     {
-        if (!languages.length)
+        if (!languages.length || isPersonalPage())
         {
             return;
         }
@@ -549,7 +550,7 @@ export const TranslateWP = () =>
             if (placement && !live)
             {
                 setAnchorMissing(true);
-                void fetch(`${window.TranslateWP.context.translation_base_url}/anchor-missing`, {
+                if (!isPersonalPage()) void fetch(`${window.TranslateWP.context.translation_base_url}/anchor-missing`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     keepalive: true,

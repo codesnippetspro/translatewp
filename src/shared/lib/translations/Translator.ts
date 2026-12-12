@@ -19,6 +19,7 @@ import {
 } from '@/shared/lib/translations/pushBatchLimits';
 import { TranslatableEntry } from '@/shared/lib/translations/TranslatableEntry';
 import segmentRegistry from '@/shared/lib/translations/segmentRegistry';
+import { isPersonalPage } from '@/shared/lib/translations/personalPage';
 
 const JOB_STATUS_POLL_INTERVAL_MS = 1000;
 const JOB_STATUS_POLL_MAX_INTERVAL_MS = 2000;
@@ -882,6 +883,7 @@ export class Translator
 
     reportServedTiming(event: ServedTimingEvent): void
     {
+        if (isPersonalPage()) return;
         try
         {
             void fetch(`${this._translationProxyBaseUrl()}/telemetry/served`, {

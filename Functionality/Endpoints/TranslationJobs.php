@@ -60,14 +60,14 @@ class TranslationJobs extends BaseApiEndpoints {
 			$this->namespace,
 			self::PROXY_ROUTE_CREATE_JOB,
 			[ $this, 'create_job' ],
-			[ $this, 'public_permissions_check' ]
+			[ $this, 'personal_writes_check' ]
 		);
 
 		$push_batch = new PostEndpoint(
 			$this->namespace,
 			self::PROXY_ROUTE_PUSH_BATCH,
 			[ $this, 'push_batch' ],
-			[ $this, 'public_permissions_check' ]
+			[ $this, 'personal_writes_check' ]
 		);
 
 		$cancel = new PostEndpoint(
@@ -88,7 +88,7 @@ class TranslationJobs extends BaseApiEndpoints {
 			$this->namespace,
 			'miss',
 			[ $this, 'report_misses' ],
-			[ $this, 'public_permissions_check' ]
+			[ $this, 'personal_writes_check' ]
 		);
 
 		$anchor_missing = new PostEndpoint(
@@ -493,6 +493,18 @@ class TranslationJobs extends BaseApiEndpoints {
 				'Cross-origin requests are not allowed',
 				[ 'status' => 403 ]
 			);
+		}
+
+		return true;
+	}
+
+	public function personal_writes_check( $request ) {
+		$origin = $this->public_permissions_check( $request );
+		if ( true !== $origin ) {
+			return $origin;
+		}
+		if ( \TranslateWP\Components\PersonalRequest::proxy_write( (string) $request->get_param( 'url' ) ) ) {
+			return new \WP_Error( 'personal_page', 'Text from this page stays on the site', [ 'status' => 403 ] );
 		}
 
 		return true;
