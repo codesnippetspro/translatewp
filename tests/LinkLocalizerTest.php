@@ -10,6 +10,7 @@ use TranslateWP\Components\LinkLocalizer;
 use TranslateWP\Components\PageLinks;
 use TranslateWP\Components\TranslationStore;
 use TranslateWP\Functionality\CrawlerResponse;
+use TranslateWP\Functionality\LanguageRouting;
 use TranslateWP\Functionality\LocalizedLinks;
 
 require dirname( __DIR__ ) . '/vendor/autoload.php';
@@ -416,6 +417,29 @@ lk_check( false !== strpos( $served, '<h1>Kontakt</h1>' ) && false !== strpos( $
 $fallback = lk_crawler( [ 'Contact' => 'Kontakt' ] )->render( $page_html );
 lk_check( false !== strpos( $fallback, '<h1>Contact</h1>' ) && false !== strpos( $fallback, 'href="https://example.com/de/about/"' ) && false !== strpos( $fallback, 'href="https://other.example/"' ), 'A page that falls back to the original still leads crawlers to the pages in the language, got ' . $fallback );
 lk_check( false !== strpos( $fallback, '<link rel="canonical" href="https://example.com/contact/" />' ), 'and its canonical is the source address even though the permalink was localized, got ' . $fallback );
+
+function lk_redirect_to_post_permalink( string $uri, bool $excluded ): string {
+	lk_request( '' );
+	$_SERVER['REQUEST_URI'] = $uri;
+	$post_id  = (int) wp_insert_post( [ 'post_type' => 'post', 'post_title' => 'A post', 'post_status' => 'publish', 'meta_input' => $excluded ? [ '_translatewp_exclude' => true ] : [] ] );
+	$post     = new WP_Post();
+	$post->ID = $post_id;
+	new LocalizedLinks( 'translatewp', TRANSLATEWP_VERSION );
+	( new LanguageRouting( 'translatewp', TRANSLATEWP_VERSION ) )->route( true );
+
+	return (string) apply_filters( 'wp_redirect', apply_filters( 'post_link', 'https://example.com/blog/a-post/', $post, false ), 302 );
+}
+
+foreach ( [
+	[ '/de/random/', false, $H . '/de/blog/a-post/', 'from a language folder goes to the post in that language' ],
+	[ '/de/?random', false, $H . '/de/blog/a-post/', 'by its query form goes to the post in that language' ],
+	[ '/de/random/', true, $H . '/blog/a-post/', 'to a post left out of translation keeps the post\'s own address' ],
+	[ '/fr/random/', false, $H . '/blog/a-post/', 'from a language that is switched off gets no language folder' ],
+	[ '/random/', false, $H . '/blog/a-post/', 'without a language folder is unchanged' ],
+] as [ $uri, $excluded, $expected, $what ] ) {
+	$target = lk_redirect_to_post_permalink( $uri, $excluded );
+	lk_check( $expected === $target, "A redirect to a post's permalink $what, got $target" );
+}
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "LinkLocalizerTest failed with {$failures} assertion(s)\n" );

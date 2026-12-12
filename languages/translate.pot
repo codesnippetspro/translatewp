@@ -1,23 +1,30 @@
-# Copyright (C) 2026 TranslateWP
+# Copyright (C) 2026 Code Snippets
 # This file is distributed under the GPL-3.0+.
 msgid ""
 msgstr ""
-"Project-Id-Version: TranslateWP 0.9.0\n"
-"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/translatewp-relcut\n"
+"Project-Id-Version: TranslateWP 1.1.2\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/translate\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-08-23T16:00:02+00:00\n"
+"POT-Creation-Date: 2026-12-12T12:16:25+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.7.1\n"
 "X-Domain: translate\n"
 
 #. Plugin Name of the plugin
-#. Author of the plugin
-#: Functionality/Admin/Menus.php:27
-#: Functionality/Admin/MultisiteSettingsPage.php:38
+#: Functionality/Admin/Menus.php:43
+#: Functionality/Admin/MultisiteSettingsPage.php:28
+#: Functionality/Admin/PageExclusionMetaBox.php:36
+#: Functionality/Admin/PluginRow.php:69
+#: Functionality/Admin/SwitcherMenuMetaBox.php:26
+#: Functionality/AdminBar.php:61
+#: Functionality/AdminBar.php:78
+#: Functionality/AdminBar.php:105
+#: Functionality/SwitcherWidget.php:13
+#: build/editor.js:1
 msgid "TranslateWP"
 msgstr ""
 
@@ -27,310 +34,5649 @@ msgid "https://translatewp.ai/"
 msgstr ""
 
 #. Description of the plugin
-msgid "A WordPress plugin for easily translating WordPress sites."
+msgid "Translate WordPress with AI, guide its wording with your Lexicon, and add a language switcher. Translations follow changes to your content."
 msgstr ""
 
-#. translators: %d: number of connected sites
-#: Components/SiteConnection.php:431
-msgid "Network connected: %d site issued under your account."
-msgid_plural "Network connected: %d sites issued under your account."
-msgstr[0] ""
-msgstr[1] ""
-
-#. translators: 1: number of connected sites, 2: number of failed sites
-#: Components/SiteConnection.php:443
-msgid "Network connect finished: %1$d connected, %2$d failed. Retry the failed sites below."
+#. Author of the plugin
+#: Functionality/Admin/PluginRow.php:70
+msgid "Code Snippets"
 msgstr ""
 
-#: Components/SiteConnection.php:691
-msgid "Your site is connected. Hosted translation is ready."
+#: Components/AltTextNotice.php:47
+msgid "Image alt text translation is now part of TranslateWP Pro."
 msgstr ""
 
-#: Components/SiteConnection.php:693
-msgid "Connection was not approved. Your site is still disconnected."
+#: Components/AltTextNotice.php:48
+msgid "From this version, image alt text on this site stays in its original language. Everything else keeps translating as before."
 msgstr ""
 
-#: Components/SiteConnection.php:695
-msgid "This connection link expired or was already used. Start connect again."
+#: Components/AltTextNotice.php:50
+msgid "See TranslateWP Pro"
 msgstr ""
 
-#: Components/SiteConnection.php:697
-msgid "The connection response was incomplete. Start connect again."
+#: Components/AltTextNotice.php:52
+msgid "Open translation settings"
 msgstr ""
 
-#: Components/SiteConnection.php:699
-msgid "The connection request was invalid. Start connect again."
+#: Components/BlackFridayNotice.php:44
+msgid "TranslateWP Black Friday offer is here!"
 msgstr ""
 
-#: Components/SiteConnection.php:701
-msgid "The connection code expired or was already used. Start connect again."
+#: Components/BlackFridayNotice.php:48
+msgid "Until 7 December, lock in Orbital at $59 a year (instead of $119), or Lifetime at $249."
 msgstr ""
 
-#: Components/SiteConnection.php:703
-msgid "This site is linked to another account. Disconnect it there or contact support."
+#: Components/BlackFridayNotice.php:49
+msgid "See the TranslateWP offer"
 msgstr ""
 
-#: Components/SiteConnection.php:705
-msgid "Too many connection attempts. Wait a few minutes and try again."
+#: Components/BlackFridayNotice.php:54
+msgid "Get your Code Snippets Pro discount too: up to 40% off until 1 December."
 msgstr ""
 
-#: Components/SiteConnection.php:707
-msgid "Connection is temporarily unavailable. Try again later."
+#: Components/BlackFridayNotice.php:56
+msgid "Black Friday:"
 msgstr ""
 
-#: Components/SiteConnection.php:709
-msgid "Connection could not be completed right now. Try again."
+#: Components/BlackFridayNotice.php:57
+msgid "Code Snippets Pro is up to 40% off until 1 December."
 msgstr ""
 
-#: Components/SiteConnection.php:711
-msgid "You do not have permission to connect this site."
+#: Components/BlackFridayNotice.php:59
+msgid "See the Code Snippets offer"
 msgstr ""
 
-#: Components/SiteConnection.php:734
-msgid "Connect your site to enable hosted translation and usage reporting."
+#. translators: %1$s: name of the active cache plugin, %2$s: the admin menu where that plugin purges its cache
+#: Components/CachePluginNotice.php:84
+msgid "%1$s is active. TranslateWP clears its cache when translations change. If a translated page shows old text, purge the cache once from the %2$s menu."
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:67
-#: Entities/CPTs/Lexicon.php:68
-#: Entities/CPTs/Lexicon.php:77
-#: Functionality/Admin/Menus.php:69
-#: Functionality/Admin/Menus.php:70
-msgid "Lexicon"
+#: Components/CachePluginNotice.php:116
+#: Components/TranslationSwitchNotice.php:58
+#: build/admin.js:61
+#: build/admin.js:138
+#: build/admin.js:139
+#: build/admin.js:147
+msgid "Dismiss"
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:69
-msgid "Add New"
+#: Components/CachePluginNotice.php:138
+#: Components/ServiceBlockNotice.php:125
+#: Components/TranslationSwitchNotice.php:76
+msgid "You are not allowed to dismiss this notice."
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:70
-msgid "Add New Lexicon"
+#: Components/LanguageSlugs.php:22
+msgid "A language has an invalid code or address. Use letters, numbers, hyphens, underscores, periods or @."
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:71
-msgid "Edit Lexicon"
+#. translators: %s: the address slug two languages share, for example de
+#: Components/LanguageSlugs.php:130
+msgid "Two languages use the address slug \"%s\". Give each language its own slug, then save."
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:72
-msgid "New Lexicon"
+#: Components/NetworkAdmin.php:75
+msgid "This address is not a subsite of this network, so it was not connected."
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:73
-msgid "View Lexicon"
+#: Components/NetworkAdmin.php:78
+msgid "The connection code expired or was already used."
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:74
-msgid "Search Lexicon"
+#: Components/NetworkAdmin.php:81
+msgid "The service could not finish connecting this subsite."
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:75
-msgid "No lexicon found."
+#: Components/NetworkScope.php:35
+msgid "Delete TranslateWP data when the plugin is deleted"
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:76
-msgid "No lexicon found in Trash."
+#: Components/NetworkScope.php:38
+msgid "Let AI answer services read my translations"
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:96
-#: Entities/CPTs/Lexicon.php:104
-msgid "Lexicon Categories"
+#: Components/NetworkScope.php:43
+#: build/admin.js:100
+#: build/admin.js:106
+msgid "Switcher type"
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:97
-msgid "Lexicon Category"
+#: Components/NetworkScope.php:47
+#: build/admin.js:100
+msgid "Dropdown"
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:98
-msgid "Search Lexicon Categories"
+#: Components/NetworkScope.php:48
+#: build/admin.js:100
+msgid "Native dropdown"
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:99
-msgid "All Lexicon Categories"
+#: Components/NetworkScope.php:49
+#: build/admin.js:100
+#: build/admin.js:104
+msgid "Side tab"
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:100
-msgid "Edit Lexicon Category"
+#: Components/NetworkScope.php:54
+#: build/admin.js:100
+#: build/admin.js:106
+msgid "Show selected language"
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:101
-msgid "Update Lexicon Category"
+#: Components/NetworkScope.php:58
+#: build/admin.js:100
+msgid "Flag and name"
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:102
-msgid "Add New Lexicon Category"
+#: Components/NetworkScope.php:59
+#: build/admin.js:100
+msgid "Flag only"
 msgstr ""
 
-#: Entities/CPTs/Lexicon.php:103
-msgid "New Lexicon Category Name"
+#: Components/NetworkScope.php:60
+#: build/admin.js:100
+msgid "Icon only"
 msgstr ""
 
-#: Functionality/Admin/Menus.php:41
-#: Functionality/Admin/Menus.php:42
-msgid "Dashboard"
+#: Components/NetworkScope.php:63
+#: build/admin.js:106
+msgid "Show flag icon"
 msgstr ""
 
-#: Functionality/Admin/Menus.php:50
-#: Functionality/Admin/Menus.php:51
+#: Components/NetworkScope.php:64
+#: build/admin.js:106
+msgid "Name each language in its own language"
+msgstr ""
+
+#: Components/NetworkScope.php:67
+msgid "Regional language names"
+msgstr ""
+
+#: Components/NetworkScope.php:71
+#: build/admin.js:106
+msgid "Full name"
+msgstr ""
+
+#: Components/NetworkScope.php:72
+#: build/admin.js:106
+msgid "Short"
+msgstr ""
+
+#: Components/NetworkScope.php:73
+#: build/admin.js:106
+msgid "Code only"
+msgstr ""
+
+#: Components/NetworkScope.php:78
+#: build/admin.js:106
+msgid "Flag icon style"
+msgstr ""
+
+#: Components/NetworkScope.php:82
+#: build/admin.js:106
+msgid "Rectangle"
+msgstr ""
+
+#: Components/NetworkScope.php:83
+#: build/admin.js:106
+msgid "Square"
+msgstr ""
+
+#: Components/NetworkScope.php:84
+#: build/admin.js:106
+msgid "Circle"
+msgstr ""
+
+#: Components/NetworkScope.php:87
+#: build/admin.js:106
+msgid "Text color"
+msgstr ""
+
+#: Components/NetworkScope.php:88
+#: build/admin.js:106
+msgid "Background color"
+msgstr ""
+
+#: Components/NetworkScope.php:89
+#: build/admin.js:106
+msgid "Border color"
+msgstr ""
+
+#: Components/NetworkScope.php:92
+#: build/admin.js:106
+msgid "Background"
+msgstr ""
+
+#: Components/NetworkScope.php:96
+#: build/admin.js:106
+msgid "Solid"
+msgstr ""
+
+#: Components/NetworkScope.php:97
+#: build/admin.js:106
+msgid "Transparent"
+msgstr ""
+
+#: Components/NetworkScope.php:98
+#: build/admin.js:106
+msgid "Matte glass"
+msgstr ""
+
+#: Components/NetworkScope.php:101
+#: build/admin.js:106
+msgid "Highlight text color"
+msgstr ""
+
+#: Components/NetworkScope.php:102
+#: build/admin.js:106
+msgid "Highlight background"
+msgstr ""
+
+#: Components/NetworkScope.php:103
+#: build/admin.js:106
+msgid "Loading border color"
+msgstr ""
+
+#: Components/NetworkScope.php:104
+#: build/admin.js:106
+msgid "Switcher icon size"
+msgstr ""
+
+#: Components/NetworkScope.php:105
+#: build/admin.js:106
+msgid "Font size"
+msgstr ""
+
+#: Components/NetworkScope.php:106
+#: build/admin.js:106
+msgid "Switcher padding"
+msgstr ""
+
+#: Components/NetworkScope.php:107
+#: build/admin.js:106
+msgid "Switcher offset"
+msgstr ""
+
+#: Components/NetworkScope.php:110
+msgid "When the anchor is not on a page"
+msgstr ""
+
+#: Components/NetworkScope.php:114
+#: build/admin.js:106
+msgid "Show the floating switcher"
+msgstr ""
+
+#: Components/NetworkScope.php:115
+#: build/admin.js:106
+msgid "Show no switcher"
+msgstr ""
+
+#: Components/NetworkScope.php:120
+#: build/admin.js:106
+msgid "Translating message"
+msgstr ""
+
+#: Components/NetworkScope.php:124
+#: build/admin.js:106
+msgid "Shown to a visitor when a page takes longer than a few seconds to translate. Leave empty for the default line."
+msgstr ""
+
+#: Components/NetworkScope.php:125
+#: build/admin.js:106
+#: build/translatewp.js:5
+msgid "Translating this page for you, a few more seconds."
+msgstr ""
+
+#: Components/NetworkScope.php:129
+msgid "Lowercase language slugs in URLs"
+msgstr ""
+
+#: Components/NetworkScope.php:130
+#: build/admin.js:154
+msgid "Output hreflang tags"
+msgstr ""
+
+#: Components/NetworkScope.php:131
+#: build/admin.js:154
+msgid "Include x-default pointing to the default language"
+msgstr ""
+
+#: Components/NetworkScope.php:132
+msgid "Per-language sitemaps"
+msgstr ""
+
+#: Components/NetworkScope.php:133
+msgid "Exclude disabled languages from sitemaps"
+msgstr ""
+
+#: Components/NetworkScope.php:136
+#: build/admin.js:107
+msgid "Preserve HTML attributes"
+msgstr ""
+
+#: Components/NetworkScope.php:137
+#: build/admin.js:107
+msgid "Translate image alt tags"
+msgstr ""
+
+#: Components/NetworkScope.php:138
+#: build/admin.js:107
+msgid "Preserve branded terms"
+msgstr ""
+
+#: Components/NetworkScope.php:139
+#: build/admin.js:107
+msgid "Localized date and time formats"
+msgstr ""
+
+#: Components/NetworkScope.php:140
+#: build/admin.js:107
+msgid "Enable units conversion"
+msgstr ""
+
+#: Components/NetworkScope.php:143
+#: build/admin.js:21
+#: build/admin.js:120
+msgid "Auto-detect browser language"
+msgstr ""
+
+#: Components/NetworkScope.php:144
+msgid "Remember the visitor's language"
+msgstr ""
+
+#: Components/NetworkScope.php:145
+msgid "Keep the choice for (days)"
+msgstr ""
+
+#: Components/NetworkScope.php:148
+msgid "After a switch"
+msgstr ""
+
+#: Components/NetworkScope.php:152
+msgid "Stay on the same page"
+msgstr ""
+
+#: Components/NetworkScope.php:153
+msgid "Go to the home page"
+msgstr ""
+
+#: Components/NetworkScope.php:158
+#: build/admin.js:107
+msgid "Translate comments"
+msgstr ""
+
+#: Components/NetworkScope.php:159
+#: build/admin.js:107
+msgid "Translate menus"
+msgstr ""
+
+#: Components/NetworkScope.php:160
+#: build/admin.js:107
+msgid "Translate widgets"
+msgstr ""
+
+#: Components/NetworkScope.php:163
+#: build/admin.js:101
+#: build/admin.js:106
+#: build/elementor-preview.js:2
+#: build/translatewp.js:2
+msgid "Edit translations"
+msgstr ""
+
+#: Components/NetworkScope.php:163
+msgid "Switcher edit mode, the editor and Add to Lexicon."
+msgstr ""
+
+#: Components/NetworkScope.php:164
+#: build/admin.js:39
+#: build/admin.js:59
+#: build/admin.js:106
+#: build/admin.js:109
+#: build/admin.js:151
+msgid "Retranslate"
+msgstr ""
+
+#: Components/NetworkScope.php:164
+msgid "Retranslate a page or the site, which counts towards usage."
+msgstr ""
+
+#: Components/NetworkScope.php:165
+#: build/admin.js:106
+msgid "Manage settings"
+msgstr ""
+
+#: Components/NetworkScope.php:165
+msgid "The translation and switcher settings."
+msgstr ""
+
+#: Components/NetworkScope.php:166
+#: build/admin.js:106
+msgid "Manage the Lexicon"
+msgstr ""
+
+#: Components/NetworkScope.php:166
+msgid "The Lexicon and its suggestions."
+msgstr ""
+
+#: Components/NetworkScope.php:171
+#: build/admin.js:10
+#: build/admin.js:120
+#: build/setup.js:43
+msgid "Preset style"
+msgstr ""
+
+#: Components/NetworkScope.php:175
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Marketing"
+msgstr ""
+
+#: Components/NetworkScope.php:176
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Technical"
+msgstr ""
+
+#: Components/NetworkScope.php:177
+#: Components/NetworkScope.php:443
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Neutral"
+msgstr ""
+
+#: Components/NetworkScope.php:178
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Legal"
+msgstr ""
+
+#: Components/NetworkScope.php:179
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Medical"
+msgstr ""
+
+#: Components/NetworkScope.php:184
+#: build/admin.js:10
+#: build/admin.js:120
+#: build/setup.js:43
+msgid "Preset tone"
+msgstr ""
+
+#: Components/NetworkScope.php:189
+#: build/admin.js:120
+#: build/setup.js:44
+msgid "Formality"
+msgstr ""
+
+#: Components/NetworkScope.php:190
+#: build/admin.js:120
+#: build/setup.js:44
+msgid "Precision vs fluency"
+msgstr ""
+
+#: Components/NetworkScope.php:193
+#: build/admin.js:120
+msgid "Audience"
+msgstr ""
+
+#: Components/NetworkScope.php:197
+#: build/admin.js:120
+msgid "Who reads the translations. The vocabulary and the level of explanation follow it."
+msgstr ""
+
+#: Components/NetworkScope.php:198
+#: build/admin.js:120
+msgid "For example: first-time buyers, hospital staff, developers"
+msgstr ""
+
+#: Components/NetworkScope.php:202
+#: build/admin.js:120
+msgid "Length"
+msgstr ""
+
+#: Components/NetworkScope.php:206
+#: build/admin.js:120
+msgid "Match the original"
+msgstr ""
+
+#: Components/NetworkScope.php:207
+#: build/admin.js:120
+msgid "Shorter"
+msgstr ""
+
+#: Components/NetworkScope.php:208
+#: build/admin.js:120
+msgid "Longer"
+msgstr ""
+
+#: Components/NetworkScope.php:213
+#: build/admin.js:120
+msgid "Cultural adaptation"
+msgstr ""
+
+#: Components/NetworkScope.php:217
+#: build/admin.js:120
+msgid "Keep as written"
+msgstr ""
+
+#: Components/NetworkScope.php:218
+#: build/admin.js:120
+msgid "Adapt"
+msgstr ""
+
+#: Components/NetworkScope.php:444
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Friendly"
+msgstr ""
+
+#: Components/NetworkScope.php:445
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Professional"
+msgstr ""
+
+#: Components/NetworkScope.php:446
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Casual"
+msgstr ""
+
+#: Components/NetworkScope.php:447
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Playful"
+msgstr ""
+
+#: Components/NetworkScope.php:448
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Luxury"
+msgstr ""
+
+#: Components/NetworkScope.php:451
+#: build/admin.js:10
+#: build/admin.js:120
+#: build/network-admin.js:11
+#: build/setup.js:43
+#: build/setup.js:44
+msgid "Formal"
+msgstr ""
+
+#. translators: %s: comma-separated names of the other active translation plugins
+#: Components/PluginCoexistence.php:101
+msgid "TranslateWP found another translation system active on this site: %s. Running two translation systems on one site can produce mixed languages, duplicate language URLs and conflicting language switchers. TranslateWP keeps working and changes nothing on its own."
+msgstr ""
+
+#. translators: %s: name of another translation plugin, such as Polylang
+#: Components/PluginCoexistence.php:127
+msgid "Deactivate %s"
+msgstr ""
+
+#: Components/PluginCoexistence.php:139
+msgid "Running alongside another translation plugin"
+msgstr ""
+
+#: Components/PluginCoexistence.php:184
+msgid "You are not allowed to deactivate plugins on this site."
+msgstr ""
+
+#: Components/ProEligibility.php:61
+msgid "You do not have permission to upgrade this site."
+msgstr ""
+
+#. translators: %s: the error WordPress reported.
+#: Components/ProInstaller.php:77
+msgid "WordPress reported: %s"
+msgstr ""
+
+#: Components/ProInstaller.php:86
+msgid "Pro installed. The Pro features are now available in the menu."
+msgstr ""
+
+#: Components/ProInstaller.php:88
+msgid "TranslateWP Pro is not installed on this site yet."
+msgstr ""
+
+#: Components/ProInstaller.php:90
+msgid "Your account is not on Pro yet. Finish your upgrade, then install Pro."
+msgstr ""
+
+#: Components/ProInstaller.php:92
+msgid "Pro could not be prepared right now. Try again in a moment."
+msgstr ""
+
+#: Components/ProInstaller.php:94
+#: Components/ProInstaller.php:102
+#: build/admin.js:3
+#: build/admin.js:25
+#: build/network-admin.js:1
+#: build/network-admin.js:17
+#: build/setup.js:15
+#: build/setup.js:22
+msgid "Pro could not be installed. Try again, or install it from your account."
+msgstr ""
+
+#: Components/ProInstaller.php:96
+msgid "Pro was downloaded but could not be activated. Activate it from your Plugins screen."
+msgstr ""
+
+#: Components/ProInstaller.php:98
+msgid "Pro could not be installed on this site. Try again from your account."
+msgstr ""
+
+#: Components/ProInstaller.php:100
+msgid "You do not have permission to install plugins on this site."
+msgstr ""
+
+#: Components/ServiceBlockNotice.php:106
+msgid "Your site blocks TranslateWP."
+msgstr ""
+
+#. translators: %1$s: address of the translation service, such as https://api.translatewp.ai
+#: Components/ServiceBlockNotice.php:110
+msgid "A security header on this site (Content-Security-Policy) blocks %1$s, so visitors see the original language. Add %1$s to connect-src where the header is set (a security plugin, a code snippet or the server configuration)."
+msgstr ""
+
+#: Components/ServiceBlockNotice.php:117
+msgid "Check again"
+msgstr ""
+
+#: Components/SettingsScope.php:29
+msgid "The account connection"
+msgstr ""
+
+#: Components/SettingsScope.php:30
+msgid "Delete data on uninstall"
+msgstr ""
+
+#: Components/SettingsScope.php:31
+msgid "AI crawler policy"
+msgstr ""
+
+#: Components/SettingsScope.php:32
+msgid "Switcher appearance"
+msgstr ""
+
+#: Components/SettingsScope.php:33
+msgid "Technical SEO"
+msgstr ""
+
+#: Components/SettingsScope.php:34
+msgid "Translation behaviour"
+msgstr ""
+
+#: Components/SettingsScope.php:35
+msgid "Page areas"
+msgstr ""
+
+#: Components/SettingsScope.php:36
+#: build/admin.js:106
+msgid "Who can manage translations"
+msgstr ""
+
+#: Components/SettingsScope.php:38
+#: build/admin.js:120
+msgid "Visitor language"
+msgstr ""
+
+#: Components/SettingsScope.php:45
+#: build/setup.js:8
+#: build/setup.js:44
+msgid "Style and tone"
+msgstr ""
+
+#: Components/SettingsScope.php:46
+#: build/admin.js:21
+#: build/admin.js:95
+#: build/admin.js:120
+#: build/admin.js:121
+#: build/network-admin.js:23
+#: build/setup.js:8
+#: build/setup.js:17
 msgid "Languages"
 msgstr ""
 
-#: Functionality/Admin/Menus.php:60
+#: Components/SettingsScope.php:47
+msgid "Content to translate"
+msgstr ""
+
+#: Components/SettingsScope.php:48
+msgid "AI context"
+msgstr ""
+
+#: Components/SettingsScope.php:49
+#: build/admin.js:101
+#: build/elementor-preview.js:2
+#: build/translatewp.js:2
+msgid "Switcher placement"
+msgstr ""
+
+#. translators: %s: the name of a settings group, for example Switcher appearance
+#: Components/SettingsScope.php:302
+msgid "Your network admin manages %s for this site."
+msgstr ""
+
+#: Components/SiteConnection.php:1065
+msgid "Your site is connected. Translation is ready."
+msgstr ""
+
+#: Components/SiteConnection.php:1067
+msgid "Reconnected on the same account. Translation continues without interruption."
+msgstr ""
+
+#: Components/SiteConnection.php:1069
+msgid "Connection was not approved. Your site is still disconnected."
+msgstr ""
+
+#: Components/SiteConnection.php:1071
+msgid "The connection took too long. Connect again."
+msgstr ""
+
+#: Components/SiteConnection.php:1073
+msgid "The connection response was incomplete. Start connect again."
+msgstr ""
+
+#: Components/SiteConnection.php:1075
+msgid "The connection request was invalid. Start connect again."
+msgstr ""
+
+#: Components/SiteConnection.php:1077
+msgid "The connection code expired or was already used. Start connect again."
+msgstr ""
+
+#: Components/SiteConnection.php:1079
+msgid "This site is linked to another account. Disconnect it there or contact support."
+msgstr ""
+
+#: Components/SiteConnection.php:1081
+msgid "Another site in your account already uses this address. Remove that site from your sites list, then reconnect."
+msgstr ""
+
+#: Components/SiteConnection.php:1083
+msgid "Too many connection attempts. Wait a few minutes and try again."
+msgstr ""
+
+#: Components/SiteConnection.php:1085
+msgid "Connection is temporarily unavailable. Try again later."
+msgstr ""
+
+#: Components/SiteConnection.php:1087
+msgid "Connection could not be completed right now. Try again."
+msgstr ""
+
+#: Components/SiteConnection.php:1089
+msgid "You do not have permission to connect this site."
+msgstr ""
+
+#: Components/SiteConnection.php:1129
+#: build/admin.js:24
+#: build/setup.js:14
+msgid "The service no longer recognises this site's credentials. Reconnect it to keep it on the same account, or connect it as a new site if this is a copy."
+msgstr ""
+
+#: Components/SiteConnection.php:1131
+#: build/admin.js:25
+#: build/setup.js:15
+msgid "Reconnect this site"
+msgstr ""
+
+#: Components/SiteConnection.php:1133
+#: build/admin.js:25
+#: build/setup.js:15
+msgid "Connect as a new site"
+msgstr ""
+
+#. translators: 1: registered site address, 2: current site address
+#: Components/SiteConnection.php:1148
+msgid "The site address changed from %1$s to %2$s. Reconnect this site to keep it on the same account, or connect it as a new site. Translation keeps running until you choose."
+msgstr ""
+
+#: Components/SiteConnection.php:1160
+msgid "Connect your site to enable translation."
+msgstr ""
+
+#: Components/SiteConnection.php:1162
+#: Components/SiteConnection.php:1177
+msgid "Connect this site"
+msgstr ""
+
+#: Components/SiteConnection.php:1184
+#: build/admin.js:25
+#: build/setup.js:15
+msgid "Open your sites list"
+msgstr ""
+
+#: Components/SiteExport.php:89
+msgid "The export needs a connected site. Reconnect TranslateWP under Settings, Connection, and try again."
+msgstr ""
+
+#: Components/SiteExport.php:91
+msgid "Update the TranslateWP plugin to its latest version, then run the export again."
+msgstr ""
+
+#: Components/SiteExport.php:93
+msgid "The export is not available yet. Try again later."
+msgstr ""
+
+#: Components/SiteExport.php:95
+msgid "Your data could not be read just now, so no file was made. Try again in a few minutes."
+msgstr ""
+
+#: Components/SiteExport.php:97
+msgid "TranslateWP no longer knows this site. Reconnect it under Settings, Connection, and try again."
+msgstr ""
+
+#: Components/SiteExport.php:99
+msgid "The export did not finish, so no file was made. Try again."
+msgstr ""
+
+#: Components/TranslationProRetry.php:136
+msgid "A Pro setting was not applied because this account is not on Pro."
+msgstr ""
+
+#: Components/TranslationSwitchNotice.php:28
+msgid "Translation for visitors is now on across the network. The network default had it switched off, and that setting was retired: TranslateWP now translates every site where it is active. To stop translating a site, deactivate the plugin there."
+msgstr ""
+
+#: Components/TranslationSwitchNotice.php:31
+msgid "Translation for visitors is now on. This site had it switched off, and that setting was retired: TranslateWP now translates the site whenever it is active. To stop translating, deactivate the plugin."
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:101
+#: Entities/CPTs/Lexicon.php:102
+#: Entities/CPTs/Lexicon.php:111
 #: Functionality/Admin/Menus.php:61
-msgid "Translations"
+#: Functionality/Admin/Menus.php:93
+#: Functionality/Admin/Menus.php:94
+#: build/admin.js:120
+#: build/admin.js:150
+#: build/network-admin.js:23
+msgid "Lexicon"
 msgstr ""
 
-#: Functionality/Admin/Menus.php:78
-#: Functionality/Admin/Menus.php:79
-msgid "AI Providers"
+#: Entities/CPTs/Lexicon.php:103
+msgid "Add New"
 msgstr ""
 
-#: Functionality/Admin/Menus.php:87
-#: Functionality/Admin/Menus.php:88
+#: Entities/CPTs/Lexicon.php:104
+msgid "Add New Lexicon"
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:105
+msgid "Edit Lexicon"
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:106
+msgid "New Lexicon"
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:107
+msgid "View Lexicon"
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:108
+msgid "Search Lexicon"
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:109
+msgid "No lexicon found."
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:110
+msgid "No lexicon found in Trash."
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:133
+#: Entities/CPTs/Lexicon.php:141
+msgid "Lexicon Categories"
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:134
+msgid "Lexicon Category"
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:135
+msgid "Search Lexicon Categories"
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:136
+msgid "All Lexicon Categories"
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:137
+msgid "Edit Lexicon Category"
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:138
+msgid "Update Lexicon Category"
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:139
+msgid "Add New Lexicon Category"
+msgstr ""
+
+#: Entities/CPTs/Lexicon.php:140
+msgid "New Lexicon Category Name"
+msgstr ""
+
+#: Functionality/Admin/Export.php:25
+msgid "You are not allowed to export this site's TranslateWP data."
+msgstr ""
+
+#: Functionality/Admin/Menus.php:58
+#: Functionality/Admin/Menus.php:102
+#: Functionality/Admin/Menus.php:103
+#: Functionality/Admin/MultisiteSettingsPage.php:39
+#: Functionality/Admin/PluginRow.php:47
+#: build/admin.js:120
+#: build/network-admin.js:23
 msgid "Settings"
 msgstr ""
 
-#: Functionality/Admin/Menus.php:124
-msgid "Upgrade to Pro"
+#: Functionality/Admin/Menus.php:70
+#: Functionality/Admin/Menus.php:71
+#: build/admin.js:79
+#: build/admin.js:120
+#: build/network-admin.js:23
+msgid "Dashboard"
 msgstr ""
 
-#: Functionality/Admin/MultisiteSettingsPage.php:37
-#: Functionality/Admin/MultisiteSettingsPage.php:143
+#: Functionality/Admin/Menus.php:79
+#: Functionality/Admin/Menus.php:80
+#: Functionality/Admin/Menus.php:84
+#: build/admin.js:61
+#: build/admin.js:120
+#: build/admin.js:154
+#: build/network-admin.js:23
+msgid "SEO Tools"
+msgstr ""
+
+#: Functionality/Admin/Menus.php:80
+msgid "Pro feature"
+msgstr ""
+
+#: Functionality/Admin/Menus.php:111
+#: Functionality/Admin/Menus.php:112
+#: Functionality/Admin/PluginRow.php:57
+#: build/admin.js:120
+#: build/admin.js:157
+msgid "Support"
+msgstr ""
+
+#: Functionality/Admin/Menus.php:167
+#: build/admin.js:19
+#: build/admin.js:26
+#: build/admin.js:61
+#: build/admin.js:100
+#: build/network-admin.js:7
+#: build/network-admin.js:10
+#: build/network-admin.js:18
+#: build/setup.js:16
+#: build/setup.js:22
+#: build/setup.js:42
+msgid "Install Pro"
+msgstr ""
+
+#: Functionality/Admin/Menus.php:169
+#: build/admin.js:19
+#: build/admin.js:25
+#: build/admin.js:61
+#: build/admin.js:100
+#: build/network-admin.js:7
+#: build/network-admin.js:10
+#: build/network-admin.js:17
+#: build/setup.js:15
+#: build/setup.js:22
+#: build/setup.js:42
+msgid "Activate Pro"
+msgstr ""
+
+#: Functionality/Admin/Menus.php:189
+#: Functionality/Admin/MultisiteSettingsPage.php:47
+#: Functionality/Admin/MultisiteSettingsPage.php:48
+msgid "Upgrade"
+msgstr ""
+
+#: Functionality/Admin/Menus.php:224
+msgid "Sorry, you are not allowed to access this page."
+msgstr ""
+
+#: Functionality/Admin/Menus.php:264
+msgid "Finish the setup first. The plugin pages open as soon as the setup is complete."
+msgstr ""
+
+#: Functionality/Admin/MultisiteSettingsPage.php:27
+#: Functionality/Admin/MultisiteSettingsPage.php:38
 msgid "TranslateWP Network Settings"
 msgstr ""
 
-#: Functionality/Admin/MultisiteSettingsPage.php:56
-msgid "Apply TranslateWP Network Settings"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:57
-#: Functionality/Admin/MultisiteSettingsPage.php:240
-msgid "Apply Network-Wide"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:146
-msgid "Copy settings between subsites or overwrite every subsite from one selected source."
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:157
-msgid "Account Connection"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:166
-#: Functionality/Admin/MultisiteSettingsPage.php:264
-msgid "connected"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:170
-msgid "failed"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:184
-msgid "Retry Failed Sites"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:191
-msgid "Dismiss Results"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:198
-msgid "Connect the whole network to your TranslateWP account. Each subsite gets its own Site and token under the one account."
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:202
-msgid "Connect Network"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:212
-msgid "Apply TranslateWP Settings Network-Wide"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:214
-msgid "This overwrites TranslateWP language and translation settings on every subsite with this subsite settings."
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:223
-msgid "Apply This Subsite Network-Wide"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:228
-msgid "Apply Settings"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:233
-msgid "Source subsite"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:234
-msgid "Target subsite"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:237
-msgid "Apply to Target Subsite"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:254
-msgid "Subsite Overrides"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:266
-msgid "not connected"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:274
-msgid "Delegated Network-Wide Apply"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:278
-msgid "Subsite administrator user ID"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:280
-msgid "Grant"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:291
-msgid "Revoke"
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:303
-msgid "Settings applied network-wide."
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:304
-msgid "Settings applied to the selected subsite."
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:305
-msgid "Network-wide apply granted."
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:306
-msgid "Network-wide apply revoked."
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:307
-msgid "Settings could not be applied."
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:308
-msgid "Grant requires a valid subsite administrator."
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:309
-msgid "The grant could not be revoked."
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:310
-msgid "Network connect could not be started. Try again."
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:311
-msgid "Connection results dismissed."
-msgstr ""
-
-#: Functionality/Admin/MultisiteSettingsPage.php:348
+#: Functionality/Admin/MultisiteSettingsPage.php:105
 msgid "You are not allowed to manage these settings."
 msgstr ""
 
-#: Functionality/Endpoints/Connect.php:106
+#: Functionality/Admin/PageExclusionMetaBox.php:52
+msgid "Exclude from translation"
+msgstr ""
+
+#: Functionality/Admin/PageExclusionMetaBox.php:56
+msgid "Visitors see this page in its original language, and its text is never sent to the translation service."
+msgstr ""
+
+#: Functionality/Admin/PageExclusionMetaBox.php:62
+msgid "Password-protected and private pages are not translated. To translate them, switch that on in TranslateWP Settings, on the Translation tab."
+msgstr ""
+
+#: Functionality/Admin/PluginRow.php:56
+msgid "Docs"
+msgstr ""
+
+#. translators: 1: product link, 2: maker link.
+#: Functionality/Admin/PluginRow.php:68
+msgid "%1$s by %2$s"
+msgstr ""
+
+#: Functionality/Admin/PluginRow.php:92
+msgid "Delete TranslateWP Pro first"
+msgstr ""
+
+#: Functionality/Admin/SwitcherMenuMetaBox.php:42
+#: Functionality/Admin/SwitcherMenuMetaBox.php:45
+#: Functionality/Elementor/LanguageSwitcher.php:21
+#: Functionality/Elementor/LanguageSwitcher.php:40
+#: build/editor.js:1
+msgid "Language Switcher"
+msgstr ""
+
+#: Functionality/Admin/SwitcherMenuMetaBox.php:52
+msgid "Add to Menu"
+msgstr ""
+
+#: Functionality/CronFallback.php:156
+msgid "TranslateWP: this site is not running its scheduled tasks on time, so translations only move forward when someone visits a page. They still get finished, just more slowly. To fix it, ask your web host to make WordPress run its scheduled tasks every few minutes (a server cron job)."
+msgstr ""
+
+#: Functionality/Elementor/LanguageSwitcher.php:48
+msgid "The switcher looks and behaves as set in TranslateWP, Settings, Switcher."
+msgstr ""
+
+#: Functionality/Elementor/LanguageSwitcher.php:55
+msgid "Alignment"
+msgstr ""
+
+#: Functionality/Elementor/LanguageSwitcher.php:59
+msgid "Left"
+msgstr ""
+
+#: Functionality/Elementor/LanguageSwitcher.php:63
+msgid "Center"
+msgstr ""
+
+#: Functionality/Elementor/LanguageSwitcher.php:67
+msgid "Right"
+msgstr ""
+
+#: Functionality/Elementor/LanguageSwitcher.php:100
+#: build/admin.js:120
+msgid "Language switcher"
+msgstr ""
+
+#: Functionality/Elementor/LanguageSwitcher.php:101
+msgid "No languages yet"
+msgstr ""
+
+#: Functionality/Elementor/LanguageSwitcher.php:102
+msgid "Preview: visitors see the live switcher here."
+msgstr ""
+
+#: Functionality/Endpoints/AccessGrants.php:67
+#: build/admin.js:106
+msgid "Administrator"
+msgstr ""
+
+#: Functionality/Endpoints/Admin.php:212
+msgid "The side tab needs TranslateWP Pro."
+msgstr ""
+
+#: Functionality/Endpoints/Admin.php:218
+msgid "A valid position is required."
+msgstr ""
+
+#: Functionality/Endpoints/Admin.php:224
+msgid "The switcher changed type; reload the page and drag it again."
+msgstr ""
+
+#: Functionality/Endpoints/Admin.php:351
+msgid "These settings were changed in another tab. Reload to see the latest."
+msgstr ""
+
+#: Functionality/Endpoints/Admin.php:411
+msgid "Choose a default language before saving."
+msgstr ""
+
+#: Functionality/Endpoints/Connect.php:169
+#: Functionality/Endpoints/Management.php:161
+#: build/admin.js:26
+#: build/setup.js:16
 msgid "Disconnect failed. Try again or disconnect from your account portal."
+msgstr ""
+
+#: Functionality/Endpoints/LexiconCandidates.php:96
+#: build/admin.js:145
+msgid "Choose a default language and at least one translation language first."
+msgstr ""
+
+#: Functionality/Endpoints/LexiconCandidates.php:123
+msgid "The candidate or the action is not valid."
+msgstr ""
+
+#: Functionality/Endpoints/Management.php:202
+msgid "Choose a slider value from 0 to 10."
+msgstr ""
+
+#: Functionality/Indexer.php:436
+msgid "Page not found"
+msgstr ""
+
+#: Functionality/Pro.php:211
+msgid "TranslateWP Pro features for this site."
+msgstr ""
+
+#: Functionality/SwitcherWidget.php:14
+msgid "TranslateWP language switcher."
+msgstr ""
+
+#: Functionality/SwitcherWidget.php:41
+msgid "The language switcher renders on the front end."
+msgstr ""
+
+#: build/379.js:1
+msgid "Drag to move the language switcher. Click to choose a language."
+msgstr ""
+
+#: build/379.js:1
+msgid "The switcher position could not be saved; it stays here for now."
+msgstr ""
+
+#: build/admin.js:1
+#: build/elementor-preview.js:1
+#: build/network-admin.js:21
+#: build/setup.js:1
+#: build/translatewp.js:1
+msgid "Usage limit reached"
+msgstr ""
+
+#: build/admin.js:1
+#: build/elementor-preview.js:1
+#: build/network-admin.js:21
+#: build/setup.js:1
+#: build/translatewp.js:1
+msgid "Hourly limit reached"
+msgstr ""
+
+#: build/admin.js:1
+#: build/elementor-preview.js:1
+#: build/network-admin.js:21
+#: build/setup.js:1
+#: build/translatewp.js:1
+msgid "Translation provider error"
+msgstr ""
+
+#: build/admin.js:1
+#: build/elementor-preview.js:1
+#: build/network-admin.js:21
+#: build/setup.js:1
+#: build/translatewp.js:1
+msgid "Translation timed out"
+msgstr ""
+
+#: build/admin.js:1
+#: build/elementor-preview.js:1
+#: build/network-admin.js:21
+#: build/setup.js:1
+#: build/translatewp.js:1
+msgid "Translation cancelled"
+msgstr ""
+
+#: build/admin.js:1
+#: build/elementor-preview.js:1
+#: build/network-admin.js:21
+#: build/setup.js:1
+#: build/translatewp.js:1
+msgid "Translation state could not be saved"
+msgstr ""
+
+#: build/admin.js:1
+#: build/elementor-preview.js:1
+#: build/network-admin.js:21
+#: build/setup.js:1
+#: build/translatewp.js:1
+msgid "Translation event"
+msgstr ""
+
+#. translators: %s: number field label.
+#: build/admin.js:2
+#: build/network-admin.js:8
+msgid "Decrease %s"
+msgstr ""
+
+#. translators: %s: number field label.
+#: build/admin.js:3
+#: build/network-admin.js:9
+msgid "Increase %s"
+msgstr ""
+
+#: build/admin.js:3
+msgid "Close"
+msgstr ""
+
+#: build/admin.js:3
+msgid "Search languages"
+msgstr ""
+
+#: build/admin.js:3
+#: build/admin.js:94
+#: build/admin.js:95
+#: build/setup.js:1
+#: build/setup.js:17
+msgid "No languages match your search."
+msgstr ""
+
+#: build/admin.js:3
+#: build/admin.js:25
+#: build/network-admin.js:1
+#: build/network-admin.js:17
+#: build/setup.js:15
+#: build/setup.js:22
+msgid "Pro could not be activated. Activate it from your Plugins screen."
+msgstr ""
+
+#: build/admin.js:3
+#: build/network-admin.js:1
+#: build/setup.js:36
+msgid "this feature"
+msgstr ""
+
+#: build/admin.js:3
+#: build/admin.js:5
+#: build/admin.js:61
+#: build/network-admin.js:1
+#: build/network-admin.js:3
+#: build/setup.js:30
+#: build/setup.js:36
+#: build/setup.js:38
+msgid "Your account includes Pro"
+msgstr ""
+
+#. translators: %s: name of the locked feature
+#: build/admin.js:5
+#: build/network-admin.js:3
+#: build/setup.js:38
+msgid "Install it on this site to unlock %s."
+msgstr ""
+
+#. translators: %s: name of the locked feature
+#: build/admin.js:7
+#: build/network-admin.js:5
+#: build/setup.js:40
+msgid "It is installed on this site but not active. Activate it to unlock %s."
+msgstr ""
+
+#. translators: %s: name of the locked feature
+#. translators: %s: name of the locked feature.
+#: build/admin.js:9
+#: build/admin.js:128
+#: build/network-admin.js:7
+#: build/setup.js:42
+msgid "Unlock %s"
+msgstr ""
+
+#: build/admin.js:9
+#: build/network-admin.js:7
+#: build/setup.js:42
+msgid "Unlock this feature"
+msgstr ""
+
+#: build/admin.js:9
+#: build/network-admin.js:7
+#: build/setup.js:42
+msgid "This feature is part of the Orbital plan. Upgrade from Terrestrial to unlock it and everything below."
+msgstr ""
+
+#: build/admin.js:9
+#: build/network-admin.js:7
+#: build/setup.js:42
+msgid "Orbital"
+msgstr ""
+
+#: build/admin.js:9
+#: build/network-admin.js:7
+#: build/setup.js:42
+msgid "Bring your own AI provider and keys"
+msgstr ""
+
+#: build/admin.js:9
+#: build/network-admin.js:7
+#: build/setup.js:42
+msgid "Translated SEO titles and sitemaps"
+msgstr ""
+
+#: build/admin.js:9
+#: build/network-admin.js:7
+#: build/setup.js:42
+msgid "Custom styles and tones"
+msgstr ""
+
+#: build/admin.js:9
+#: build/admin.js:103
+#: build/elementor-preview.js:4
+#: build/network-admin.js:7
+#: build/setup.js:42
+#: build/translatewp.js:4
+msgid "Install now"
+msgstr ""
+
+#: build/admin.js:9
+#: build/admin.js:103
+#: build/elementor-preview.js:4
+#: build/network-admin.js:7
+#: build/setup.js:42
+#: build/translatewp.js:4
+msgid "Activate now"
+msgstr ""
+
+#: build/admin.js:9
+#: build/network-admin.js:7
+#: build/setup.js:42
+msgid "Upgrade now"
+msgstr ""
+
+#: build/admin.js:9
+#: build/admin.js:19
+#: build/admin.js:59
+#: build/network-admin.js:7
+#: build/network-admin.js:10
+#: build/setup.js:1
+#: build/setup.js:42
+msgid "Maybe later"
+msgstr ""
+
+#. translators: %s: name of the locked feature.
+#: build/admin.js:10
+#: build/network-admin.js:11
+#: build/setup.js:43
+msgid "Unlock %s with PRO"
+msgstr ""
+
+#: build/admin.js:10
+#: build/network-admin.js:11
+#: build/setup.js:43
+msgid "Unlock with PRO"
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Our team replies to every message within two working days."
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Discover a faster way to grow your business, starting today."
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Set the timeout in milliseconds, then restart the service to apply it."
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "The customer shall notify the provider in writing within thirty days of any change."
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Take one tablet twice daily with food and consult your doctor if symptoms persist."
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Thank you for your message. We will look into it and get back to you."
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Thanks for stopping by! We are happy to help with anything you need."
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Thank you for your enquiry. A member of our team will respond shortly."
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Hey, thanks for dropping in. Give us a shout if you need anything."
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "We kindly request that you submit the completed form at your earliest convenience."
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "You found the good stuff. Go on, treat yourself, we will not tell anyone."
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Crafted with care and delivered with discretion, for those who expect more."
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:43
+msgid "Example:"
+msgstr ""
+
+#: build/admin.js:10
+#: build/setup.js:14
+msgid "Managed by your network admin"
+msgstr ""
+
+#: build/admin.js:10
+#: build/admin.js:120
+#: build/setup.js:14
+msgid "Open network settings"
+msgstr ""
+
+#. translators: %s: number of page translations.
+#: build/admin.js:11
+#: build/setup.js:7
+msgid "This counts %s page translation towards your usage."
+msgid_plural "This counts %s page translations towards your usage."
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:11
+#: build/setup.js:7
+msgid "The pages translated again count towards your usage."
+msgstr ""
+
+#. translators: %s: percentage still available.
+#: build/admin.js:12
+#: build/setup.js:8
+msgid "%s%% is available right now."
+msgstr ""
+
+#: build/admin.js:12
+msgid "These changes translate the site again with the new settings."
+msgstr ""
+
+#. translators: %s: number of pages.
+#: build/admin.js:13
+#: build/setup.js:2
+msgid "%s page"
+msgid_plural "%s pages"
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %s: number of translation languages.
+#: build/admin.js:14
+#: build/setup.js:3
+msgid "%s translation language"
+msgid_plural "%s translation languages"
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: 1: number of pages, 2: number of translation languages.
+#. translators: 1: "N pages", 2: "N languages".
+#: build/admin.js:16
+#: build/setup.js:5
+#: build/setup.js:28
+msgid "%1$s in %2$s"
+msgstr ""
+
+#. translators: %s: pages and translation languages, e.g. "12 pages in 3 translation languages".
+#: build/admin.js:17
+#: build/setup.js:6
+msgid "The %s on this site is translated again on its next visit."
+msgid_plural "The %s on this site are translated again on their next visit."
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:17
+#: build/setup.js:6
+msgid "Pages are translated again on their next visit."
+msgstr ""
+
+#. translators: 1: language names, 2: number of pages.
+#: build/admin.js:18
+msgid "Changing the model for %1$s translates its %2$d page again."
+msgid_plural "Changing the model for %1$s translates its %2$d pages again."
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:19
+msgid "Changing the model for %s translates its pages again."
+msgstr ""
+
+#: build/admin.js:19
+msgid "Translate those languages again?"
+msgstr ""
+
+#: build/admin.js:19
+#: build/admin.js:157
+#: build/setup.js:8
+msgid "Save and retranslate"
+msgstr ""
+
+#: build/admin.js:19
+#: build/admin.js:95
+#: build/admin.js:127
+#: build/admin.js:156
+#: build/network-admin.js:10
+#: build/network-admin.js:17
+#: build/setup.js:1
+msgid "Cancel"
+msgstr ""
+
+#: build/admin.js:19
+#: build/network-admin.js:10
+#: build/setup.js:1
+msgid "Confirm"
+msgstr ""
+
+#: build/admin.js:19
+#: build/network-admin.js:1
+msgid "Orbital monthly"
+msgstr ""
+
+#: build/admin.js:19
+#: build/network-admin.js:1
+msgid "Orbital yearly"
+msgstr ""
+
+#: build/admin.js:19
+#: build/network-admin.js:1
+msgid "Orbital lifetime"
+msgstr ""
+
+#: build/admin.js:19
+#: build/network-admin.js:1
+msgid "Current plan"
+msgstr ""
+
+#: build/admin.js:19
+#: build/admin.js:100
+#: build/network-admin.js:7
+#: build/network-admin.js:10
+#: build/setup.js:42
+msgid "Upgrade to PRO"
+msgstr ""
+
+#: build/admin.js:19
+#: build/setup.js:1
+msgid "Default language"
+msgstr ""
+
+#: build/admin.js:19
+msgid "The language your content is written in."
+msgstr ""
+
+#. translators: %s: language name
+#: build/admin.js:20
+msgid "Make %s the default language?"
+msgstr ""
+
+#. translators: 1: new default language, 2: previous default language
+#: build/admin.js:21
+msgid "Your content is then treated as written in %1$s and every translation is made again from it. %2$s stays in your list, switched off."
+msgstr ""
+
+#: build/admin.js:21
+msgid "Change default language"
+msgstr ""
+
+#: build/admin.js:21
+msgid "Language settings"
+msgstr ""
+
+#: build/admin.js:21
+#: build/admin.js:96
+msgid "Translation languages"
+msgstr ""
+
+#: build/admin.js:21
+msgid "No translation languages yet."
+msgstr ""
+
+#: build/admin.js:21
+msgid "Switch off"
+msgstr ""
+
+#: build/admin.js:21
+msgid "Switch on"
+msgstr ""
+
+#: build/admin.js:21
+#: build/admin.js:96
+#: build/setup.js:21
+msgid "Add languages"
+msgstr ""
+
+#: build/admin.js:21
+msgid "All public content"
+msgstr ""
+
+#: build/admin.js:21
+msgid "Selected content"
+msgstr ""
+
+#: build/admin.js:21
+msgid "Not set"
+msgstr ""
+
+#: build/admin.js:21
+msgid "Scanned today"
+msgstr ""
+
+#. translators: %d: days since the context scan
+#: build/admin.js:22
+msgid "Scanned %d day ago"
+msgid_plural "Scanned %d days ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:22
+#: build/admin.js:80
+#: build/admin.js:107
+msgid "Content"
+msgstr ""
+
+#: build/admin.js:22
+msgid "Writing style"
+msgstr ""
+
+#: build/admin.js:22
+#: build/setup.js:44
+msgid "Tone"
+msgstr ""
+
+#: build/admin.js:22
+#: build/admin.js:120
+#: build/setup.js:8
+msgid "Translation"
+msgstr ""
+
+#: build/admin.js:22
+#: build/admin.js:120
+msgid "Translation settings"
+msgstr ""
+
+#: build/admin.js:22
+msgid "Website context"
+msgstr ""
+
+#: build/admin.js:22
+msgid "Your site has been read. Review its context in Translation settings."
+msgstr ""
+
+#: build/admin.js:22
+msgid "Describe your site to help translations match your content."
+msgstr ""
+
+#: build/admin.js:22
+msgid "Add website context"
+msgstr ""
+
+#: build/admin.js:22
+#: build/admin.js:92
+msgid "Indexing"
+msgstr ""
+
+#: build/admin.js:22
+#: build/admin.js:73
+msgid "View pages"
+msgstr ""
+
+#: build/admin.js:22
+msgid "Indexing status could not be loaded."
+msgstr ""
+
+#: build/admin.js:22
+msgid "Add a translation language, then index your site."
+msgstr ""
+
+#. translators: 1: pages done, 2: pages total
+#: build/admin.js:23
+msgid "%1$d of %2$d pages"
+msgstr ""
+
+#. translators: %d: failed pages
+#: build/admin.js:24
+msgid "%d failed"
+msgid_plural "%d failed"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:24
+#: build/admin.js:50
+msgid "View indexing detail"
+msgstr ""
+
+#: build/admin.js:24
+#: build/setup.js:14
+msgid "Connection could not be started. Try again."
+msgstr ""
+
+#: build/admin.js:24
+#: build/setup.js:14
+msgid "Finish connecting in the new tab. This page picks up the connection when you come back."
+msgstr ""
+
+#: build/admin.js:24
+#: build/setup.js:14
+msgid "Your browser blocked the sign-in tab."
+msgstr ""
+
+#: build/admin.js:24
+#: build/setup.js:14
+msgid "Open the sign-in page"
+msgstr ""
+
+#. translators: 1: registered site address, 2: current site address
+#: build/admin.js:25
+#: build/setup.js:15
+msgid "The site address changed from %1$s to %2$s."
+msgstr ""
+
+#: build/admin.js:25
+#: build/setup.js:15
+msgid "Translation keeps running until you choose."
+msgstr ""
+
+#: build/admin.js:25
+#: build/admin.js:26
+#: build/admin.js:50
+#: build/admin.js:157
+#: build/admin.js:158
+#: build/network-admin.js:18
+#: build/setup.js:15
+#: build/setup.js:16
+msgid "Try again"
+msgstr ""
+
+#: build/admin.js:25
+#: build/setup.js:15
+msgid "Contact support"
+msgstr ""
+
+#: build/admin.js:25
+#: build/admin.js:26
+#: build/setup.js:1
+#: build/setup.js:16
+msgid "Checking connection…"
+msgstr ""
+
+#: build/admin.js:25
+#: build/setup.js:1
+msgid "This site's credentials were invalidated."
+msgstr ""
+
+#: build/admin.js:25
+#: build/setup.js:1
+msgid "Connected as"
+msgstr ""
+
+#: build/admin.js:25
+#: build/setup.js:1
+msgid "This site is connected to your TranslateWP account."
+msgstr ""
+
+#: build/admin.js:25
+#: build/network-admin.js:23
+#: build/setup.js:1
+msgid "Not connected"
+msgstr ""
+
+#: build/admin.js:25
+#: build/network-admin.js:17
+#: build/setup.js:15
+msgid "Checkout started"
+msgstr ""
+
+#: build/admin.js:25
+#: build/network-admin.js:17
+#: build/setup.js:15
+msgid "Checkout completed"
+msgstr ""
+
+#: build/admin.js:25
+#: build/network-admin.js:17
+#: build/setup.js:15
+msgid "Payment received"
+msgstr ""
+
+#: build/admin.js:25
+#: build/network-admin.js:17
+#: build/setup.js:15
+msgid "Pro confirmed"
+msgstr ""
+
+#: build/admin.js:25
+#: build/network-admin.js:17
+#: build/setup.js:15
+msgid "Upgrade declined"
+msgstr ""
+
+#: build/admin.js:25
+#: build/network-admin.js:17
+#: build/setup.js:15
+msgid "Upgrade progress"
+msgstr ""
+
+#: build/admin.js:25
+#: build/admin.js:91
+#: build/network-admin.js:17
+#: build/network-admin.js:23
+#: build/setup.js:15
+msgid "Done"
+msgstr ""
+
+#: build/admin.js:25
+#: build/network-admin.js:17
+#: build/setup.js:15
+msgid "In progress"
+msgstr ""
+
+#: build/admin.js:25
+#: build/admin.js:37
+#: build/admin.js:47
+#: build/admin.js:70
+#: build/admin.js:90
+#: build/network-admin.js:17
+#: build/setup.js:15
+msgid "Failed"
+msgstr ""
+
+#: build/admin.js:25
+#: build/admin.js:79
+#: build/network-admin.js:17
+#: build/setup.js:15
+msgid "Not started"
+msgstr ""
+
+#: build/admin.js:25
+#: build/network-admin.js:17
+#: build/setup.js:15
+msgid "TranslateWP Pro is installed but not active on this site."
+msgstr ""
+
+#. translators: 1: installed version, 2: available version
+#: build/admin.js:26
+#: build/network-admin.js:18
+#: build/setup.js:16
+msgid "TranslateWP Pro %1$s is installed. Version %2$s is available."
+msgstr ""
+
+#: build/admin.js:26
+#: build/network-admin.js:18
+#: build/setup.js:16
+msgid "Update Pro"
+msgstr ""
+
+#: build/admin.js:26
+#: build/network-admin.js:18
+#: build/setup.js:16
+msgid "TranslateWP Pro is installed and active."
+msgstr ""
+
+#: build/admin.js:26
+#: build/network-admin.js:18
+#: build/setup.js:16
+msgid "Payment received. We are confirming it, and Pro will be ready to install in a moment."
+msgstr ""
+
+#: build/admin.js:26
+#: build/network-admin.js:18
+#: build/setup.js:16
+msgid "Your TranslateWP Pro features are ready to install on this site."
+msgstr ""
+
+#: build/admin.js:26
+#: build/network-admin.js:18
+#: build/setup.js:16
+msgid "Finish checkout in the TranslateWP portal. This page updates on its own."
+msgstr ""
+
+#: build/admin.js:26
+#: build/network-admin.js:18
+#: build/setup.js:16
+msgid "Checkout completed. Waiting for the payment to arrive."
+msgstr ""
+
+#: build/admin.js:26
+#: build/network-admin.js:18
+#: build/setup.js:16
+msgid "Payment received. Turning on Pro for your account."
+msgstr ""
+
+#: build/admin.js:26
+#: build/network-admin.js:18
+#: build/setup.js:16
+msgid "Your upgrade was not confirmed. Open your account to check the payment or try again."
+msgstr ""
+
+#: build/admin.js:26
+#: build/network-admin.js:18
+#: build/setup.js:16
+msgid "Open your account"
+msgstr ""
+
+#: build/admin.js:26
+#: build/setup.js:16
+msgid "Site ID:"
+msgstr ""
+
+#: build/admin.js:26
+#: build/setup.js:16
+msgid "Disconnect this site?"
+msgstr ""
+
+#: build/admin.js:26
+#: build/setup.js:16
+msgid "This revokes the connection token from your TranslateWP account and clears it from this site. Translation stops until the site is connected again."
+msgstr ""
+
+#: build/admin.js:26
+#: build/setup.js:16
+msgid "Disconnect"
+msgstr ""
+
+#: build/admin.js:26
+#: build/setup.js:16
+msgid "Disconnect this site"
+msgstr ""
+
+#: build/admin.js:26
+#: build/setup.js:16
+msgid "Connect a different account?"
+msgstr ""
+
+#: build/admin.js:26
+#: build/setup.js:16
+msgid "This site is disconnected from the current account first, then the connection starts again with the account you sign in with."
+msgstr ""
+
+#: build/admin.js:26
+#: build/setup.js:16
+msgid "Continue"
+msgstr ""
+
+#: build/admin.js:26
+#: build/setup.js:16
+msgid "Connect a different account"
+msgstr ""
+
+#: build/admin.js:26
+#: build/setup.js:16
+msgid "This revokes the connection token from your TranslateWP account and clears it from this site. You can reconnect at any time."
+msgstr ""
+
+#: build/admin.js:26
+#: build/setup.js:16
+msgid "Open account sites"
+msgstr ""
+
+#: build/admin.js:26
+#: build/setup.js:16
+msgid "Connect this site to your TranslateWP account to enable translation."
+msgstr ""
+
+#: build/admin.js:26
+#: build/setup.js:16
+msgid "Connect site"
+msgstr ""
+
+#: build/admin.js:26
+msgid "Translation is paused for about an hour"
+msgstr ""
+
+#: build/admin.js:26
+msgid "This site reached its hourly limit. Pages are served in the original language until translation resumes on its own; nothing to retry."
+msgstr ""
+
+#: build/admin.js:26
+msgid "Translation is paused"
+msgstr ""
+
+#: build/admin.js:26
+msgid "The plan's allowance for this period is used up, or this site reached its hourly limit. Pages are served in the original language until it resumes on its own; nothing to retry."
+msgstr ""
+
+#: build/admin.js:26
+#: build/admin.js:50
+msgid "Raise the allowance"
+msgstr ""
+
+#: build/admin.js:26
+msgid "Finish setting up"
+msgstr ""
+
+#: build/admin.js:26
+msgid "Your site is connected and read, but setup is not finished. Pick up where you left off to start translating."
+msgstr ""
+
+#: build/admin.js:26
+msgid "Dismiss for now"
+msgstr ""
+
+#. translators: 1: rows fetched so far, 2: total rows to fetch.
+#: build/admin.js:27
+msgid "Fetching %1$d of %2$d row"
+msgid_plural "Fetching %1$d of %2$d rows"
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: 1: pages fetched so far, 2: total pages to fetch.
+#: build/admin.js:28
+msgid "Fetching %1$d of %2$d page"
+msgid_plural "Fetching %1$d of %2$d pages"
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of pages being translated.
+#: build/admin.js:29
+msgid "Translating %d page"
+msgid_plural "Translating %d pages"
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: 1: number of pages sent, 2: list of target language names.
+#: build/admin.js:30
+msgid "Sent %1$d page for translation in %2$s."
+msgid_plural "Sent %1$d pages for translation in %2$s."
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:30
+msgid "Nothing new to translate."
+msgstr ""
+
+#. translators: %d: number of pages that could not be fetched.
+#: build/admin.js:31
+msgid "%d page could not be fetched."
+msgid_plural "%d pages could not be fetched."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of pages read.
+#: build/admin.js:32
+#: build/setup.js:31
+msgid "Done. Read %d page."
+msgid_plural "Done. Read %d pages."
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:32
+#: build/setup.js:31
+msgid "Finding pages…"
+msgstr ""
+
+#. translators: 1: pages scanned so far, 2: total pages to scan.
+#: build/admin.js:33
+#: build/setup.js:32
+msgid "Scanning pages %1$d of %2$d"
+msgstr ""
+
+#: build/admin.js:33
+#: build/setup.js:23
+msgid "%d s"
+msgstr ""
+
+#: build/admin.js:33
+msgid "%1$d min %2$s s"
+msgstr ""
+
+#: build/admin.js:34
+msgid "This model needs the Pro addon. Pick another model or install Pro, then retranslate."
+msgstr ""
+
+#: build/admin.js:34
+msgid "The provider rejected your API key. Check the key in AI providers, then retranslate."
+msgstr ""
+
+#: build/admin.js:34
+msgid "The provider does not offer this model. Pick another model, then retranslate."
+msgstr ""
+
+#: build/admin.js:34
+msgid "The provider returned an error. Try again in a few minutes."
+msgstr ""
+
+#: build/admin.js:34
+msgid "The translation service could not open a job. Check the connection on the Dashboard, then retranslate."
+msgstr ""
+
+#: build/admin.js:34
+msgid "The site could not send this page to the translation service. Check that the site can make outgoing requests, then retranslate."
+msgstr ""
+
+#: build/admin.js:34
+msgid "The stored copy of this page was unreadable. Retranslate to read it again."
+msgstr ""
+
+#: build/admin.js:34
+msgid "The plan's translation usage limit has been reached for this period."
+msgstr ""
+
+#: build/admin.js:34
+msgid "The plan's translation usage limit has been reached and none of your own providers has a usable key. Check Settings > AI models, then retranslate."
+msgstr ""
+
+#: build/admin.js:34
+msgid "The translation service asked the site to slow down. It retries on its own."
+msgstr ""
+
+#: build/admin.js:34
+msgid "The translation service did not answer in time. It retries on its own."
+msgstr ""
+
+#: build/admin.js:34
+msgid "No reason was recorded."
+msgstr ""
+
+#. translators: %s: the failure code.
+#: build/admin.js:36
+msgid "The translation failed (%s). Retranslate to try again."
+msgstr ""
+
+#. translators: 1: current page, 2: total pages, 3: matching results.
+#: build/admin.js:37
+msgid "Page %1$d of %2$d (%3$d results)"
+msgstr ""
+
+#: build/admin.js:37
+msgid "All"
+msgstr ""
+
+#: build/admin.js:37
+#: build/admin.js:47
+#: build/admin.js:70
+msgid "Pending"
+msgstr ""
+
+#. translators: %s: target language name.
+#: build/admin.js:38
+msgid "Retranslate this page in %s?"
+msgstr ""
+
+#: build/admin.js:38
+msgid "Retranslate this page in every language?"
+msgstr ""
+
+#. translators: %d: number of segments.
+#: build/admin.js:39
+msgid "This resends %d segments for a fresh translation and replaces the cached version."
+msgstr ""
+
+#: build/admin.js:39
+msgid "Loading pages…"
+msgstr ""
+
+#. translators: %s: target language name.
+#: build/admin.js:40
+msgid "Pages in %s"
+msgstr ""
+
+#: build/admin.js:40
+msgid "One row per page for the selected language. Retranslate a page to resend its text for a fresh translation and replace the cached version, or extract it again when it failed or has no saved translation yet."
+msgstr ""
+
+#: build/admin.js:40
+msgid "Indexed pages could not be loaded. Try again."
+msgstr ""
+
+#: build/admin.js:40
+msgid "No indexed pages yet. Read my site again to start."
+msgstr ""
+
+#: build/admin.js:40
+#: build/admin.js:80
+#: build/admin.js:90
+#: build/admin.js:92
+#: build/admin.js:100
+#: build/elementor-preview.js:1
+#: build/translatewp.js:1
+msgid "Language"
+msgstr ""
+
+#: build/admin.js:40
+msgid "Search pages"
+msgstr ""
+
+#: build/admin.js:40
+msgid "Filter by title or URL…"
+msgstr ""
+
+#: build/admin.js:40
+#: build/admin.js:92
+msgid "Status"
+msgstr ""
+
+#: build/admin.js:40
+msgid "Retry all failed"
+msgstr ""
+
+#: build/admin.js:40
+msgid "Clear failed"
+msgstr ""
+
+#: build/admin.js:40
+msgid "No pages match your filters."
+msgstr ""
+
+#: build/admin.js:40
+#: build/admin.js:79
+#: build/admin.js:80
+msgid "Page"
+msgstr ""
+
+#: build/admin.js:40
+msgid "Segments"
+msgstr ""
+
+#: build/admin.js:40
+#: build/admin.js:92
+#: build/admin.js:121
+msgid "Actions"
+msgstr ""
+
+#. translators: 1: page title or URL, 2: target language name.
+#: build/admin.js:41
+msgid "Actions for %1$s in %2$s"
+msgstr ""
+
+#. translators: %s: target language name.
+#: build/admin.js:42
+msgid "Retranslate in %s"
+msgstr ""
+
+#: build/admin.js:42
+msgid "Retranslate in every language"
+msgstr ""
+
+#: build/admin.js:42
+msgid "Extract again"
+msgstr ""
+
+#: build/admin.js:42
+msgid "Retranslation pages"
+msgstr ""
+
+#. translators: 1: first row, 2: last row, 3: total rows.
+#: build/admin.js:43
+msgid "Showing %1$d to %2$d of %3$d"
+msgstr ""
+
+#: build/admin.js:43
+msgid "Previous page of retranslation pages"
+msgstr ""
+
+#: build/admin.js:43
+#: build/admin.js:142
+#: build/admin.js:154
+#: build/setup.js:16
+msgid "Previous"
+msgstr ""
+
+#: build/admin.js:43
+msgid "Next page of retranslation pages"
+msgstr ""
+
+#: build/admin.js:43
+#: build/admin.js:142
+#: build/admin.js:154
+msgid "Next"
+msgstr ""
+
+#: build/admin.js:43
+#: build/admin.js:61
+msgid "That action could not be completed. Try again."
+msgstr ""
+
+#: build/admin.js:43
+msgid "Pages"
+msgstr ""
+
+#: build/admin.js:43
+msgid "Add a target language first"
+msgstr ""
+
+#: build/admin.js:43
+msgid "Retranslation failed: %s"
+msgstr ""
+
+#: build/admin.js:43
+msgid "Retranslation failed. Try again."
+msgstr ""
+
+#: build/admin.js:43
+msgid "Waiting to be translated"
+msgstr ""
+
+#: build/admin.js:44
+msgid "%d min"
+msgstr ""
+
+#: build/admin.js:45
+msgid "%1$d h %2$d min"
+msgstr ""
+
+#. translators: %s: how long ago the translation started, e.g. "12 min" or "2 h 5 min".
+#: build/admin.js:47
+msgid "Translating since %s"
+msgstr ""
+
+#: build/admin.js:47
+msgid "Translating again"
+msgstr ""
+
+#: build/admin.js:47
+msgid "Indexed"
+msgstr ""
+
+#: build/admin.js:47
+msgid "Title still translating"
+msgstr ""
+
+#: build/admin.js:47
+msgid "Title not translated yet"
+msgstr ""
+
+#. translators: 1: page translations ready, 2: page translations in total, 3: "N pages", 4: "N languages".
+#: build/admin.js:48
+#: build/setup.js:10
+msgid "%1$d of %2$d page translations ready (%3$s in %4$s)"
+msgstr ""
+
+#. translators: %d: number of pages.
+#. translators: %d: number of pages
+#: build/admin.js:49
+#: build/setup.js:11
+#: build/setup.js:20
+#: build/setup.js:25
+#: build/setup.js:28
+msgid "%d page"
+msgid_plural "%d pages"
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of translation languages.
+#. translators: %d: number of languages
+#: build/admin.js:50
+#: build/admin.js:54
+#: build/admin.js:148
+#: build/setup.js:12
+#: build/setup.js:21
+#: build/setup.js:25
+#: build/setup.js:28
+msgid "%d language"
+msgid_plural "%d languages"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:50
+msgid "See the pages still pending"
+msgstr ""
+
+#: build/admin.js:50
+msgid "Paused until the hourly limit resets; nothing to do."
+msgstr ""
+
+#: build/admin.js:50
+#: build/admin.js:92
+msgid "Add a language"
+msgstr ""
+
+#: build/admin.js:50
+msgid "Read my site now"
+msgstr ""
+
+#: build/admin.js:50
+#: build/admin.js:88
+#: build/setup.js:35
+msgid "Read my site"
+msgstr ""
+
+#. translators: %d: percentage of page translations ready.
+#: build/admin.js:51
+msgid "Translating your first pass: %d%% ready"
+msgstr ""
+
+#: build/admin.js:51
+#: build/setup.js:30
+msgid "Live progress is reconnecting. Translation continues in the background."
+msgstr ""
+
+#. translators: %d: number of page translations.
+#: build/admin.js:52
+msgid "Repairing %d page translation"
+msgid_plural "Repairing %d page translations"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:52
+msgid "Their text was no longer in the translation cache; it is being sent again. Nothing to do."
+msgstr ""
+
+#. translators: 1: language names or a language count, 2: page translations done, 3: page translations in total.
+#: build/admin.js:53
+msgid "Applying your change to %1$s: %2$d of %3$d page translations"
+msgstr ""
+
+#. translators: %d: number of page translations.
+#: build/admin.js:55
+msgid "Translating %d page translation"
+msgid_plural "Translating %d page translations"
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of page translations.
+#: build/admin.js:56
+msgid "%d page translation could not be delivered"
+msgid_plural "%d page translations could not be delivered"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:56
+#: build/admin.js:146
+#: build/admin.js:154
+msgid "Retry"
+msgstr ""
+
+#. translators: %s: target language name.
+#: build/admin.js:57
+msgid "Translate %s now"
+msgstr ""
+
+#. translators: %d: number of changed pages.
+#: build/admin.js:58
+msgid "Re-read %d changed page"
+msgid_plural "Re-read %d changed pages"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:58
+msgid "Re-read everything"
+msgstr ""
+
+#. translators: 1: number of pages, 2: the quota sentence.
+#: build/admin.js:59
+msgid "%1$s pages were translated before your latest lexicon or format change and still show the old version. %2$s"
+msgstr ""
+
+#: build/admin.js:59
+msgid "Translate those pages again with your changes?"
+msgstr ""
+
+#. translators: %d: number of pages translated before the latest change.
+#: build/admin.js:60
+msgid "Apply your changes to %d page"
+msgid_plural "Apply your changes to %d pages"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:60
+msgid "Review what changed"
+msgstr ""
+
+#: build/admin.js:60
+msgid "Run sync now"
+msgstr ""
+
+#: build/admin.js:60
+msgid "Scheduled tasks are late on this site. TranslateWP keeps indexing on page views, more slowly."
+msgstr ""
+
+#: build/admin.js:60
+msgid "Preview in"
+msgstr ""
+
+#: build/admin.js:61
+msgid "Preview in %s"
+msgstr ""
+
+#: build/admin.js:61
+msgid "Install it on this site in one click to unlock SEO Tools, custom styles and tones, and your own AI provider."
+msgstr ""
+
+#: build/admin.js:61
+msgid "It is installed on this site but not active. Activate it in one click to unlock SEO Tools, custom styles and tones, and your own AI provider."
+msgstr ""
+
+#: build/admin.js:61
+msgid "Translated titles, descriptions and sitemaps for search engines."
+msgstr ""
+
+#: build/admin.js:61
+msgid "Custom style and tone"
+msgstr ""
+
+#: build/admin.js:61
+msgid "Describe the voice your translations should keep."
+msgstr ""
+
+#: build/admin.js:61
+msgid "Lexicon scan"
+msgstr ""
+
+#: build/admin.js:61
+msgid "Find the names and terms your site uses and decide how each one translates."
+msgstr ""
+
+#: build/admin.js:61
+msgid "Edit translations and placement on the page"
+msgstr ""
+
+#: build/admin.js:61
+msgid "Open your site, switch to a translation language and use the switcher menu."
+msgstr ""
+
+#: build/admin.js:61
+msgid "Your own AI key"
+msgstr ""
+
+#: build/admin.js:61
+msgid "Translate with your own AI provider account."
+msgstr ""
+
+#: build/admin.js:61
+msgid "Welcome to Pro"
+msgstr ""
+
+#: build/admin.js:61
+msgid "TranslateWP Pro is active on this site. Here is what it unlocked:"
+msgstr ""
+
+#: build/admin.js:61
+#: build/network-admin.js:18
+msgid "Not limited yet."
+msgstr ""
+
+#. translators: %s: the date the allowance window ends, for example Oct 31, 2026.
+#: build/admin.js:62
+#: build/network-admin.js:19
+msgid "Resets on %s."
+msgstr ""
+
+#: build/admin.js:62
+#: build/network-admin.js:19
+msgid "AI allowance"
+msgstr ""
+
+#. translators: %d: percentage of the account's translation allowance still available.
+#: build/admin.js:63
+#: build/network-admin.js:20
+msgid "%d%% available"
+msgstr ""
+
+#: build/admin.js:63
+#: build/network-admin.js:20
+msgid "Beta"
+msgstr ""
+
+#. translators: %d: percentage of translation usage still available.
+#: build/admin.js:64
+#: build/network-admin.js:21
+msgid "AI allowance: %d%% available"
+msgstr ""
+
+#: build/admin.js:64
+#: build/network-admin.js:21
+msgid "Shared by every site on this account."
+msgstr ""
+
+#: build/admin.js:64
+#: build/network-admin.js:21
+msgid "AI allowance could not be loaded."
+msgstr ""
+
+#. translators: %d: percentage.
+#: build/admin.js:67
+msgid "%d%%"
+msgstr ""
+
+#: build/admin.js:67
+msgid "How much was reused, by day"
+msgstr ""
+
+#: build/admin.js:67
+msgid "Reused (%)"
+msgstr ""
+
+#: build/admin.js:67
+msgid "Texts reused, by day"
+msgstr ""
+
+#: build/admin.js:67
+msgid "Texts reused"
+msgstr ""
+
+#: build/admin.js:67
+#: build/admin.js:80
+msgid "The usage numbers could not be loaded."
+msgstr ""
+
+#: build/admin.js:67
+msgid "No daily numbers yet."
+msgstr ""
+
+#. translators: 1: minimum chart scale value, 2: maximum chart scale value.
+#: build/admin.js:70
+msgid "Chart runs from %1$s to %2$s"
+msgstr ""
+
+#: build/admin.js:70
+msgid "The last 14 days, in UTC time. Today is not finished yet."
+msgstr ""
+
+#: build/admin.js:70
+msgid "Show the numbers for each day"
+msgstr ""
+
+#: build/admin.js:70
+msgid "Date"
+msgstr ""
+
+#: build/admin.js:70
+msgid "Active translation languages"
+msgstr ""
+
+#: build/admin.js:70
+msgid "Pages read"
+msgstr ""
+
+#: build/admin.js:70
+msgid "Source segments found"
+msgstr ""
+
+#: build/admin.js:70
+#: build/admin.js:152
+msgid "Lexicon terms"
+msgstr ""
+
+#: build/admin.js:70
+msgid "Failed page translations"
+msgstr ""
+
+#: build/admin.js:70
+msgid "Pages changed since reading"
+msgstr ""
+
+#: build/admin.js:70
+msgid "Pages that could not be read"
+msgstr ""
+
+#: build/admin.js:70
+msgid "Ready"
+msgstr ""
+
+#: build/admin.js:70
+#: build/admin.js:91
+msgid "Translating"
+msgstr ""
+
+#: build/admin.js:70
+msgid "Your translation overview"
+msgstr ""
+
+#. translators: %s: default language name.
+#: build/admin.js:73
+msgid "Default language: %s"
+msgstr ""
+
+#: build/admin.js:73
+#: build/admin.js:79
+#: build/admin.js:80
+msgid "Unavailable"
+msgstr ""
+
+#: build/admin.js:73
+msgid "Translation readiness"
+msgstr ""
+
+#: build/admin.js:73
+msgid "Checking readiness…"
+msgstr ""
+
+#: build/admin.js:73
+msgid "Readiness could not be refreshed. Counts shown are from the last check."
+msgstr ""
+
+#: build/admin.js:73
+#: build/admin.js:80
+msgid "Readiness could not be refreshed."
+msgstr ""
+
+#. translators: 1: ready page translations, 2: tracked page translations.
+#: build/admin.js:76
+msgid "%1$s of %2$s indexed page translations are ready."
+msgstr ""
+
+#: build/admin.js:76
+msgid "No indexed page translations to measure yet."
+msgstr ""
+
+#. translators: 1: ready pages, 2: tracked pages for a language.
+#: build/admin.js:79
+msgid "%1$s / %2$s ready"
+msgstr ""
+
+#: build/admin.js:79
+msgid "Active languages only. Pages outside the index are not measured."
+msgstr ""
+
+#: build/admin.js:79
+msgid "Needs attention"
+msgstr ""
+
+#: build/admin.js:79
+msgid "Review pages"
+msgstr ""
+
+#: build/admin.js:79
+msgid "Failures can include pages visitors found outside the index."
+msgstr ""
+
+#: build/admin.js:79
+msgid "Scheduled translation work is delayed."
+msgstr ""
+
+#: build/admin.js:79
+msgid "Page-by-language overview"
+msgstr ""
+
+#: build/admin.js:79
+msgid "Translation status by page and language"
+msgstr ""
+
+#: build/admin.js:79
+msgid "View all pages and translation details"
+msgstr ""
+
+#: build/admin.js:79
+#: build/admin.js:120
+#: build/network-admin.js:23
+msgid "Connection"
+msgstr ""
+
+#: build/admin.js:79
+msgid "Loading translation figures…"
+msgstr ""
+
+#: build/admin.js:79
+msgid "Failed to load dashboard metrics."
+msgstr ""
+
+#. translators: %s: page addresses, comma separated.
+#: build/admin.js:80
+msgid "The anchored switcher's element was not found on: %s. Those pages show the fallback chosen under Settings > Switcher."
+msgstr ""
+
+#: build/admin.js:80
+msgid "Quick settings"
+msgstr ""
+
+#: build/admin.js:80
+msgid "The main settings, right here. Everything else lives under Settings."
+msgstr ""
+
+#: build/admin.js:80
+msgid "Page translations in the last 24 hours"
+msgstr ""
+
+#: build/admin.js:80
+msgid "Pages whose translation finished in the last 24 hours. A page translated into two languages counts twice."
+msgstr ""
+
+#: build/admin.js:80
+msgid "Reused translations"
+msgstr ""
+
+#: build/admin.js:80
+msgid "No translation requests today or yesterday yet."
+msgstr ""
+
+#: build/admin.js:80
+msgid "Share of translation requests answered with a translation you already had, today and yesterday."
+msgstr ""
+
+#: build/admin.js:80
+msgid "Recent activity"
+msgstr ""
+
+#: build/admin.js:80
+msgid "Usage"
+msgstr ""
+
+#: build/admin.js:80
+msgid "What is available to your account and where the translations went."
+msgstr ""
+
+#: build/admin.js:80
+msgid "Where the translations went."
+msgstr ""
+
+#: build/admin.js:80
+msgid "Ready page translations by language"
+msgstr ""
+
+#: build/admin.js:80
+msgid "No translation data yet."
+msgstr ""
+
+#: build/admin.js:80
+msgid "Translations"
+msgstr ""
+
+#: build/admin.js:80
+msgid "Share"
+msgstr ""
+
+#: build/admin.js:80
+msgid "Recently completed translations and terminology rules for your content."
+msgstr ""
+
+#: build/admin.js:80
+msgid "Recently translated pages"
+msgstr ""
+
+#: build/admin.js:80
+msgid "No translated content yet."
+msgstr ""
+
+#: build/admin.js:80
+msgid "Lexicon entries"
+msgstr ""
+
+#: build/admin.js:80
+msgid "The Lexicon fixes how a word or phrase is translated: a brand name that stays as it is, a product name, or a term with one agreed translation per language. Every page that uses it follows the rule."
+msgstr ""
+
+#: build/admin.js:80
+msgid "View all"
+msgstr ""
+
+#. translators: 1: total Lexicon terms, 2: terms applying to every language.
+#: build/admin.js:83
+msgid "Total terms: %1$d. Terms for every language: %2$d."
+msgstr ""
+
+#: build/admin.js:83
+msgid "Applicable terms per language. A term can apply to more than one language."
+msgstr ""
+
+#: build/admin.js:83
+msgid "No lexicon entries yet. Fix how a name, a product or a phrase is translated, in every language, once."
+msgstr ""
+
+#: build/admin.js:83
+msgid "Add your first term"
+msgstr ""
+
+#: build/admin.js:83
+#: build/admin.js:121
+#: build/admin.js:125
+msgid "Term"
+msgstr ""
+
+#: build/admin.js:83
+msgid "Added"
+msgstr ""
+
+#: build/admin.js:83
+msgid "This site is not running its scheduled tasks on time."
+msgstr ""
+
+#: build/admin.js:83
+msgid "Translations only move forward when someone visits a page, so they finish more slowly. Ask your web host to make WordPress run its scheduled tasks every few minutes (a server cron job), or use Sync now to push things along."
+msgstr ""
+
+#: build/admin.js:83
+msgid "Sync now"
+msgstr ""
+
+#: build/admin.js:83
+#: build/setup.js:32
+msgid "Site scan progress"
+msgstr ""
+
+#. translators: %d: pages that could not be read.
+#: build/admin.js:84
+#: build/setup.js:33
+msgid "%d pages could not be read."
+msgstr ""
+
+#: build/admin.js:84
+msgid "Nothing on this page is translated yet."
+msgstr ""
+
+#. translators: %d: number of texts left in the original language on a page that was served translated.
+#: build/admin.js:85
+msgid "Served translated; %d text is still in the original language"
+msgid_plural "Served translated; %d texts are still in the original language"
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of texts on the page without a translation.
+#: build/admin.js:86
+msgid "%d text on this page is not translated yet"
+msgid_plural "%d texts on this page are not translated yet"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:86
+msgid "The main heading is not translated yet."
+msgstr ""
+
+#: build/admin.js:86
+msgid "More than 8 texts are not translated yet."
+msgstr ""
+
+#: build/admin.js:86
+msgid "More than 5% of the text is not translated yet."
+msgstr ""
+
+#: build/admin.js:86
+msgid "What search engines got"
+msgstr ""
+
+#. translators: 1: pages served translated, 2: pages served translated with a few texts still in the original language, 3: pages served in the original language, in the last 7 days.
+#: build/admin.js:87
+msgid "Last 7 days, checked about once a minute: %1$d pages translated, %2$d translated with a few texts still missing, %3$d in the original language."
+msgstr ""
+
+#: build/admin.js:87
+msgid "Pages that went out in the original language or with texts still missing"
+msgstr ""
+
+#: build/admin.js:87
+msgid "Reading and translating"
+msgstr ""
+
+#: build/admin.js:87
+msgid "Reading collects the text of your site spine, the front page and menu pages, in this tab and costs nothing. Translation runs on the service for the languages you chose, visible pages first. Other pages translate the first time someone views them."
+msgstr ""
+
+#. translators: 1: pages read, 2: segments found, 3: pages still to read.
+#: build/admin.js:88
+msgid "Read: %1$d pages, %2$d segments. Waiting to be read: %3$d."
+msgstr ""
+
+#: build/admin.js:88
+msgid "Read your whole site again?"
+msgstr ""
+
+#: build/admin.js:88
+msgid "Are you sure? Reading again goes through every page of your site again and sends it for translation into your translation languages. Text that has not changed costs nothing; new or changed text uses your translation allowance."
+msgstr ""
+
+#: build/admin.js:88
+msgid "Read my site again"
+msgstr ""
+
+#: build/admin.js:88
+msgid "Stop"
+msgstr ""
+
+#: build/admin.js:88
+msgid "Choose the languages first; translation starts as soon as they are saved."
+msgstr ""
+
+#. translators: %d: number of pages that could not be read.
+#: build/admin.js:89
+msgid "%d page could not be read from this browser. Open it in this browser to confirm it loads, then run Read my site again."
+msgid_plural "%d pages could not be read from this browser. Open them in this browser to confirm they load, then run Read my site again."
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:89
+msgid "Indexing status could not be loaded. Try again."
+msgstr ""
+
+#: build/admin.js:89
+msgid "Priority pages"
+msgstr ""
+
+#: build/admin.js:89
+msgid "Pinned pages are indexed before everything else."
+msgstr ""
+
+#: build/admin.js:89
+msgid "Search content to prioritize…"
+msgstr ""
+
+#: build/admin.js:89
+msgid "Add a page or post"
+msgstr ""
+
+#. translators: %s: pinned content title.
+#: build/admin.js:90
+msgid "Remove priority pin for %s"
+msgstr ""
+
+#: build/admin.js:90
+msgid "Nothing queued yet. Read my site again to start warming your languages."
+msgstr ""
+
+#: build/admin.js:90
+msgid "Nothing queued yet. Read my site to start warming your languages."
+msgstr ""
+
+#: build/admin.js:90
+msgid "Progress"
+msgstr ""
+
+#: build/admin.js:90
+msgid "State"
+msgstr ""
+
+#. translators: 1: page translations done, 2: page translations in total.
+#: build/admin.js:91
+msgid "%1$d of %2$d translated"
+msgstr ""
+
+#: build/admin.js:91
+msgid "Waiting for extraction"
+msgstr ""
+
+#: build/admin.js:91
+#: build/admin.js:92
+msgid "Retranslate everything"
+msgstr ""
+
+#: build/admin.js:91
+msgid "Resend every indexed page for a fresh translation and replace the cached versions. Visitors keep seeing the current translations while the refresh runs."
+msgstr ""
+
+#. translators: %d: number of text segments that will be resent.
+#: build/admin.js:92
+msgid "This resends %d segment."
+msgid_plural "This resends %d segments."
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:92
+msgid "Type \"RETRANSLATE\" to confirm"
+msgstr ""
+
+#: build/admin.js:92
+msgid "The retranslation could not be started. Try again."
+msgstr ""
+
+#: build/admin.js:92
+msgid "This section could not load."
+msgstr ""
+
+#: build/admin.js:92
+msgid "Reload the page to try again. If it keeps failing, update TranslateWP from your Plugins screen."
+msgstr ""
+
+#: build/admin.js:92
+#: build/network-admin.js:23
+msgid "Overview"
+msgstr ""
+
+#: build/admin.js:92
+msgid "The Indexing page could not load."
+msgstr ""
+
+#: build/admin.js:92
+#: build/admin.js:95
+msgid "Slug"
+msgstr ""
+
+#: build/admin.js:92
+#: build/admin.js:95
+msgid "Locale"
+msgstr ""
+
+#: build/admin.js:92
+msgid "Active"
+msgstr ""
+
+#: build/admin.js:92
+msgid "Inactive"
+msgstr ""
+
+#. translators: %s: language name.
+#: build/admin.js:93
+#: build/admin.js:122
+msgid "Edit %s"
+msgstr ""
+
+#. translators: %s: language name.
+#: build/admin.js:94
+#: build/admin.js:123
+msgid "Delete %s"
+msgstr ""
+
+#: build/admin.js:94
+#: build/admin.js:95
+#: build/setup.js:1
+#: build/setup.js:17
+msgid "Filter languages"
+msgstr ""
+
+#: build/admin.js:94
+#: build/admin.js:95
+#: build/setup.js:1
+#: build/setup.js:17
+msgid "Could not load the language list. Reload the page."
+msgstr ""
+
+#. translators: %s: language name
+#. translators: %s: label of the selected option.
+#: build/admin.js:95
+#: build/admin.js:124
+#: build/setup.js:17
+msgid "Remove %s"
+msgstr ""
+
+#: build/admin.js:95
+#: build/setup.js:17
+msgid "Clear filter"
+msgstr ""
+
+#: build/admin.js:95
+msgid "Add Language"
+msgstr ""
+
+#: build/admin.js:95
+msgid "Edit Language"
+msgstr ""
+
+#: build/admin.js:95
+msgid "Select a language"
+msgstr ""
+
+#: build/admin.js:95
+msgid "Is active"
+msgstr ""
+
+#: build/admin.js:95
+msgid "This is the default language; choose another default to switch it off."
+msgstr ""
+
+#: build/admin.js:95
+msgid "Enable or disable this language"
+msgstr ""
+
+#: build/admin.js:95
+msgid "Switcher label"
+msgstr ""
+
+#: build/admin.js:95
+msgid "Native"
+msgstr ""
+
+#: build/admin.js:95
+#: build/admin.js:120
+#: build/setup.js:43
+msgid "Custom"
+msgstr ""
+
+#: build/admin.js:95
+msgid "Add a custom label"
+msgstr ""
+
+#: build/admin.js:95
+msgid "My label"
+msgstr ""
+
+#. translators: %d: number of selected languages.
+#: build/admin.js:96
+msgid "Add %d language"
+msgid_plural "Add %d languages"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:96
+msgid "Add language"
+msgstr ""
+
+#: build/admin.js:96
+msgid "Update language"
+msgstr ""
+
+#. translators: %s: language name.
+#: build/admin.js:98
+msgid "Delete %s?"
+msgstr ""
+
+#. translators: %s: language name.
+#: build/admin.js:100
+msgid "This removes %s from your website languages."
+msgstr ""
+
+#: build/admin.js:100
+#: build/admin.js:154
+msgid "Delete"
+msgstr ""
+
+#: build/admin.js:100
+#: build/network-admin.js:9
+msgid "Use a hex color such as #0E3ECD or #0E3ECD80."
+msgstr ""
+
+#: build/admin.js:100
+#: build/network-admin.js:10
+#: build/setup.js:42
+msgid "Pro"
+msgstr ""
+
+#: build/admin.js:100
+msgid "A button opens a panel listing all languages."
+msgstr ""
+
+#: build/admin.js:100
+msgid "The same floating switcher, drawn as your browser's own dropdown."
+msgstr ""
+
+#: build/admin.js:100
+msgid "Languages slide out of an edge tab. Placed switchers stay dropdowns."
+msgstr ""
+
+#: build/admin.js:100
+msgid "the side tab"
+msgstr ""
+
+#: build/admin.js:100
+msgid "The current language's flag and name, like English."
+msgstr ""
+
+#: build/admin.js:100
+msgid "Just the current language's flag, without its name."
+msgstr ""
+
+#: build/admin.js:100
+msgid "The TranslateWP icon, without a flag or name."
+msgstr ""
+
+#: build/admin.js:100
+#: build/elementor-preview.js:1
+#: build/translatewp.js:1
+msgid "Header"
+msgstr ""
+
+#: build/admin.js:100
+#: build/elementor-preview.js:1
+#: build/translatewp.js:1
+msgid "Before content"
+msgstr ""
+
+#: build/admin.js:100
+#: build/elementor-preview.js:1
+#: build/translatewp.js:1
+msgid "After content"
+msgstr ""
+
+#: build/admin.js:100
+#: build/elementor-preview.js:1
+#: build/translatewp.js:1
+msgid "Sidebar"
+msgstr ""
+
+#: build/admin.js:100
+#: build/elementor-preview.js:1
+#: build/translatewp.js:1
+msgid "Footer"
+msgstr ""
+
+#: build/admin.js:100
+#: build/elementor-preview.js:1
+#: build/translatewp.js:1
+msgid "Drag the switcher to move it. It stays where you let go, on every page."
+msgstr ""
+
+#: build/admin.js:100
+#: build/elementor-preview.js:1
+#: build/translatewp.js:1
+msgid "Open the menu and choose Switcher placement to move this switcher or anchor it to another element."
+msgstr ""
+
+#: build/admin.js:100
+#: build/elementor-preview.js:1
+#: build/translatewp.js:1
+msgid "Edit mode and admin menu"
+msgstr ""
+
+#: build/admin.js:100
+#: build/elementor-preview.js:1
+#: build/translatewp.js:1
+msgid "Translating…"
+msgstr ""
+
+#: build/admin.js:100
+#: build/elementor-preview.js:1
+#: build/translatewp.js:1
+msgid "Language: %s"
+msgstr ""
+
+#: build/admin.js:101
+#: build/elementor-preview.js:2
+#: build/translatewp.js:2
+msgid "Exit edit mode"
+msgstr ""
+
+#: build/admin.js:101
+#: build/elementor-preview.js:2
+#: build/translatewp.js:2
+msgid "Edit mode"
+msgstr ""
+
+#: build/admin.js:101
+#: build/elementor-preview.js:2
+#: build/translatewp.js:2
+msgid "Add to Lexicon"
+msgstr ""
+
+#: build/admin.js:101
+#: build/elementor-preview.js:2
+#: build/translatewp.js:2
+msgid "Available with Pro"
+msgstr ""
+
+#: build/admin.js:101
+#: build/elementor-preview.js:2
+#: build/translatewp.js:2
+msgid "Install Pro on this site to use this"
+msgstr ""
+
+#: build/admin.js:101
+#: build/elementor-preview.js:2
+#: build/translatewp.js:2
+msgid "Activate Pro on this site to use this"
+msgstr ""
+
+#: build/admin.js:102
+#: build/elementor-preview.js:3
+#: build/translatewp.js:3
+msgid "Your account includes Pro. Install it on this site to use %s."
+msgstr ""
+
+#: build/admin.js:103
+#: build/elementor-preview.js:4
+#: build/translatewp.js:4
+msgid "Your account includes Pro. Activate it on this site to use %s."
+msgstr ""
+
+#: build/admin.js:103
+#: build/elementor-preview.js:4
+#: build/translatewp.js:4
+msgid "Switcher settings"
+msgstr ""
+
+#: build/admin.js:103
+#: build/elementor-preview.js:4
+#: build/translatewp.js:4
+msgid "Click again to retranslate this page in every language"
+msgstr ""
+
+#: build/admin.js:103
+#: build/elementor-preview.js:4
+#: build/translatewp.js:4
+msgid "Retranslating this page…"
+msgstr ""
+
+#: build/admin.js:104
+#: build/elementor-preview.js:5
+#: build/translatewp.js:5
+msgid "%d page translation queued"
+msgid_plural "%d page translations queued"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:104
+#: build/elementor-preview.js:5
+#: build/translatewp.js:5
+msgid "Could not retranslate this page"
+msgstr ""
+
+#: build/admin.js:104
+#: build/elementor-preview.js:5
+#: build/translatewp.js:5
+msgid "Retranslate this page"
+msgstr ""
+
+#: build/admin.js:104
+#: build/elementor-preview.js:5
+#: build/translatewp.js:5
+msgid "Always on with Terrestrial. Pro lets you turn it off."
+msgstr ""
+
+#: build/admin.js:104
+#: build/admin.js:106
+#: build/elementor-preview.js:5
+#: build/translatewp.js:5
+msgid "Support TranslateWP"
+msgstr ""
+
+#: build/admin.js:104
+#: build/elementor-preview.js:5
+#: build/translatewp.js:5
+msgid "by TranslateWP, opens in a new tab"
+msgstr ""
+
+#: build/admin.js:104
+#: build/elementor-preview.js:5
+#: build/translatewp.js:5
+msgid "by TranslateWP"
+msgstr ""
+
+#: build/admin.js:104
+#: build/elementor-preview.js:5
+#: build/translatewp.js:5
+msgid "Dismiss message"
+msgstr ""
+
+#: build/admin.js:104
+#: build/elementor-preview.js:5
+#: build/translatewp.js:5
+msgid "Drag to reposition"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Preview"
+msgstr ""
+
+#: build/admin.js:104
+#: build/admin.js:154
+msgid "Copied"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Copy"
+msgstr ""
+
+#: build/admin.js:104
+msgid "None"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Left of an element you chose"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Right of an element you chose"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Above an element you chose"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Below an element you chose"
+msgstr ""
+
+#: build/admin.js:104
+msgid "top edge"
+msgstr ""
+
+#: build/admin.js:104
+msgid "left edge"
+msgstr ""
+
+#: build/admin.js:104
+msgid "right edge"
+msgstr ""
+
+#: build/admin.js:104
+msgid "bottom edge"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Top left"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Bottom left"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Bottom right"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Top right"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Anchor the switcher to any element of the page, on the side where it should sit, from edit mode on your site."
+msgstr ""
+
+#: build/admin.js:104
+msgid "Placed in the page"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Floating switcher"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Reset position"
+msgstr ""
+
+#: build/admin.js:104
+msgid "Current: %s. Pages without that spot show no switcher."
+msgstr ""
+
+#: build/admin.js:104
+msgid "Current: %s. Pages without that spot show the floating switcher."
+msgstr ""
+
+#: build/admin.js:105
+msgid "Current position: %s, where you placed it in edit mode."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Current position: %s, the default."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Move the switcher from edit mode on your site, or add it inside the page."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Add it to your site"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Widget"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Add the TranslateWP widget to a sidebar or footer in"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Appearance > Widgets"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Menu item"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Add the Language Switcher item to a menu in"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Appearance > Menus"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Block"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Add the Language Switcher block in the block editor."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Button"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Select a Button block in the block editor and switch on Convert to language switcher."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Shortcode"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Paste"
+msgstr ""
+
+#: build/admin.js:106
+msgid "where the switcher should show."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Inline placement"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Current: %s"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Open the site in edit mode"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Switcher placements"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Painted in the background colour."
+msgstr ""
+
+#: build/admin.js:106
+msgid "No fill, a thin outline. For photos and videos."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Frosted and see-through, over anything."
+msgstr ""
+
+#: build/admin.js:106
+msgid "The native dropdown always shows the language name."
+msgstr ""
+
+#: build/admin.js:106
+msgid "The flag as it is."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Cropped to a square."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Cropped to a circle."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Language names"
+msgstr ""
+
+#: build/admin.js:106
+msgid "How the switcher names a language that has a region."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Deutsch, Italiano, 日本語. Turn off to show the names in your site's base language."
+msgstr ""
+
+#: build/admin.js:106
+msgid "American English, Österreichisches Deutsch"
+msgstr ""
+
+#: build/admin.js:106
+msgid "English (US), Deutsch (AT). With flags on, the region flag and English."
+msgstr ""
+
+#: build/admin.js:106
+msgid "EN, DE, PT-BR. Screen readers still hear the full name."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Colors"
+msgstr ""
+
+#: build/admin.js:106
+msgid "With Transparent, the background colour is used for the open language list, which stays frosted so it reads over the page."
+msgstr ""
+
+#: build/admin.js:106
+msgid "The native dropdown's list is drawn by the browser, which chooses its own highlight."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Pages without the placed spot"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Your switcher is placed next to an element of your site. On a page that does not have that element, show this instead."
+msgstr ""
+
+#: build/admin.js:106
+msgid "The corner widget, as on a site with no anchor."
+msgstr ""
+
+#: build/admin.js:106
+msgid "The page has no switcher; visitors use the language addresses."
+msgstr ""
+
+#: build/admin.js:106
+msgid "The Side tab is not showing: the switcher is placed in the page, where it is a dropdown. Remove the placement in edit mode on your site to use the Side tab."
+msgstr ""
+
+#: build/admin.js:106
+msgid "What the closed switcher shows, so visitors know it is a language switcher and which language is active."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Show emoji flags"
+msgstr ""
+
+#: build/admin.js:106
+msgid "A browser select box can only show emoji flags, in front of each language name."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Show the flag next to the language name."
+msgstr ""
+
+#: build/admin.js:106
+msgid "The native dropdown shows emoji flags, which have no style to choose."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Turn on the flag icon to choose its style."
+msgstr ""
+
+#: build/admin.js:106
+msgid "How the switcher sits on your page. Transparent and Matte glass let a photo or video show through; the preview shows them on a busy background."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Sizes"
+msgstr ""
+
+#: build/admin.js:106
+msgid "The browser draws the native dropdown. Font size and offset still apply."
+msgstr ""
+
+#: build/admin.js:106
+msgid "The side tab sits on the screen edge, so the offset does not apply."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Size of the language names in the switcher."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Width of the flag or size of the icon on the closed switcher."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Space inside the switcher, around the flag and the name."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Distance from the browser edge before dragging, and on narrow screens."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Show a small “by TranslateWP” line under the languages. It is how most site owners find us, and it means a lot to the team."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Free sites show a small “by TranslateWP” line under the languages. Pro lets you turn it off."
+msgstr ""
+
+#: build/admin.js:106
+msgid "turning off the TranslateWP line"
+msgstr ""
+
+#: build/admin.js:106
+msgid "The roles could not be loaded. Reload the page to try again."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Role"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Edit translations opens edit mode, the editor and Add to Lexicon. Retranslate counts towards usage. Manage settings covers the translation and switcher settings. The connection, languages, your own AI key, billing and the Advanced page stay with administrators. Everyone sees the translated site."
+msgstr ""
+
+#: build/admin.js:106
+msgid "Also these users"
+msgstr ""
+
+#: build/admin.js:106
+msgid "Whatever their role, they can manage the settings and the Lexicon."
+msgstr ""
+
+#: build/admin.js:106
+msgid "The change could not be saved. Try again."
+msgstr ""
+
+#: build/admin.js:107
+msgid "%s pages are being translated again with the current formats."
+msgstr ""
+
+#: build/admin.js:107
+msgid "Every translated page already uses the current formats."
+msgstr ""
+
+#: build/admin.js:107
+#: build/admin.js:149
+msgid "The retranslation could not be queued. Try again in a moment."
+msgstr ""
+
+#: build/admin.js:107
+msgid "Translate all public content"
+msgstr ""
+
+#: build/admin.js:107
+msgid "Every public page is translated. Turn it off to exclude post types or categories, for example your shop products."
+msgstr ""
+
+#: build/admin.js:107
+msgid "Post types to exclude"
+msgstr ""
+
+#: build/admin.js:107
+msgid "Categories to exclude"
+msgstr ""
+
+#: build/admin.js:107
+msgid "On: visitor comments and the comment form are translated."
+msgstr ""
+
+#: build/admin.js:107
+msgid "Off: visitor comments and the comment form stay as written."
+msgstr ""
+
+#: build/admin.js:107
+msgid "On: navigation menu labels are translated."
+msgstr ""
+
+#: build/admin.js:107
+msgid "Off: navigation menus keep their original labels."
+msgstr ""
+
+#: build/admin.js:107
+msgid "On: sidebar and footer widgets are translated."
+msgstr ""
+
+#: build/admin.js:107
+msgid "Off: sidebar and footer widgets stay as written."
+msgstr ""
+
+#: build/admin.js:107
+msgid "Translate password-protected and private pages"
+msgstr ""
+
+#: build/admin.js:107
+msgid "On: password-protected and private pages are translated unless excluded in their editor. Their text is sent to the translation service."
+msgstr ""
+
+#: build/admin.js:107
+msgid "Off: these pages stay in their original language and their text is never sent to the translation service. A single page can also be excluded in its editor."
+msgstr ""
+
+#: build/admin.js:107
+msgid "Behaviour"
+msgstr ""
+
+#: build/admin.js:107
+msgid "Off: tooltips, placeholders and button labels are translated too. On: they stay as written, for example a search box placeholder."
+msgstr ""
+
+#: build/admin.js:107
+msgid "Image descriptions are translated, for example 'Red bicycle' becomes 'Rotes Fahrrad' in German."
+msgstr ""
+
+#: build/admin.js:107
+msgid "image alt text translation"
+msgstr ""
+
+#: build/admin.js:107
+msgid "Brand and product names stay in the original language, for example 'Paradox Paradigm'."
+msgstr ""
+
+#: build/admin.js:107
+msgid "Dates and times follow the reader's format, for example 03/10/2026 becomes 10.03.2026 in German."
+msgstr ""
+
+#: build/admin.js:107
+msgid "Measurements are recalculated for the reader: 5 miles becomes 8 km. Prices are never converted."
+msgstr ""
+
+#. translators: 1: number of pages, 2: language names.
+#: build/admin.js:108
+msgid "%1$s translated pages in %2$s still use the previous date, time and unit settings. Visitors keep the stored translation until you retranslate."
+msgstr ""
+
+#. translators: 1: number of pages, 2: language names.
+#: build/admin.js:109
+msgid "%1$s pages in %2$s were translated with the previous date, time and unit settings. Translating them again counts towards your usage."
+msgstr ""
+
+#: build/admin.js:109
+msgid "Retranslate with the current formats?"
+msgstr ""
+
+#: build/admin.js:109
+#: build/admin.js:151
+msgid "Queueing…"
+msgstr ""
+
+#: build/admin.js:109
+msgid "Retranslate with current formats"
+msgstr ""
+
+#: build/admin.js:109
+#: build/setup.js:33
+msgid "No published pages or posts were found to read. Publish some content, then scan again."
+msgstr ""
+
+#: build/admin.js:109
+#: build/setup.js:33
+msgid "The site could not reach the scan service. Check that the site can make outgoing requests, then scan again."
+msgstr ""
+
+#: build/admin.js:109
+#: build/setup.js:33
+msgid "The scan service is unavailable right now. Try again in a few minutes."
+msgstr ""
+
+#: build/admin.js:109
+#: build/setup.js:33
+msgid "The scan took too long. Scan again."
+msgstr ""
+
+#: build/admin.js:109
+#: build/setup.js:33
+msgid "The scan service sent back an answer this site could not use. Scan again in a minute."
+msgstr ""
+
+#: build/admin.js:109
+#: build/setup.js:33
+msgid "The scan is taking longer than usual. Scan again."
+msgstr ""
+
+#: build/admin.js:109
+#: build/setup.js:33
+msgid "The scan could not be started. Reload the page and try again."
+msgstr ""
+
+#: build/admin.js:109
+#: build/setup.js:33
+msgid "The website scan failed. Try again in a minute."
+msgstr ""
+
+#: build/admin.js:109
+msgid "Suggested terms were dismissed."
+msgstr ""
+
+#. translators: %d: number of terms added.
+#: build/admin.js:110
+msgid "%d suggested terms were added to the lexicon."
+msgstr ""
+
+#: build/admin.js:110
+msgid "The suggested terms could not be added. Try again in a moment."
+msgstr ""
+
+#. translators: %d: number of suggested terms.
+#: build/admin.js:111
+msgid "The scan suggests %d term"
+msgid_plural "The scan suggests %d terms"
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of selected terms.
+#: build/admin.js:112
+msgid "%d selected"
+msgstr ""
+
+#: build/admin.js:112
+#: build/admin.js:146
+msgid "Select all"
+msgstr ""
+
+#: build/admin.js:112
+#: build/admin.js:146
+msgid "Select none"
+msgstr ""
+
+#: build/admin.js:112
+msgid "Nothing is added until you choose. Unchecked terms are dismissed."
+msgstr ""
+
+#: build/admin.js:112
+msgid "Suggested Lexicon terms"
+msgstr ""
+
+#: build/admin.js:112
+msgid "Show fewer terms"
+msgstr ""
+
+#. translators: %d: total number of suggested terms.
+#: build/admin.js:113
+msgid "Show all %d terms"
+msgstr ""
+
+#. translators: %d: number of selected terms.
+#: build/admin.js:114
+msgid "Add %d selected term"
+msgid_plural "Add %d selected terms"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:114
+msgid "Dismiss all"
+msgstr ""
+
+#: build/admin.js:114
+msgid "Site scan suggestions"
+msgstr ""
+
+#: build/admin.js:114
+msgid "Site context"
+msgstr ""
+
+#: build/admin.js:114
+msgid "What the translation AI should know about your site: who it is for, what it sells, how it speaks. The scan writes this brief for you; edit it freely."
+msgstr ""
+
+#: build/admin.js:114
+#: build/setup.js:36
+msgid "Share anything about your website that would help the AI understand your content, audience, and goals."
+msgstr ""
+
+#: build/admin.js:114
+msgid "Scan the site for context"
+msgstr ""
+
+#: build/admin.js:114
+msgid "No scan yet"
+msgstr ""
+
+#: build/admin.js:114
+msgid "Last scan today"
+msgstr ""
+
+#. translators: %d: number of days since the last scan.
+#: build/admin.js:115
+msgid "Last scan %d day ago"
+msgid_plural "Last scan %d days ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:115
+msgid "Scan website"
+msgstr ""
+
+#. translators: 1: pages read so far, 2: pages to read.
+#: build/admin.js:116
+msgid "Reading page %1$d of %2$d"
+msgstr ""
+
+#. translators: 1: number of pages sampled, 2: seconds elapsed.
+#: build/admin.js:117
+msgid "Analysing %1$d pages, %2$d s"
+msgstr ""
+
+#. translators: %d: seconds elapsed since the scan started.
+#: build/admin.js:118
+msgid "Reading your site, %d s"
+msgstr ""
+
+#. translators: %d: number of pages the scan read.
+#: build/admin.js:119
+msgid "Done. The scan read %d pages and filled in the context, style and tone below."
+msgstr ""
+
+#: build/admin.js:119
+msgid "Done. The scan filled in the context, style and tone below."
+msgstr ""
+
+#: build/admin.js:119
+msgid "The scan filled in the context and style below. They are used once you confirm, which translates the site again."
+msgstr ""
+
+#: build/admin.js:120
+#: build/network-admin.js:10
+#: build/setup.js:44
+msgid "%1$d of %2$d"
+msgstr ""
+
+#: build/admin.js:120
+#: build/setup.js:43
+msgid "This Pro panel could not load. Reload the page. If it keeps failing, update TranslateWP and TranslateWP Pro from your Plugins screen."
+msgstr ""
+
+#: build/admin.js:120
+#: build/setup.js:43
+msgid "Open the Plugins screen"
+msgstr ""
+
+#: build/admin.js:120
+#: build/setup.js:43
+msgid "Update TranslateWP to use this Pro panel."
+msgstr ""
+
+#: build/admin.js:120
+msgid "How long a translation may run next to its original."
+msgstr ""
+
+#: build/admin.js:120
+msgid "What happens to idioms, examples and cultural references."
+msgstr ""
+
+#: build/admin.js:120
+msgid "About as long as the original."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Filler dropped, every fact kept."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Room to explain where it helps."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Idioms, examples and references are translated as they are."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Idioms, examples and references land naturally for the reader; names and facts stay."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Pro style controls"
+msgstr ""
+
+#: build/admin.js:120
+#: build/setup.js:44
+msgid "Custom style"
+msgstr ""
+
+#: build/admin.js:120
+#: build/setup.js:44
+msgid "Custom tone"
+msgstr ""
+
+#: build/admin.js:120
+#: build/network-admin.js:11
+#: build/setup.js:44
+msgid "Precise (literal)"
+msgstr ""
+
+#: build/admin.js:120
+#: build/network-admin.js:11
+#: build/setup.js:44
+msgid "Creative (fluid)"
+msgstr ""
+
+#: build/admin.js:120
+#: build/network-admin.js:11
+#: build/setup.js:44
+msgid "Informal"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Your TranslateWP Pro addon does not include AI Models yet. Update it from your Plugins screen when a new version is available."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Your key is encrypted by WordPress and is never sent to visitor browsers."
+msgstr ""
+
+#: build/admin.js:120
+#: build/admin.js:121
+msgid "AI models"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Translations use the TranslateWP model, included in your plan."
+msgstr ""
+
+#: build/admin.js:120
+msgid "With Pro, translate with your own key from Anthropic, Google Gemini, OpenAI, or an OpenAI-compatible endpoint, billed by that provider."
+msgstr ""
+
+#: build/admin.js:120
+msgid "AI Models"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Restart failed. Try again."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Site connection"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Setup wizard"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Reopen the setup wizard. Your languages, translation settings, and connection stay intact; the wizard opens prefilled."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Restart setup wizard"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Network"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Choose which settings the network shares, locks or leaves to each subsite."
+msgstr ""
+
+#: build/admin.js:120
+msgid "The cache could not be cleared. Try again."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Reset failed. Try again."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Translation cache"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Clearing the cache forces a fresh translation of every page on its next visit. Use it after a change the site did not pick up on its own."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Clear the translation cache?"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Every page is translated again on its next visit, which counts towards your usage."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Clear cache"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Clear translation cache"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Cache cleared. Each page translates again the next time someone opens it."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Other translation plugins"
+msgstr ""
+
+#: build/admin.js:120
+msgid "TranslateWP keeps working when another translation plugin is active, and changes nothing in it unless you ask. Two translation systems on one site can show mixed languages, duplicate language addresses and two language switchers."
+msgstr ""
+
+#: build/admin.js:120
+msgid "For the clearest result, use one translation system per site. The notice TranslateWP shows while another one is active has a button that deactivates that plugin in one click, for users who may deactivate plugins. If you keep both, turn off the other plugin's language switcher and its translated addresses on the pages TranslateWP translates."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Uninstall"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Delete all data on uninstall"
+msgstr ""
+
+#: build/admin.js:120
+msgid "When enabled, uninstalling the plugin also deletes every option, translated term, metric, and scheduled task it created. Off by default: your data survives uninstall."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Danger zone"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Disconnect from your TranslateWP account and delete every option, translated term, metric, and scheduled task this plugin created. This cannot be undone."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Type \"RESET\" to confirm"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Reset all plugin data"
+msgstr ""
+
+#: build/admin.js:120
+msgid "How the site picks a language for each visitor."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Open the site in the language the visitor's browser asks for, when it is one of your translation languages."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Remember the visitor's choice"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Your TranslateWP Pro addon does not include the visitor language controls yet. Update it from your Plugins screen when a new version is available."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Remember the last chosen language, set how long it is kept, and choose what happens after a switch."
+msgstr ""
+
+#: build/admin.js:120
+msgid "The language your content is written in, and the languages it is translated into."
+msgstr ""
+
+#: build/admin.js:120
+msgid "What is translated, how it reads, and what the translations know about your site."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Switcher"
+msgstr ""
+
+#: build/admin.js:120
+msgid "How the language switcher looks and where it shows. Every change shows in the preview first."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Manage your site connection and reopen the setup wizard."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Advanced"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Advanced Settings"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Manage the translation cache, uninstall preferences, and plugin data."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Choose the AI models used to translate your content."
+msgstr ""
+
+#: build/admin.js:120
+msgid "Expand sidebar"
+msgstr ""
+
+#: build/admin.js:120
+msgid "Collapse sidebar"
+msgstr ""
+
+#. translators: %s: current TranslateWP admin page name.
+#: build/admin.js:121
+msgid "Menu, current page: %s"
+msgstr ""
+
+#: build/admin.js:121
+msgid "Menu"
+msgstr ""
+
+#: build/admin.js:121
+msgid "TranslateWP navigation"
+msgstr ""
+
+#: build/admin.js:121
+msgid "A product of Code Snippets"
+msgstr ""
+
+#: build/admin.js:121
+msgid "A product of"
+msgstr ""
+
+#: build/admin.js:121
+#: build/admin.js:126
+msgid "Categories"
+msgstr ""
+
+#: build/admin.js:121
+msgid "No terms found. Add your first term to get started."
+msgstr ""
+
+#: build/admin.js:121
+#: build/admin.js:125
+#: build/admin.js:150
+msgid "Add term"
+msgstr ""
+
+#: build/admin.js:124
+msgid "Filter options"
+msgstr ""
+
+#. translators: %s: name of the new option.
+#. translators: %s: the new category name.
+#: build/admin.js:125
+#: build/admin.js:127
+msgid "Create \"%s\""
+msgstr ""
+
+#: build/admin.js:125
+msgid "No options available"
+msgstr ""
+
+#: build/admin.js:125
+msgid "All translations"
+msgstr ""
+
+#: build/admin.js:125
+msgid "Edit term"
+msgstr ""
+
+#: build/admin.js:125
+msgid "Required"
+msgstr ""
+
+#: build/admin.js:125
+msgid "For example: Black Friday"
+msgstr ""
+
+#. translators: 1: characters used, 2: maximum characters.
+#: build/admin.js:126
+msgid "%1$d of %2$d characters"
+msgstr ""
+
+#: build/admin.js:126
+msgid "Context"
+msgstr ""
+
+#: build/admin.js:126
+msgid "Optional"
+msgstr ""
+
+#: build/admin.js:126
+msgid "When and how to translate this term."
+msgstr ""
+
+#: build/admin.js:126
+msgid "For example: Keep it in English. It is the name of our yearly sale."
+msgstr ""
+
+#: build/admin.js:126
+msgid "Apply context to"
+msgstr ""
+
+#: build/admin.js:126
+msgid "What are categories?"
+msgstr ""
+
+#: build/admin.js:126
+msgid "Filter categories"
+msgstr ""
+
+#: build/admin.js:126
+msgid "No categories available"
+msgstr ""
+
+#: build/admin.js:127
+msgid "Save"
+msgstr ""
+
+#: build/admin.js:127
+msgid "About categories"
+msgstr ""
+
+#: build/admin.js:127
+msgid "When to use them"
+msgstr ""
+
+#: build/admin.js:127
+msgid "How to create one"
+msgstr ""
+
+#: build/admin.js:128
+msgid "No scan has run yet."
+msgstr ""
+
+#: build/admin.js:128
+msgid "The scan is queued and starts in a moment."
+msgstr ""
+
+#. translators: 1: Number of candidate terms, 2: Number of stored translations.
+#: build/admin.js:130
+msgid "Reviewing %1$d terms found in %2$d translations."
+msgstr ""
+
+#. translators: %d: Number of stored translations.
+#: build/admin.js:132
+msgid "Reading %d stored translations for repeated terms and names."
+msgstr ""
+
+#: build/admin.js:132
+msgid "Reading your stored translations."
+msgstr ""
+
+#. translators: 1: number of stored translations, 2: number of eligible terms.
+#: build/admin.js:134
+msgid "The scan read %1$d translations and proposed %2$d terms."
+msgstr ""
+
+#: build/admin.js:134
+msgid "The scan could not finish. Scan again in a minute."
+msgstr ""
+
+#: build/admin.js:134
+msgid "A translation may need correcting"
+msgstr ""
+
+#: build/admin.js:134
+msgid "Translations use different terms"
+msgstr ""
+
+#: build/admin.js:134
+msgid "The term was left untranslated"
+msgstr ""
+
+#: build/admin.js:134
+msgid "The translation needs more context"
+msgstr ""
+
+#: build/admin.js:134
+msgid "The term is translated consistently"
+msgstr ""
+
+#. translators: %s: suggested term.
+#: build/admin.js:135
+msgid "Details for %s"
+msgstr ""
+
+#: build/admin.js:135
+msgid "Details"
+msgstr ""
+
+#: build/admin.js:135
+msgid "How sure the review is that this term needs your decision"
+msgstr ""
+
+#. translators: %s: confidence percentage, including the percent sign.
+#: build/admin.js:136
+msgid "%s sure"
+msgstr ""
+
+#: build/admin.js:136
+msgid "Restore suggestion"
+msgstr ""
+
+#. translators: %s: Target language name.
+#: build/admin.js:137
+msgid "Restore %s"
+msgstr ""
+
+#. translators: %s: suggested term.
+#: build/admin.js:138
+#: build/admin.js:139
+msgid "Dismiss %s"
+msgstr ""
+
+#: build/admin.js:139
+msgid "Skip this scan"
+msgstr ""
+
+#: build/admin.js:139
+#: build/admin.js:147
+msgid "Never suggest on this site"
+msgstr ""
+
+#: build/admin.js:139
+msgid "Not seen in any translation yet."
+msgstr ""
+
+#: build/admin.js:139
+msgid "not seen yet"
+msgstr ""
+
+#. translators: %s: Proposed translation of the candidate term.
+#: build/admin.js:140
+msgid "proposed %s"
+msgstr ""
+
+#: build/admin.js:140
+msgid "Dismissed"
+msgstr ""
+
+#: build/admin.js:140
+msgid "open page"
+msgstr ""
+
+#. translators: %d: Total number of occurrences of the candidate term.
+#: build/admin.js:141
+msgid "Show all %d occurrences"
+msgstr ""
+
+#. translators: 1: current page, 2: total pages, 3: total suggestions.
+#: build/admin.js:142
+msgid "Page %1$d of %2$d (%3$d suggestions)"
+msgstr ""
+
+#: build/admin.js:142
+msgid "Dismissed suggestions pages"
+msgstr ""
+
+#: build/admin.js:142
+msgid "Suggested terms pages"
+msgstr ""
+
+#: build/admin.js:142
+msgid "Previous page of dismissed suggestions"
+msgstr ""
+
+#: build/admin.js:142
+msgid "Previous page of suggested terms"
+msgstr ""
+
+#: build/admin.js:142
+msgid "Next page of dismissed suggestions"
+msgstr ""
+
+#: build/admin.js:142
+msgid "Next page of suggested terms"
+msgstr ""
+
+#. translators: %d: number of terms added.
+#: build/admin.js:143
+msgid "%d term was added to the Lexicon."
+msgid_plural "%d terms were added to the Lexicon."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of suggestions dismissed.
+#: build/admin.js:144
+msgid "%d suggestion was dismissed."
+msgid_plural "%d suggestions were dismissed."
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:144
+msgid "A scan ran for this site within the hour. Try again later."
+msgstr ""
+
+#. translators: %d: minutes until another scan is available.
+#: build/admin.js:145
+msgid "You can scan again in about %d minute."
+msgid_plural "You can scan again in about %d minutes."
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:145
+msgid "The scan could not be started. Try again in a minute."
+msgstr ""
+
+#: build/admin.js:145
+msgid "That change did not reach the service. Try again."
+msgstr ""
+
+#: build/admin.js:145
+msgid "Suggestions could not be loaded. Try again."
+msgstr ""
+
+#: build/admin.js:145
+msgid "Suggested terms"
+msgstr ""
+
+#: build/admin.js:145
+msgid "Review suggested names and terms before adding them. Adding a term changes nothing until you retranslate."
+msgstr ""
+
+#: build/admin.js:145
+msgid "Find suggestions"
+msgstr ""
+
+#: build/admin.js:145
+msgid "Loading suggestions…"
+msgstr ""
+
+#. translators: %d: number of suggestions.
+#: build/admin.js:146
+msgid "%d suggestion to review."
+msgid_plural "%d suggestions to review."
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/admin.js:146
+msgid "Nothing waits for your decision."
+msgstr ""
+
+#. translators: %d: number of selected terms.
+#: build/admin.js:147
+msgid "Add selected (%d)"
+msgstr ""
+
+#: build/admin.js:147
+msgid "Dismiss selected"
+msgstr ""
+
+#: build/admin.js:147
+msgid "Hide dismissed suggestions"
+msgstr ""
+
+#: build/admin.js:147
+msgid "Dismissed suggestions"
+msgstr ""
+
+#: build/admin.js:147
+msgid "suggested terms"
+msgstr ""
+
+#: build/admin.js:149
+msgid "%s pages are being translated again with the current terms."
+msgstr ""
+
+#: build/admin.js:149
+msgid "Every translated page already uses the current terms."
+msgstr ""
+
+#. translators: 1: current page, 2: total pages, 3: total terms.
+#: build/admin.js:150
+msgid "Page %1$d of %2$d (%3$d terms)"
+msgstr ""
+
+#: build/admin.js:150
+msgid "Manage the lexicon of your website"
+msgstr ""
+
+#. translators: 1: number of pages, 2: language names, 3: the quota sentence.
+#: build/admin.js:151
+msgid "%1$s pages in %2$s were translated before the latest lexicon change. %3$s"
+msgstr ""
+
+#: build/admin.js:151
+msgid "Retranslate with the current terms?"
+msgstr ""
+
+#: build/admin.js:151
+msgid "Retranslate with current terms"
+msgstr ""
+
+#. translators: 1: number of pages, 2: language names.
+#: build/admin.js:152
+msgid "%1$s translated pages in %2$s still use the previous terms. New visits keep the stored translation until you retranslate."
+msgstr ""
+
+#. translators: %s: lexicon term.
+#: build/admin.js:154
+msgid "Delete the term '%s'?"
+msgstr ""
+
+#: build/admin.js:154
+msgid "This removes the term and its translations from your lexicon."
+msgstr ""
+
+#: build/admin.js:154
+msgid "Terms could not be loaded. Try again."
+msgstr ""
+
+#: build/admin.js:154
+msgid "Lexicon terms pages"
+msgstr ""
+
+#: build/admin.js:154
+msgid "Previous page of lexicon terms"
+msgstr ""
+
+#: build/admin.js:154
+msgid "Next page of lexicon terms"
+msgstr ""
+
+#: build/admin.js:154
+msgid "Basic"
+msgstr ""
+
+#: build/admin.js:154
+msgid "Included in TranslateWP Free. Each language version has its own preferred page address for search engines. This helps them avoid treating translations as duplicate pages."
+msgstr ""
+
+#: build/admin.js:154
+msgid "On: tells search engines which pages are translations of the same content, so they can choose the right language."
+msgstr ""
+
+#: build/admin.js:154
+msgid "Off: TranslateWP does not add language links to your pages."
+msgstr ""
+
+#: build/admin.js:154
+msgid "On: suggests your default-language page when there is no page matching the searcher's language."
+msgstr ""
+
+#: build/admin.js:154
+msgid "Off: TranslateWP adds no fallback language link."
+msgstr ""
+
+#: build/admin.js:154
+msgid "Translated sitemaps"
+msgstr ""
+
+#: build/admin.js:154
+msgid "Translated titles and meta descriptions"
+msgstr ""
+
+#: build/admin.js:154
+msgid "Open Graph tags"
+msgstr ""
+
+#: build/admin.js:154
+msgid "Structured data"
+msgstr ""
+
+#: build/admin.js:154
+msgid "IndexNow"
+msgstr ""
+
+#: build/admin.js:154
+msgid "Translated RSS feeds and language headers"
+msgstr ""
+
+#: build/admin.js:154
+msgid "AI crawler controls"
+msgstr ""
+
+#: build/admin.js:154
+msgid "llms.txt"
+msgstr ""
+
+#: build/admin.js:154
+msgid "AI alt text"
+msgstr ""
+
+#: build/admin.js:154
+msgid "How search engines and AI answer services such as ChatGPT and Perplexity see every language of your site."
+msgstr ""
+
+#: build/admin.js:154
+msgid "TranslateWP Pro"
+msgstr ""
+
+#: build/admin.js:154
+msgid "Your TranslateWP Pro addon does not include SEO Tools yet. Update it from your Plugins screen when a new version is available."
+msgstr ""
+
+#: build/admin.js:154
+msgid "Upgrade to TranslateWP Pro for the complete SEO suite in every language:"
+msgstr ""
+
+#: build/admin.js:154
+msgid "Use %s"
+msgstr ""
+
+#: build/admin.js:154
+msgid "Choose another slug"
+msgstr ""
+
+#: build/admin.js:154
+#: build/network-admin.js:21
+msgid "Thanks, your feedback was sent."
+msgstr ""
+
+#: build/admin.js:154
+#: build/network-admin.js:21
+msgid "Feedback could not be sent. Try again in a moment."
+msgstr ""
+
+#: build/admin.js:154
+#: build/network-admin.js:21
+msgid "Help shape TranslateWP"
+msgstr ""
+
+#: build/admin.js:154
+#: build/network-admin.js:21
+msgid "Share what is working, what is unclear, or what you need next."
+msgstr ""
+
+#: build/admin.js:154
+#: build/network-admin.js:21
+msgid "Tell us what would make TranslateWP better"
+msgstr ""
+
+#: build/admin.js:154
+#: build/network-admin.js:21
+msgid "Sending…"
+msgstr ""
+
+#: build/admin.js:154
+#: build/network-admin.js:21
+msgid "Send feedback"
+msgstr ""
+
+#: build/admin.js:154
+#: build/admin.js:157
+msgid "Support report"
+msgstr ""
+
+#: build/admin.js:154
+msgid "Copy support report"
+msgstr ""
+
+#. translators: %s: reply email address.
+#: build/admin.js:155
+msgid "Reply to: %s"
+msgstr ""
+
+#: build/admin.js:155
+msgid "Open a support ticket"
+msgstr ""
+
+#. translators: %s: the email address the answer goes to.
+#: build/admin.js:156
+msgid "Sent. We answer by email, to %s."
+msgstr ""
+
+#: build/admin.js:156
+msgid "the address of your WordPress account"
+msgstr ""
+
+#: build/admin.js:156
+msgid "This site could not send email, so your mail app opened with the request ready to send to"
+msgstr ""
+
+#: build/admin.js:156
+msgid "Name"
+msgstr ""
+
+#: build/admin.js:156
+msgid "Reply to"
+msgstr ""
+
+#: build/admin.js:156
+msgid "Enter an email address we can answer."
+msgstr ""
+
+#: build/admin.js:156
+msgid "We answer here. Change it if you want the reply somewhere else."
+msgstr ""
+
+#: build/admin.js:156
+msgid "How can we help you?"
+msgstr ""
+
+#: build/admin.js:156
+msgid "The support report below is attached to your message."
+msgstr ""
+
+#. translators: %s: site host.
+#: build/admin.js:157
+msgid "[TranslateWP] Support request from %s"
+msgstr ""
+
+#: build/admin.js:157
+msgid "Send"
+msgstr ""
+
+#: build/admin.js:157
+msgid "Need a hand?"
+msgstr ""
+
+#: build/admin.js:157
+msgid "Tell us what happened and we answer by email. The support report goes with your message."
+msgstr ""
+
+#: build/admin.js:157
+msgid "Open a ticket"
+msgstr ""
+
+#: build/admin.js:157
+msgid "support tickets"
+msgstr ""
+
+#: build/admin.js:157
+msgid "What the team needs to look into a problem: versions, settings, the environment and the latest plugin events. No visitor data is included. Click the box to select everything."
+msgstr ""
+
+#: build/admin.js:157
+msgid "The report could not be built."
+msgstr ""
+
+#: build/admin.js:157
+#: build/setup.js:8
+msgid "Translate the site again"
+msgstr ""
+
+#: build/admin.js:157
+msgid "Loading"
+msgstr ""
+
+#: build/admin.js:157
+msgid "The TranslateWP settings could not be loaded from this site."
+msgstr ""
+
+#: build/admin.js:157
+msgid "These settings were changed in another tab. Reload to see the latest; your changes here are kept until you do."
+msgstr ""
+
+#: build/admin.js:157
+msgid "Reload settings"
+msgstr ""
+
+#: build/admin.js:158
+msgid "Your change could not be saved. %s"
+msgstr ""
+
+#: build/admin.js:158
+msgid "Your change could not be saved."
+msgstr ""
+
+#: build/admin.js:158
+msgid "Saved"
+msgstr ""
+
+#: build/editor.js:1
+msgid "Convert to language switcher"
+msgstr ""
+
+#: build/network-admin.js:11
+msgid "locked"
+msgstr ""
+
+#: build/network-admin.js:11
+msgid "set by the subsite"
+msgstr ""
+
+#: build/network-admin.js:11
+msgid "network default"
+msgstr ""
+
+#. translators: %s: a choice only TranslateWP Pro offers, such as "Side tab".
+#: build/network-admin.js:12
+msgid "%s (Pro)"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "No role ticked shows translations to everyone."
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "days"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Who sets these settings"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Locked"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Every subsite uses the network value and cannot change it."
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Network default"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Subsites start from the network value and may change it."
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Set by each subsite"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Each subsite sets its own value."
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Save scope"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Network value"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Apply to"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Every subsite"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Chosen subsites"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Apply %s to every subsite?"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Every subsite takes this value, replacing its own."
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Apply to every subsite"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Save value"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Exceptions for chosen subsites"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "No exceptions. Every subsite follows the choice above."
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Unlock for chosen subsites"
+msgstr ""
+
+#: build/network-admin.js:12
+msgid "Lock for chosen subsites"
+msgstr ""
+
+#. translators: %s: settings group name
+#: build/network-admin.js:14
+msgid "Clear every exception for %s?"
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "Every subsite goes back to the choice above."
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "Clear exceptions"
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "Settings scope"
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "Choose who sets each group of settings, set the network value, and make exceptions for chosen subsites."
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "Settings scope saved."
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "That change could not be saved. Check the values and try again."
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "The switcher position now applies to every subsite."
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "Drag the switcher on the main site first; there is no position to apply yet."
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "Applying the switcher position to every subsite needs TranslateWP Pro."
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "Locked for every subsite."
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "Switcher position"
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "Every subsite takes the floating switcher position you dragged into place on the main site."
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "Apply the main site position"
+msgstr ""
+
+#: build/network-admin.js:14
+msgid "Switcher position for every subsite"
+msgstr ""
+
+#: build/network-admin.js:15
+msgid "%s: reconnected, translations kept"
+msgstr ""
+
+#: build/network-admin.js:16
+msgid "%s: connected"
+msgstr ""
+
+#: build/network-admin.js:16
+msgid "%1$s: not connected. %2$s"
+msgstr ""
+
+#: build/network-admin.js:17
+msgid "Connection finished"
+msgstr ""
+
+#: build/network-admin.js:17
+msgid "Try again for %s"
+msgstr ""
+
+#: build/network-admin.js:17
+msgid "This network is connected."
+msgstr ""
+
+#: build/network-admin.js:17
+msgid "Connect once to register every subsite under the same account."
+msgstr ""
+
+#: build/network-admin.js:17
+msgid "Reconnect all sites"
+msgstr ""
+
+#: build/network-admin.js:17
+msgid "Connect all sites"
+msgstr ""
+
+#: build/network-admin.js:17
+msgid "Connect a subsite"
+msgstr ""
+
+#: build/network-admin.js:17
+msgid "Choose the subsite to connect. The other subsites stay as they are."
+msgstr ""
+
+#: build/network-admin.js:17
+#: build/setup.js:8
+msgid "Connect"
+msgstr ""
+
+#: build/network-admin.js:21
+msgid "Network at a glance"
+msgstr ""
+
+#: build/network-admin.js:21
+msgid "Subsites"
+msgstr ""
+
+#: build/network-admin.js:21
+msgid "connected"
+msgstr ""
+
+#: build/network-admin.js:21
+msgid "setup complete"
+msgstr ""
+
+#. translators: %s: subsite names.
+#: build/network-admin.js:22
+msgid "Setup is still open on %s."
+msgid_plural "Setup is still open on: %s."
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/network-admin.js:22
+msgid "Manage sites"
+msgstr ""
+
+#: build/network-admin.js:22
+msgid "Languages in use"
+msgstr ""
+
+#: build/network-admin.js:22
+msgid "No subsite has chosen its languages yet."
+msgstr ""
+
+#. translators: %d: number of subsites.
+#: build/network-admin.js:23
+msgid "%d subsite"
+msgid_plural "%d subsites"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/network-admin.js:23
+msgid "Network settings"
+msgstr ""
+
+#: build/network-admin.js:23
+msgid "Manage TranslateWP across every subsite in this network."
+msgstr ""
+
+#: build/network-admin.js:23
+msgid "Sites"
+msgstr ""
+
+#: build/network-admin.js:23
+msgid "Connection, setup, languages, and direct controls for every site."
+msgstr ""
+
+#: build/network-admin.js:23
+msgid "Site"
+msgstr ""
+
+#: build/network-admin.js:23
+msgid "ID"
+msgstr ""
+
+#: build/network-admin.js:23
+msgid "Setup"
+msgstr ""
+
+#: build/network-admin.js:23
+msgid "Manage"
+msgstr ""
+
+#: build/network-admin.js:23
+msgid "Connected"
+msgstr ""
+
+#: build/network-admin.js:23
+msgid "Complete"
+msgstr ""
+
+#: build/network-admin.js:23
+msgid "None yet"
+msgstr ""
+
+#: build/setup.js:1
+msgid "The language your content is written in. Every translation is made from it."
+msgstr ""
+
+#: build/setup.js:1
+msgid "Change"
+msgstr ""
+
+#: build/setup.js:8
+msgid "Reading the site again replaces the context, style and tone, and the site is translated again with them."
+msgstr ""
+
+#: build/setup.js:8
+msgid "Your new context is used from now on, and the site is translated again with it."
+msgstr ""
+
+#: build/setup.js:8
+msgid "Your new style or tone is used from now on, and the site is translated again with it."
+msgstr ""
+
+#: build/setup.js:8
+msgid "Read again and retranslate"
+msgstr ""
+
+#: build/setup.js:8
+msgid "Finish and retranslate"
+msgstr ""
+
+#: build/setup.js:8
+msgid "Your choices could not be saved. Try again."
+msgstr ""
+
+#: build/setup.js:8
+#: build/setup.js:35
+msgid "Read your site"
+msgstr ""
+
+#: build/setup.js:8
+msgid "Pro could not be installed. Try again, or finish without Pro and install it from the Dashboard."
+msgstr ""
+
+#: build/setup.js:8
+msgid "Pro could not be activated. Try again, or finish without Pro and activate it from the Dashboard."
+msgstr ""
+
+#: build/setup.js:8
+msgid "TranslateWP setup"
+msgstr ""
+
+#: build/setup.js:8
+msgid "Close setup wizard"
+msgstr ""
+
+#. translators: 1: current step number, 2: total number of steps
+#: build/setup.js:9
+msgid "Step %1$d of %2$d"
+msgstr ""
+
+#: build/setup.js:9
+msgid "Setup steps"
+msgstr ""
+
+#: build/setup.js:12
+msgid "See your homepage translated"
+msgstr ""
+
+#: build/setup.js:13
+msgid "See your homepage in %s"
+msgstr ""
+
+#: build/setup.js:14
+msgid "%1$s: translating, %2$d%% ready"
+msgstr ""
+
+#: build/setup.js:16
+msgid "Finish"
+msgstr ""
+
+#: build/setup.js:16
+#: build/setup.js:22
+msgid "Connect your site"
+msgstr ""
+
+#: build/setup.js:17
+msgid "No translation languages added yet."
+msgstr ""
+
+#. translators: %d: number of target languages the site will be translated into
+#: build/setup.js:18
+msgid "%d translation language active."
+msgid_plural "%d translation languages active."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: 1: number of pages, 2: number of languages, 3: usage sentence
+#: build/setup.js:19
+msgid "Translating %1$s into %2$s. %3$s"
+msgstr ""
+
+#: build/setup.js:21
+msgid "Suggested"
+msgstr ""
+
+#. translators: %s: language name
+#: build/setup.js:22
+msgid "Add %s"
+msgstr ""
+
+#: build/setup.js:22
+msgid "Selected"
+msgstr ""
+
+#: build/setup.js:22
+msgid "Click “Connect your site”, then sign in or create an account"
+msgstr ""
+
+#: build/setup.js:22
+msgid "Approve and connect this site to your account"
+msgstr ""
+
+#: build/setup.js:22
+msgid "Return here and continue setting up translations"
+msgstr ""
+
+#: build/setup.js:22
+msgid "Your TranslateWP account holds the settings and usage of every site you connect. Connecting takes a minute."
+msgstr ""
+
+#. translators: %d: step number.
+#: build/setup.js:23
+msgid "Step %d: "
+msgstr ""
+
+#: build/setup.js:23
+msgid "Connecting your site means you agree to the service terms and the privacy policy."
+msgstr ""
+
+#: build/setup.js:23
+msgid "Service terms"
+msgstr ""
+
+#: build/setup.js:23
+msgid "Privacy policy"
+msgstr ""
+
+#. translators: 1: number of minutes, 2: number of seconds.
+#: build/setup.js:24
+msgid "%1$d min %2$d s"
+msgstr ""
+
+#. translators: 1: "N pages", 2: "N languages", 3: elapsed time, e.g. "2 min 45 s".
+#: build/setup.js:25
+msgid "%1$s translated into %2$s in %3$s"
+msgstr ""
+
+#: build/setup.js:25
+msgid "%s week"
+msgid_plural "%s weeks"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/setup.js:25
+msgid "%d day"
+msgid_plural "%d days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/setup.js:25
+msgid "%d hour"
+msgid_plural "%d hours"
+msgstr[0] ""
+msgstr[1] ""
+
+#: build/setup.js:25
+msgid "%1$s, %2$s and %3$s"
+msgstr ""
+
+#: build/setup.js:25
+msgid "%1$s and %2$s"
+msgstr ""
+
+#. translators: %s: time saved, e.g. "4 weeks, 2 days and 4 hours".
+#: build/setup.js:26
+msgid "You saved about %s."
+msgstr ""
+
+#: build/setup.js:26
+msgid "Translation progress"
+msgstr ""
+
+#. translators: 1: language name, 2: language state
+#: build/setup.js:27
+msgid "%1$s: %2$s"
+msgstr ""
+
+#: build/setup.js:27
+msgid "ready"
+msgstr ""
+
+#: build/setup.js:27
+msgid "translating"
+msgstr ""
+
+#: build/setup.js:27
+msgid "queued"
+msgstr ""
+
+#: build/setup.js:27
+msgid "No translation languages selected."
+msgstr ""
+
+#: build/setup.js:27
+msgid "Your translations are ready"
+msgstr ""
+
+#: build/setup.js:27
+msgid "Almost there"
+msgstr ""
+
+#: build/setup.js:27
+msgid "Your translations are processing in the background"
+msgstr ""
+
+#. translators: 1: page translations ready, 2: page translations in total, 3: elapsed time, 4: "N pages in M languages".
+#: build/setup.js:29
+msgid "%1$d of %2$d page translations ready after %3$s (%4$s)"
+msgstr ""
+
+#. translators: %s: translator time, e.g. "1 week, 3 days and 4 hours".
+#: build/setup.js:30
+msgid "A translator would need about %s for those."
+msgstr ""
+
+#: build/setup.js:30
+msgid "You can finish setup now."
+msgstr ""
+
+#: build/setup.js:30
+msgid "The Indexing tab on the Dashboard lists every page and its translations."
+msgstr ""
+
+#: build/setup.js:30
+msgid "The Indexing tab on the Dashboard shows progress for every page. Translation time depends on how much content your site has."
+msgstr ""
+
+#: build/setup.js:30
+msgid "Install Pro and finish"
+msgstr ""
+
+#: build/setup.js:30
+msgid "Activate Pro and finish"
+msgstr ""
+
+#: build/setup.js:30
+msgid "Install Pro and finish adds it to this site and completes setup in one step."
+msgstr ""
+
+#: build/setup.js:30
+msgid "It is installed on this site but not active. Activate Pro and finish turns it on and completes setup in one step."
+msgstr ""
+
+#: build/setup.js:30
+msgid "Auto-translate based on the visitor's browser language"
+msgstr ""
+
+#. translators: 1: pages read, 2: segments found.
+#: build/setup.js:34
+msgid "Done. %1$d pages read, %2$d text segments found."
+msgstr ""
+
+#. translators: 1: pages read so far, 2: pages to read, 3: segments found, 4: seconds elapsed, with one decimal.
+#: build/setup.js:35
+msgid "Reading page %1$d of %2$d, found %3$d text segments in %4$s sec"
+msgstr ""
+
+#: build/setup.js:35
+msgid "Scan again"
+msgstr ""
+
+#: build/setup.js:35
+msgid "Read your site and propose its context, style and tone."
+msgstr ""
+
+#: build/setup.js:35
+msgid "Preparing site context"
+msgstr ""
+
+#. translators: %d: pages that could not be read.
+#: build/setup.js:36
+msgid "%d pages could not be read from this browser. They are read again later; you can continue."
+msgstr ""
+
+#: build/setup.js:36
+msgid "The site could not be read. Reload this page and try again."
+msgstr ""
+
+#: build/setup.js:36
+msgid "Write context"
+msgstr ""
+
+#: build/setup.js:44
+msgid "How your translations read. Reading your site proposed the choice below; change it if another fits better."
+msgstr ""
+
+#: build/setup.js:44
+msgid "Style"
+msgstr ""
+
+#: build/translatewp.js:5
+msgid "TranslateWP is disconnected."
+msgstr ""
+
+#: build/translatewp.js:5
+msgid "TranslateWP is not set up yet."
+msgstr ""
+
+#: build/translatewp.js:5
+msgid "Reconnect"
+msgstr ""
+
+#: build/translatewp.js:5
+msgid "Finish setup"
 msgstr ""

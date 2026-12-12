@@ -98,7 +98,7 @@ describe('the completion summary line', () =>
         const summary = container.querySelector('[data-completion-summary]');
         expect(summary?.textContent).toContain('2 pages translated into 2 languages in 2 min 45 s');
         // 2 pages x 2 languages x 2.5 h = 10 working hours.
-        expect(container.querySelector('[data-completion-comparison]')?.textContent).toBe('A translator would need about 1 day and 2 hours for the same work; you saved about 1 day and 2 hours.');
+        expect(container.querySelector('[data-completion-comparison]')?.textContent).toBe('You saved about 1 day and 2 hours.');
     });
 
     it('keeps the run duration on a later visit instead of the time since the languages were saved', async () =>
@@ -125,17 +125,16 @@ describe('the completion summary line', () =>
     });
 });
 
-import { formatWorkingTime, humanComparisonText } from '@/apps/setup/hooks/completionSummary';
+import { formatWorkingTime, timeSavedText } from '@/apps/setup/hooks/completionSummary';
 
 describe('the human comparison', () =>
 {
     test('estimates a translator at 2.5 hours per page per language, in working weeks, days and hours', () =>
     {
-        // 27 pages x 5 languages x 2.5 h = 337.5, about 338 h = 8 weeks, 2 days and 2 hours;
-        // less the 3 minutes the run took, 337.45, about 337 h saved.
-        expect(humanComparisonText({ pages: 27, languages: 5, elapsedMs: 172_000 })).toBe('A translator would need about 8 weeks, 2 days and 2 hours for the same work; you saved about 8 weeks, 2 days and 1 hour.');
-        expect(humanComparisonText({ pages: 2, languages: 1, elapsedMs: 60_000 })).toBe('A translator would need about 5 hours for the same work; you saved about 5 hours.');
-        expect(humanComparisonText({ pages: 0, languages: 3, elapsedMs: 1000 })).toBe('');
+        // 27 pages x 5 languages x 2.5 h = 337.5, about 338 h = 8 weeks, 2 days and 2 hours.
+        expect(timeSavedText({ pages: 27, languages: 5 })).toBe('You saved about 8 weeks, 2 days and 2 hours.');
+        expect(timeSavedText({ pages: 2, languages: 1 })).toBe('You saved about 5 hours.');
+        expect(timeSavedText({ pages: 0, languages: 3 })).toBe('');
     });
 
     test.each([
