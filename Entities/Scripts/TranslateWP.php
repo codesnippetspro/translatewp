@@ -156,6 +156,7 @@ class TranslateWP extends Script {
 						'page_placement'  => SwitcherPlacement::page_placement( get_queried_object_id() ),
 						// The translation language the address names, '' on a plain address.
 						'requested_locale' => LanguageUrl::requested_locale(),
+						'personal'         => \TranslateWP\Components\PersonalRequest::current(),
 						'orbital'          => (bool) ( ProEligibility::cached()['entitled'] ?? false ),
 						'can_administer'   => \TranslateWP\Components\Access::can_administer(),
 						// The site name as document titles print it.
@@ -177,7 +178,7 @@ class TranslateWP extends Script {
                 ),
 				'options'   => $this->get_frontend_options(),
 				'settingsUrl' => \TranslateWP\Components\Access::can( \TranslateWP\Components\Access::SETTINGS ) ? admin_url( 'admin.php?page=translatewp-settings#switcher' ) : '',
-			] + self::manager_flags(),
+			] + self::page_manager_flags(),
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
         ) . ';';
     }
@@ -226,9 +227,21 @@ class TranslateWP extends Script {
         ];
     }
 
+    private static function page_manager_flags(): array {
+        $flags = self::manager_flags();
+        if ( \TranslateWP\Components\PersonalRequest::shop_screen() ) {
+            return [
+                'can'       => array_fill_keys( array_keys( $flags['can'] ), false ),
+                'canManage' => false,
+            ];
+        }
+
+        return $flags;
+    }
+
     /** Edit mode opens for editing, retranslating or the switcher settings. */
     private static function opens_edit_mode(): bool {
-        $flags = self::manager_flags()['can'];
+        $flags = self::page_manager_flags()['can'];
 
         return $flags['edit'] || $flags['retranslate'] || $flags['settings'];
     }
