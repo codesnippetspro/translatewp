@@ -1,4 +1,5 @@
 import { EntryType, type EntryTypeValue } from '@/shared/lib/translations/constants';
+import { withSourceEdges } from '@/shared/lib/translations/translationWhitespace';
 
 /**
  * Represents a single extractable / translatable unit from the DOM.
@@ -50,7 +51,7 @@ export class TranslatableEntry
             type:           this.type,
             node:           this.node,
             attributeName:  this.attributeName,
-            value:          translatedValue,
+            value:          withSourceEdges(this.value, translatedValue),
         });
     }
 

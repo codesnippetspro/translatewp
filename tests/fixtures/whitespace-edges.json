@@ -1,0 +1,13 @@
+{
+    "cases": [
+        { "source": "Hello", "translation": "Bonjour", "expected": "Bonjour" },
+        { "source": "  Hello\n", "translation": "Bonjour", "expected": "  Bonjour\n" },
+        { "source": "Hello", "translation": "  Bonjour \n", "expected": "Bonjour" },
+        { "source": " Hello ", "translation": "\tBonjour\t", "expected": " Bonjour " },
+        { "source": "\u00a0Hello\u2003", "translation": "Bonjour", "expected": "\u00a0Bonjour\u2003" },
+        { "source": "Hello", "translation": "\u00a0Bonjour\u2003", "expected": "Bonjour" },
+        { "source": "\u00a0Hello\u2003", "translation": "\u00a0Hello\u2003", "expected": "\u00a0Hello\u2003" },
+        { "source": "Hello\n\nworld", "translation": "Bonjour\n\nle monde", "expected": "Bonjour\n\nle monde" },
+        { "source": " \n Hello", "translation": "Bonjour ", "expected": " \n Bonjour" }
+    ]
+}
