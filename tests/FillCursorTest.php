@@ -47,6 +47,9 @@ function fc_site( array $languages, array $pages, bool $fill = true ): IndexQueu
 	}
 	EngineLock::$clock = static fn(): int => 1800000000;
 	EngineSwitch::called();
+	update_option( IndexQueue::ROW_KEYS_OPTION, '1' );
+	$GLOBALS['wp_test_permalink_cold'] = [];
+	$GLOBALS['wp_test_permalink_cost'] = 0;
 	$queue              = new IndexQueue();
 	DemandReads::$queue = $queue;
 	if ( $fill ) {
@@ -398,6 +401,79 @@ fc_check( [] === array_filter( DemandReads::ledger( true )['entries'], static fn
 fc_finish( $queue );
 fc_check( count( fc_fill_pushes() ) <= FillCursor::FRONTIER_MAX, 'once they are read, the fill rows stay within the frontier: ' . count( fc_fill_pushes() ) );
 
+// --- A failed source read holds the report when failed pages do not count as finished ---
+foreach ( [ true, false ] as $failed_counts ) {
+	$queue = fc_site( [ 'fr' ], [ 41 => '2026-12-01 10:00:00', 42 => '2026-12-01 09:00:00' ] );
+	FillCursor::observe( array_replace( FC_SETTINGS, [ 'finishedCountsFailed' => $failed_counts ] ) );
+	FillCursor::step( $queue, fc_indexer( $queue ) );
+	fc_read( $queue, 41 );
+	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $post ) {
+		if ( 'fill' === ( $post['meta_input']['_twp_purpose'] ?? '' ) ) {
+			$queue->claim_rows( [ (int) $post['ID'] ] );
+			$queue->complete( (int) $post['ID'] );
+		}
+	}
+	$queue->fail_engine_extract( (int) $queue->read_row_id( 'page', 42 ), [ 'attempts' => 3, 'reason' => 'read_failed' ] );
+	fc_check( $failed_counts !== FillCursor::holds_completion( $queue, 'fr', $queue->counts()['fr'] ), "a dead source read with failures counted: $failed_counts" );
+	fc_check( ( $failed_counts ? [ 'fr' ] : [] ) === fc_reported( $queue ), "and the report follows it, failures counted: $failed_counts" );
+}
+
+// --- Before the queue's rows all carry their names, the fill waits: a read made by an earlier version is not read again ---
+$queue = fc_site( [ 'fr', 'de' ], [ 51 => '2026-12-01 10:00:00' ], false );
+$queue->enqueue_read( [ [ 'object_type' => 'page', 'object_id' => 51, 'url' => 'https://example.com/p51/', 'page_title' => 'P', 'priority' => 100 ] ] );
+$legacy = (int) $queue->read_row_id( 'page', 51 );
+$queue->claim_rows( [ $legacy ], IndexQueue::STAGE_EXTRACT );
+$queue->append_extraction( $legacy, [ [ 'groupId' => 'legacy-51', 'markerPayload' => '⟪item_0001⟫Text 51', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ], true );
+update_post_meta( $legacy, '_twp_updated_at', strtotime( '2026-12-30 00:00:00 UTC' ) );
+foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $index => $post ) {
+	if ( (int) $post['ID'] === $legacy ) {
+		$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $index ]['post_name'] = '';
+	}
+}
+delete_option( IndexQueue::ROW_KEYS_OPTION );
+FillCursor::observe( FC_SETTINGS );
+fc_check( 0 === FillCursor::step( $queue, fc_indexer( $queue ) ) && [] === fc_fill_reads() && [] === fc_fill_pushes(), 'unnamed rows left: the fill waits' );
+fc_check( FillCursor::walking(), 'and still has its pages to walk' );
+$queue->name_unnamed_rows( 5 );
+fc_check( IndexQueue::row_keys_complete(), 'precondition: the rows are named' );
+fc_check( 2 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'then the read made earlier is used' );
+fc_check( [] === fc_fill_reads() && [ '51:de' => Indexer::PRIORITY_FILL, '51:fr' => Indexer::PRIORITY_FILL ] === fc_fill_pushes(), 'no second read; its languages are filled from it: ' . wp_json_encode( [ fc_fill_reads(), fc_fill_pushes() ] ) );
+
+// --- A step keeps within its query limit when permalinks cost queries, and the walk resumes where it stopped ---
+$queue = fc_site( [ 'fr' ], fc_pages( 120, 500 ) );
+$GLOBALS['wp_test_permalink_cost'] = 3;
+$first = fc_calls( static fn () => FillCursor::step( $queue, fc_indexer( $queue ) ) );
+fc_check( $first <= FillCursor::MAX_QUERIES, "one step stays within the query limit: $first calls" );
+$walked = count( fc_fill_reads() );
+fc_check( $walked > 0 && $walked < 120 && false === fc_pass()['walked'], "it stops part way: $walked pages" );
+for ( $step = 0; $step < 20 && ! fc_pass()['walked']; $step++ ) {
+	$calls = fc_calls( static fn () => FillCursor::step( $queue, fc_indexer( $queue ) ) );
+	fc_check( $calls <= FillCursor::MAX_QUERIES, "every step stays within the query limit: $calls calls" );
+	foreach ( fc_fill_reads() as $id ) {
+		fc_read( $queue, $id );
+	}
+}
+$read_pages = [];
+foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $post ) {
+	if ( '' === ( $post['meta_input']['_twp_language'] ?? null ) ) {
+		$read_pages[] = (int) $post['meta_input']['_twp_object_id'];
+	}
+}
+sort( $read_pages );
+fc_check( range( 500, 619 ) === $read_pages, 'every page is read exactly once across the steps: ' . count( $read_pages ) . ' reads, ' . count( array_unique( $read_pages ) ) . ' pages' );
+
+$queue = fc_site( [ 'fr' ], fc_pages( 120, 700 ) );
+$GLOBALS['wp_test_after_option_read'][ IndexQueue::ROW_KEYS_OPTION ] = static function (): void {
+	for ( $call = 0; $call < 40; $call++ ) {
+		wp_test_db_call();
+	}
+};
+$calls = fc_calls( static fn () => FillCursor::step( $queue, fc_indexer( $queue ) ) );
+fc_check( $calls <= FillCursor::MAX_QUERIES, "queries before the walk count against the step's limit: $calls calls" );
+FillCursor::step( $queue, fc_indexer( $queue ) );
+fc_check( count( fc_fill_reads() ) > 0, 'and the next step walks: ' . count( fc_fill_reads() ) . ' reads' );
+$GLOBALS['wp_test_permalink_cost'] = 0;
+
 // --- A slice costs the same few database calls however many pages it queues ---
 function fc_calls( callable $run ): int {
 	$before = (int) ( $GLOBALS['wp_test_db_calls'] ?? 0 );
@@ -434,7 +510,7 @@ update_post_meta( $dead, '_twp_status', IndexQueue::STATUS_DEAD );
 update_post_meta( $dead, '_twp_stage', IndexQueue::STAGE_EXTRACT );
 FillCursor::observe( FC_SETTINGS );
 $mixed = fc_calls( static fn () => FillCursor::step( $queue, fc_indexer( $queue ) ) );
-fc_check( $mixed <= $small + FillCursor::SLICE_QUERIES, "a slice of new, changed and read pages stays within the slice bound: $mixed calls against $small for new pages only" );
+fc_check( $mixed <= $small + FillCursor::SLICE_WRITE_QUERIES, "a slice of new, changed and read pages stays within the slice bound: $mixed calls against $small for new pages only" );
 $reads = fc_fill_reads();
 sort( $reads );
 fc_check( array_merge( range( 300, 311 ), [ 318 ] ) === $reads, 'new, changed and dead pages are read for the fill: ' . wp_json_encode( $reads ) );

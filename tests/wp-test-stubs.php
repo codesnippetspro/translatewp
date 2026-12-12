@@ -1580,6 +1580,17 @@ function get_post_field( $field, $post_id ) {
 	return '';
 }
 
+function metadata_exists( $meta_type, $object_id, $meta_key ): bool {
+	unset( $meta_type );
+	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+		if ( (int) $post['ID'] === (int) $object_id ) {
+			return array_key_exists( (string) $meta_key, (array) ( $post['meta_input'] ?? [] ) );
+		}
+	}
+
+	return false;
+}
+
 function get_post_meta( $post_id, $key, $single = false ) {
 	unset( $single );
 	$GLOBALS['wp_test_meta_reads'][ (int) $post_id ] = (int) ( $GLOBALS['wp_test_meta_reads'][ (int) $post_id ] ?? 0 ) + 1;
@@ -1747,6 +1758,13 @@ function get_post_type( $post_id ) {
 }
 
 function get_permalink( $post_id ) {
+	// A test can make a page's first permalink cost database calls, as cold term and parent lookups do.
+	if ( ! isset( $GLOBALS['wp_test_permalink_cold'][ (int) $post_id ] ) ) {
+		$GLOBALS['wp_test_permalink_cold'][ (int) $post_id ] = true;
+		for ( $call = 0; $call < (int) ( $GLOBALS['wp_test_permalink_cost'] ?? 0 ); $call++ ) {
+			wp_test_db_call();
+		}
+	}
 	$overrides = $GLOBALS['wp_test_permalinks'] ?? [];
 	if ( array_key_exists( (int) $post_id, $overrides ) ) {
 		return $overrides[ (int) $post_id ];

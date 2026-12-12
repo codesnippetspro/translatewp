@@ -3087,7 +3087,7 @@ class IndexQueue {
 			foreach ( $ids as $post_id ) {
 				$type     = (string) get_post_meta( $post_id, self::META_OBJECT_TYPE, true );
 				$language = (string) get_post_meta( $post_id, self::META_LANGUAGE, true );
-				$key      = '' === $type || '' === $language
+				$key      = '' === $type || ! metadata_exists( 'post', $post_id, self::META_LANGUAGE )
 					? self::ROW_KEY_PREFIX . 'unmatched-' . $post_id
 					: self::row_key( $type, (int) get_post_meta( $post_id, self::META_OBJECT_ID, true ), $language );
 				$this->name_row( $post_id, $key );

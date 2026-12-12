@@ -11,7 +11,10 @@ class FillCursor {
 	public const WALK_PAGES     = 20;
 	public const BUDGET_SECONDS = 2.0;
 	public const MAX_QUERIES    = 50;
-	public const SLICE_QUERIES  = 16;
+	public const SLICE_START_QUERIES = 8;
+	public const SLICE_WRITE_QUERIES = 18;
+	public const PAGE_QUERIES        = 3;
+	public const PARENT_DEPTH        = 3;
 
 	public static function observe( $fill ): void {
 		$state = self::state();
@@ -63,7 +66,7 @@ class FillCursor {
 		if ( null === $pass || ! $pass['walked'] || ! in_array( $language, $pass['languages'], true ) ) {
 			return true;
 		}
-		if ( ! self::settings()['finished_counts_failed'] && $count['dead'] > 0 ) {
+		if ( ! self::settings()['finished_counts_failed'] && ( $count['dead'] > 0 || self::dead_reads( $queue ) > 0 ) ) {
 			return true;
 		}
 
@@ -77,7 +80,9 @@ class FillCursor {
 	public static function step( IndexQueue $queue, Indexer $indexer ): int {
 		global $wpdb;
 
-		if ( ! self::on() ) {
+		$queries = (int) $wpdb->num_queries;
+		$started = microtime( true );
+		if ( ! self::on() || ! IndexQueue::row_keys_complete() ) {
 			return 0;
 		}
 		$languages = Indexer::target_languages( null );
@@ -86,8 +91,6 @@ class FillCursor {
 			return 0;
 		}
 
-		$queries = (int) $wpdb->num_queries;
-		$started = microtime( true );
 		$state   = self::state();
 		$types   = Indexer::indexable_post_types();
 		$pass    = $state['pass'];
@@ -115,19 +118,20 @@ class FillCursor {
 		$frontier = $queue->live_push_rows( Indexer::FILL_PURPOSE ) + $per_page * self::live_reads( $queue );
 		$queued   = 0;
 		$complete = false;
-		while ( ! $complete && microtime( true ) - $started <= self::BUDGET_SECONDS
-			&& (int) $wpdb->num_queries - $queries + self::SLICE_QUERIES <= self::MAX_QUERIES ) {
+		$stopped  = false;
+		while ( ! $complete && ! $stopped && self::room( $queries, $started, self::SLICE_START_QUERIES + self::SLICE_WRITE_QUERIES ) ) {
 			$pages    = self::next_pages( $types, $pass['cursor'] );
 			$complete = count( $pages ) < self::WALK_PAGES;
-			if ( $pages ) {
-				_prime_post_caches( array_column( $pages, 0 ), false, true );
-			}
+			self::prime( array_column( $pages, 0 ) );
 			$slice = [];
-			$full  = false;
 			foreach ( $pages as [ $post_id, $modified ] ) {
+				if ( ! self::room( $queries, $started, self::PAGE_QUERIES + self::SLICE_WRITE_QUERIES ) ) {
+					$stopped = true;
+					break;
+				}
 				if ( self::eligible( $post_id, $state['settings'] ) ) {
 					if ( $frontier + $per_page * ( count( $slice ) + 1 ) > self::FRONTIER_MAX ) {
-						$full = true;
+						$stopped = true;
 						break;
 					}
 					$slice[ $post_id ] = $modified;
@@ -138,18 +142,32 @@ class FillCursor {
 			$added     = self::queue_slice( $queue, $indexer, $slice, $languages );
 			$frontier += $added;
 			$queued   += $added;
-			if ( $full ) {
-				$complete = false;
-				break;
-			}
 		}
-		if ( $complete ) {
+		if ( $complete && ! $stopped ) {
 			$pass['walked'] = true;
 		}
 		$state['pass'] = $pass;
 		self::save( $state );
 
 		return $queued;
+	}
+
+	private static function room( int $queries, float $started, int $reserve ): bool {
+		global $wpdb;
+
+		return microtime( true ) - $started <= self::BUDGET_SECONDS
+			&& (int) $wpdb->num_queries - $queries + $reserve + 1 <= self::MAX_QUERIES;
+	}
+
+	private static function prime( array $ids ): void {
+		for ( $depth = 0; $ids && $depth < self::PARENT_DEPTH; ++$depth ) {
+			_prime_post_caches( $ids, true, true );
+			$ids = array_values( array_unique( array_filter( array_map( static fn ( $id ): int => (int) get_post_field( 'post_parent', (int) $id ), $ids ) ) ) );
+		}
+	}
+
+	private static function dead_reads( IndexQueue $queue ): int {
+		return (int) $queue->engine_extracts( Indexer::FILL_PURPOSE, IndexQueue::STATUS_DEAD, 1, count: true )->found_posts;
 	}
 
 	private static function live_reads( IndexQueue $queue ): int {
@@ -220,8 +238,6 @@ class FillCursor {
 			}
 		}
 
-		$queue->insert_rows( $reads );
-		$queue->reread_rows( $rereads, Indexer::FILL_PURPOSE );
 		$pushes = [];
 		if ( $fan_outs ) {
 			_prime_post_caches( array_keys( $fan_outs ), false, true );
@@ -232,8 +248,10 @@ class FillCursor {
 			foreach ( $indexer->push_rows_for( $pages, Indexer::FILL_PURPOSE ) as $row ) {
 				$pushes[] = $row + [ 'stage' => IndexQueue::STAGE_PUSH ];
 			}
-			$queue->insert_rows( $pushes );
 		}
+		$queue->insert_rows( $reads );
+		$queue->reread_rows( $rereads, Indexer::FILL_PURPOSE );
+		$queue->insert_rows( $pushes );
 
 		return count( $languages ) * ( count( $reads ) + count( $rereads ) ) + count( $pushes );
 	}

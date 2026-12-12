@@ -89,6 +89,7 @@ foreach ( [ 21, 22, 23 ] as $oid ) {
 	);
 }
 $orphan = wp_insert_post( [ 'post_type' => 'twp_index_item', 'post_status' => 'private', 'post_title' => 'x', 'post_name' => 'x', 'meta_input' => [] ] );
+$legacy_read = wp_insert_post( [ 'post_type' => 'twp_index_item', 'post_status' => 'private', 'post_title' => 'page:24:', 'post_name' => '', 'meta_input' => [ '_twp_object_type' => 'page', '_twp_object_id' => 24, '_twp_language' => IndexQueue::READ_LANGUAGE, '_twp_stage' => IndexQueue::STAGE_READ, '_twp_status' => IndexQueue::STATUS_DONE ] ] );
 rk_check( ! IndexQueue::row_keys_complete(), 'a queue with unnamed rows is not complete' );
 $found = (int) rk_miss( $queue, 21, 'de', 'z' );
 rk_check( $found === (int) $legacy[21], 'an unnamed row is still found, by its meta, and gets the new text' );
@@ -98,7 +99,9 @@ rk_miss( $queue, 21, 'de', 'y' );
 rk_check( 0 === $GLOBALS['wp_test_queue_meta_queries'], 'the next lookup of that page is by name' );
 
 $named = $queue->name_unnamed_rows( 5 );
-rk_check( 3 === $named, 'the batch names the rows still unnamed (two legacy rows and one without meta): ' . $named );
+rk_check( 4 === $named, 'the batch names the rows still unnamed (two legacy rows, a read row and one without meta): ' . $named );
+rk_check( IndexQueue::row_key( 'page', 24, IndexQueue::READ_LANGUAGE ) === rk_name( (int) $legacy_read ), 'a read row, whose language is empty, is named by its own key: ' . rk_name( (int) $legacy_read ) );
+rk_check( (int) $legacy_read === $queue->read_row_id( 'page', 24 ), 'so its page finds it after the queue is complete' );
 rk_check( IndexQueue::row_key( 'miss', 22, 'de' ) === rk_name( (int) $legacy[22] ) && IndexQueue::row_key( 'miss', 23, 'de' ) === rk_name( (int) $legacy[23] ), 'each legacy row is named from its meta' );
 rk_check( 0 === strpos( rk_name( (int) $orphan ), IndexQueue::ROW_KEY_PREFIX ), 'a row without its meta is named too, so it is not looked at again' );
 rk_check( IndexQueue::row_keys_complete(), 'with none left the queue is complete' );
