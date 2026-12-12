@@ -25,7 +25,7 @@ use TranslateWP\Components\TranslationReadiness;
 use TranslateWP\Components\TranslationUrl;
 
 /**
- * Warm-up indexer (C3): enumerates public content into the index queue and
+ * Warm-up indexer: enumerates public content into the index queue and
  * drains the push stage on WP-Cron. Extraction itself happens in the admin
  * browser with the production DOM extractor (fingerprint parity); this class
  * never parses DOM.
@@ -72,8 +72,9 @@ class Indexer {
 	private const JOB_POST_TIMEOUT_SECONDS = 30;
 	private const CANCEL_TIMEOUT_SECONDS   = 2;
 	private const SLOW_JOB_REASON          = 'deadline_after_job';
-	// The service's deferral code and how long a hold may last: at least a minute, at most a day and an hour.
 	public const SERVICE_DEFERRAL_CODE     = 'background_deferred';
+	// The service holds work on the site's own provider key while the key cannot be used.
+	public const OWN_KEY_HOLD_CODES        = [ 'byok_invalid_key', 'byok_model_unavailable' ];
 	private const HOLD_MIN_SECONDS         = 60;
 	private const HOLD_MAX_SECONDS         = 90000;
 	private const HOLD_DEFAULT_SECONDS     = 3600;
@@ -177,7 +178,7 @@ class Indexer {
 	}
 
 	/**
-	 * Languages chosen post-connect (spec C3 trigger): enumerate and enqueue.
+	 * Languages chosen post-connect: enumerate and enqueue.
 	 *
 	 * @param mixed $languages Active locales just synced to the API.
 	 */
@@ -402,9 +403,7 @@ class Indexer {
 	}
 
 	/**
-	 * Object ids in scope, as [ id => post_type ].
-	 * The Free plugin ships only this minimal spine enumerator; the Pro
-	 * addon extends enumeration to full-site through the objects filter.
+	 * Object ids in scope, as [ id => post_type ]; filterable.
 	 */
 	private function enumerate_objects(): array {
 		$types   = $this->indexable_post_types();
@@ -752,7 +751,7 @@ class Indexer {
 	}
 
 	/**
-	 * Manual priority pins (C3): replace the pin set and re-prioritize any
+	 * Manual priority pins: replace the pin set and re-prioritize any
 	 * queued rows so pinned objects drain first.
 	 */
 	public function set_priority_pins( array $object_ids ): array {
@@ -905,15 +904,10 @@ class Indexer {
 	 * The pages of a job the service handed back are put back in line as
 	 * background work, from their reading when the site has one and from a
 	 * fresh extraction when it has not.
-	 * No repair counter is spent: this is the service asking, not a page failing.
-	 * The job's rows were completed when it was admitted and hold no payload,
-	 * so a page that cannot be read again from here (a page only a visitor
-	 * opened) is left to the visitor path.
+	 * No repair counter is spent. A page that cannot be read again from here
+	 * is left to the visitor path.
 	 *
-	 * A wait that belongs to one page (its allowance, a claim another site holds)
-	 * holds that page's row alone, in its old place in the line; any other wait
-	 * holds the work of that kind. When the service names the pages that wait,
-	 * the job's other pages were translated and are left as they are.
+	 * A wait that belongs to one page holds only that page's row.
 	 *
 	 * @param string $job_id      The finished job.
 	 * @param int    $retry_after Seconds the job as a whole waits.
@@ -940,13 +934,13 @@ class Indexer {
 			} else {
 				$this->queue->enqueue_rewarm( [ array_merge( $row, [ 'purpose' => $purpose ] ) ] );
 			}
-			if ( in_array( $why, self::PAGE_HOLD_REASONS, true ) ) {
+			if ( self::holds_one_row( $why ) ) {
 				$this->queue->hold_row( (int) $row_id, time() + $wait, $why, $row['priority'] );
 				continue;
 			}
 			$held[ $purpose ] = [ max( $wait, $held[ $purpose ][0] ?? 0 ), $why ];
 		}
-		if ( ! $held && ! $pages && ! in_array( $reason, self::PAGE_HOLD_REASONS, true ) ) {
+		if ( ! $held && ! $pages && ! self::holds_one_row( $reason ) ) {
 			$held[ self::BACKGROUND_PURPOSE ] = [ $retry_after, $reason ];
 		}
 		foreach ( $held as $purpose => [ $wait, $why ] ) {
@@ -1012,14 +1006,15 @@ class Indexer {
 			$state = in_array( $state, [ 'finished', 'completed' ], true ) ? 'done' : ( 'canceled' === $state ? 'cancelled' : $state );
 			$state = 'open' === $state || in_array( $state, self::TERMINAL_JOB_OUTCOMES, true ) ? $state : 'unavailable';
 			$failure = is_array( $status['failure'] ?? null ) ? $status['failure'] : [];
-			if ( 'done' === $state && self::SERVICE_DEFERRAL_CODE === (string) ( $failure['code'] ?? '' ) ) {
+			$own_key = in_array( (string) ( $failure['code'] ?? '' ), self::OWN_KEY_HOLD_CODES, true );
+			if ( 'done' === $state && ( $own_key || self::SERVICE_DEFERRAL_CODE === (string) ( $failure['code'] ?? '' ) ) ) {
 				// Groups the service held back past the life of the job are not translated and not failed: their pages go back in line.
 				$state = 'deferred';
 				$this->requeue_deferred_job(
 					$job_id,
 					self::hold_seconds( $failure['retryAfterSeconds'] ?? null ),
-					sanitize_key( (string) ( $failure['reason'] ?? '' ) ),
-					self::held_pages( $failure )
+					sanitize_key( (string) ( $own_key ? $failure['code'] : ( $failure['reason'] ?? '' ) ) ),
+					$own_key ? [] : self::held_pages( $failure )
 				);
 			}
 		}
@@ -1406,14 +1401,11 @@ class Indexer {
 			$base_body['retranslate'] = true;
 		}
 
-		$batch_body = self::hosted_only(
-			apply_filters(
-				'translatewp_translation_batch_request_body',
-				$base_body,
-				$job_id,
-				$language
-			),
-			$purpose
+		$batch_body = apply_filters(
+			'translatewp_translation_batch_request_body',
+			$base_body,
+			$job_id,
+			$language
 		);
 
 		$pushed = TranslationProRetry::post(
@@ -1427,7 +1419,7 @@ class Indexer {
 		$batch_hold = is_wp_error( $pushed ) ? self::service_deferral( $pushed ) : null;
 		if ( null !== $batch_hold ) {
 			SiteRequests::post( '/v1/translation/jobs/' . rawurlencode( $job_id ) . '/cancel', [], self::CANCEL_TIMEOUT_SECONDS );
-			$this->hand_back_rows( $language, $language_rows, $result, $batch_hold, $purpose );
+			$this->hand_back_rows( $language, $language_rows, $result, $batch_hold, $purpose, self::service_hold_reason( $pushed ) );
 			return;
 		}
 
@@ -1496,14 +1488,32 @@ class Indexer {
 		}
 	}
 
-	/** Gives claimed rows back, uncharged, and holds work of their kind for the time the service asked. */
+	/**
+	 * Gives claimed rows back, uncharged, and holds them for the time the
+	 * service asked: only these rows when the hold is theirs alone, else all
+	 * work of their kind.
+	 */
 	private function hand_back_rows( string $language, array $language_rows, array &$result, int $retry_after, ?string $purpose = null, string $reason = '' ): void {
+		$own = self::holds_one_row( $reason );
 		foreach ( $language_rows as $language_row ) {
 			$this->release_row_claims( $language, $language_row['items'] );
 			$this->queue->release( (int) $language_row['id'] );
+			if ( $own ) {
+				$this->queue->hold_row( (int) $language_row['id'], time() + $retry_after, $reason, (int) ( $language_row['priority'] ?? self::PRIORITY_DEFAULT ) );
+			}
 			$result['deferred']++;
 		}
+		if ( $own ) {
+			self::schedule_drain( $retry_after );
+			$this->schedule_wake();
+			return;
+		}
 		$this->hold_work( (string) $purpose, $retry_after, $reason );
+	}
+
+	/** A wait that holds only its own rows: one page's, or one language's on the site's own provider key. */
+	private static function holds_one_row( string $reason ): bool {
+		return in_array( $reason, self::PAGE_HOLD_REASONS, true ) || in_array( $reason, self::OWN_KEY_HOLD_CODES, true );
 	}
 
 	/**
@@ -1539,7 +1549,7 @@ class Indexer {
 	}
 
 	/**
-	 * D61 inline fast-path: drain EXACTLY the given queue rows within a tight
+	 * Inline fast-path: drain EXACTLY the given queue rows within a tight
 	 * budget — a visitor is waiting. Rows that don't fit the budget release
 	 * back to the queue without an attempt charge; cron remains primary.
 	 */
@@ -1691,8 +1701,7 @@ class Indexer {
 
 	/**
 	 * Acquire an inline-drain slot. A transient counter caps concurrent
-	 * inline drains far below PHP-FPM's worker pool (the D61 occupancy
-	 * bound); the TTL auto-releases slots leaked by crashed requests.
+	 * inline drains; the TTL frees slots of crashed requests.
 	 */
 	public static function acquire_inline_slot(): bool {
 		$count = (int) get_transient( self::INLINE_SLOT_TRANSIENT );
@@ -1704,7 +1713,7 @@ class Indexer {
 	}
 
 	/**
-	 * D61: run the inline fast-path for the given rows after the response is
+	 * Run the inline fast-path for the given rows after the response is
 	 * flushed, on a server that can flush first (PHP-FPM, LiteSpeed);
 	 * everywhere else the already fired spawn_cron owns the work. Returns the
 	 * chosen mode for tests.
@@ -1915,19 +1924,8 @@ class Indexer {
 		);
 	}
 
-	/** Background work runs on the hosted model, so the site's own provider key is not sent with it. */
-	private static function hosted_only( array $body, ?string $purpose ): array {
-		if ( self::BACKGROUND_PURPOSE === $purpose ) {
-			unset( $body['byok'] );
-		}
-
-		return $body;
-	}
-
 	/**
-	 * Opens a job for the language. On failure the reason names what the
-	 * service said: a used-up plan allowance, an hourly cap, or a plain
-	 * transport failure, so the page's line can say which.
+	 * Opens a job for the language. On failure the reason is returned for display.
 	 *
 	 * @return array{id:string,reason:string}
 	 */
@@ -1943,7 +1941,7 @@ class Indexer {
 		if ( null !== $purpose ) {
 			$request['purpose'] = $purpose;
 		}
-		$job_body = self::hosted_only( apply_filters( 'translatewp_translation_job_request_body', $request ), $purpose );
+		$job_body = apply_filters( 'translatewp_translation_job_request_body', $request );
 
 		$response = TranslationProRetry::post(
 			'/v1/translation/jobs',
@@ -1967,7 +1965,7 @@ class Indexer {
 					'id'          => '',
 					'reason'      => 'deferred',
 					'retry_after' => $hold,
-					'cause'       => sanitize_key( (string) ( self::error_payload( $response )['cause'] ?? '' ) ),
+					'cause'       => self::service_hold_reason( $response ),
 				];
 			}
 
@@ -2001,7 +1999,7 @@ class Indexer {
 		return is_array( $data['payload'] ?? null ) ? $data['payload'] : [];
 	}
 
-	/** The service runs no spine lane for this site (outside the rollout, or a service without one): the pages go as ordinary work. */
+	/** Whether the pages go as ordinary work. */
 	private static function lane_refused( \WP_Error $error ): bool {
 		$status = (int) ( ( (array) $error->get_error_data() )['status'] ?? 0 );
 
@@ -2009,17 +2007,28 @@ class Indexer {
 	}
 
 	/**
-	 * The seconds the service asks background work to wait, when its answer is
-	 * the explicit deferral for a spent budget or capacity; null for anything else.
+	 * The seconds the work waits, when the answer is an explicit deferral or a
+	 * hold on the site's own provider key; null for anything else. Neither is
+	 * charged to the rows.
 	 */
 	public static function service_deferral( \WP_Error $error ): ?int {
 		$data    = (array) $error->get_error_data();
 		$payload = is_array( $data['payload'] ?? null ) ? $data['payload'] : [];
-		if ( 429 !== (int) ( $data['status'] ?? 0 ) || self::SERVICE_DEFERRAL_CODE !== (string) ( $payload['code'] ?? '' ) ) {
+		$status  = (int) ( $data['status'] ?? 0 );
+		$code    = (string) ( $payload['code'] ?? '' );
+		if ( ! ( 429 === $status && self::SERVICE_DEFERRAL_CODE === $code ) && ! ( 409 === $status && in_array( $code, self::OWN_KEY_HOLD_CODES, true ) ) ) {
 			return null;
 		}
 
 		return self::hold_seconds( $payload['retryAfterSeconds'] ?? null );
+	}
+
+	/** Why the service asked the work to wait: its own word for a deferral, the hold code for the site's own key. */
+	private static function service_hold_reason( \WP_Error $error ): string {
+		$payload = self::error_payload( $error );
+		$code    = (string) ( $payload['code'] ?? '' );
+
+		return sanitize_key( in_array( $code, self::OWN_KEY_HOLD_CODES, true ) ? $code : (string) ( $payload['cause'] ?? '' ) );
 	}
 
 	/**
@@ -2046,8 +2055,7 @@ class Indexer {
 	}
 
 	/**
-	 * The queue reason for a refused job: quota_exceeded for a used-up plan
-	 * allowance, rate_limited for an hourly cap, job_create_failed otherwise.
+	 * The queue reason for a refused job.
 	 */
 	public static function job_failure_reason( \WP_Error $error ): string {
 		$data    = (array) $error->get_error_data();

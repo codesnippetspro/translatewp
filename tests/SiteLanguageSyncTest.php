@@ -164,7 +164,7 @@ $GLOBALS['wp_test_site_language_sync_fail'] = true;
 $failed = SiteLanguageSync::sync_active_languages();
 assert_true( false === $failed, 'Failed sync must return false without throwing' );
 
-// --- P4.1: a failed PUT schedules exactly one retry; the retry enqueues warm-up on success ---
+// --- A failed PUT schedules exactly one retry; the retry enqueues warm-up on success ---
 assert_true( false !== wp_next_scheduled( SiteLanguageSync::RETRY_HOOK ), 'Failed sync must schedule one retry' );
 $scheduled_before = count( $GLOBALS['wp_test_scheduled_log'] );
 SiteLanguageSync::schedule_retry();

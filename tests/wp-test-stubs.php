@@ -1576,6 +1576,23 @@ function wp_next_scheduled( string $hook ) {
 	return $GLOBALS['wp_test_scheduled'][ $hook ] ?? false;
 }
 
+/** The scheduled events as WordPress lists them, each hook with the arguments it was last scheduled with. */
+function _get_cron_array(): array {
+	$crons = [];
+	foreach ( $GLOBALS['wp_test_scheduled'] ?? [] as $hook => $timestamp ) {
+		$args = [];
+		foreach ( $GLOBALS['wp_test_scheduled_log'] ?? [] as $entry ) {
+			if ( $hook === $entry['hook'] ) {
+				$args = $entry['args'];
+			}
+		}
+		$crons[ (int) $timestamp ][ $hook ][ md5( serialize( $args ) ) ] = [ 'args' => $args ];
+	}
+	ksort( $crons );
+
+	return $crons;
+}
+
 function wp_unschedule_event( int $timestamp, string $hook ): bool {
 	unset( $timestamp );
 	unset( $GLOBALS['wp_test_scheduled'][ $hook ] );

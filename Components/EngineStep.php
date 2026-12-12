@@ -3,16 +3,12 @@
 namespace TranslateWP\Components;
 
 use TranslateWP\Functionality\Indexer;
+use TranslateWP\Functionality\KeepWarm;
 use TranslateWP\Functionality\ReadinessReconcile;
 
 /**
  * One bounded step of the background engine for the pages search engines
- * asked for. Progress laws: a step with due work ends with at least one entry
- * changed (a phase that selects nothing falls through to the next), every
- * selected entry leaves in a new state or charged with a not-before, entries
- * are chosen by due time so a charged one goes to the back, three steps that
- * change nothing while work is due say so (`stalled`), and with all work
- * finished a step writes nothing.
+ * asked for.
  */
 class EngineStep {
 
@@ -43,9 +39,14 @@ class EngineStep {
 		if ( EngineSwitch::off() ) {
 			return self::answer( 'paused', $zero );
 		}
-		// With the rollout off the endpoint does no work: no ledger, no queue, no push.
+		// Demand reads switched off: no work, and the answer names why.
 		if ( ! DemandReads::enabled() ) {
-			return self::answer( 'done', $zero );
+			return self::answer( 'paused', $zero ) + [
+				'error' => [
+					'code'    => 'demand_reads_off',
+					'message' => 'Demand reads are switched off on this site.',
+				],
+			];
 		}
 		$token = EngineLock::acquire( self::LOCK, self::LOCK_SECONDS );
 		if ( null === $token ) {
@@ -69,6 +70,8 @@ class EngineStep {
 
 		$queue = DemandReads::queue();
 		$queue->reclaim_stale( Indexer::BACKGROUND_PURPOSE );
+		$rewarm_due = DebouncedTask::run_due( KeepWarm::REWARM_DEBOUNCE_HOOK, $now );
+		$queue->adopt_asked_rereads( Indexer::BACKGROUND_PURPOSE, $now - IndexQueue::STALE_CLAIM_SECONDS, self::MAX_WANT );
 		$due_before = self::due( $ledger, $now );
 
 		// 1. The service's answers for what it was asked to read.
@@ -197,7 +200,7 @@ class EngineStep {
 		$open     = DemandReads::counts( $ledger );
 		// Push work that waits for a time (a hold, a failed push backing off, a dead row with an automatic try left) is not
 		// finished work: the answer names the time it is due, so the site is asked again then.
-		$waits    = array_filter( [ $queue->next_push_due(), $dead_retry ], 'is_int' );
+		$waits    = array_filter( [ $queue->next_push_due(), $dead_retry, $rewarm_due ], 'is_int' );
 		$response = self::answer( ( $due || $push_pending > 0 || $open[ DemandReads::WANTED ] > 0 || $waits ) ? 'more' : 'done', $pending );
 		if ( $want ) {
 			$response['want'] = $want;
@@ -237,7 +240,7 @@ class EngineStep {
 	/** An answer for one wanted entry: handed to the queue, or charged. */
 	private static function accept( int $id, array $entry, $page, callable $handoff, int &$handed ): array {
 		if ( is_array( $page ) && 'deferred' === (string) ( $page['error'] ?? '' ) ) {
-			// The service is busy, not the page failing: wait as long as it said, charge nothing.
+			// Waits as asked; no attempt is charged.
 			$entry['state']      = DemandReads::QUEUED;
 			$entry['wanted_at']  = 0;
 			$entry['not_before'] = EngineLock::now() + max( self::MIN_DEFER_SECONDS, min( self::MAX_DEFER_SECONDS, (int) ( $page['retry_after'] ?? 0 ) ) );
@@ -380,8 +383,7 @@ class EngineStep {
 	}
 
 	/**
-	 * Law 4: three steps in a row that changed nothing while work was due
-	 * report a stall. Nothing is written while nothing is due.
+	 * Reports a stall after STALL_THRESHOLD idle steps while work is due.
 	 */
 	private static function watch( array $response, bool $work_was_due, int $rows, string $phase, array $ledger, int $now ): array {
 		$count = (int) get_option( self::STALL_OPTION, 0 );

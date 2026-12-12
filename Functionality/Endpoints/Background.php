@@ -8,7 +8,7 @@ use TranslateWP\Components\EngineSignature;
 use TranslateWP\Components\EngineStep;
 use TranslateWP\Components\EngineSwitch;
 
-/** The signed step the service calls. Every failure answers the same 401. */
+/** The signed background step endpoint. */
 class Background extends BaseApiEndpoints {
 
 	private const MAX_PAGE_BYTES = 2097152;
@@ -51,6 +51,8 @@ class Background extends BaseApiEndpoints {
 				'v' => 1,
 			];
 		}
+
+		EngineSwitch::called();
 
 		$body = json_decode( $request->get_body(), true );
 		$body = is_array( $body ) ? $body : [];

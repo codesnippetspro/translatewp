@@ -3,18 +3,11 @@
 namespace TranslateWP\Components;
 
 /**
- * Reads the API's authoritative metering (GET /v1/site/usage) with the site
- * bearer token. The API is the source of truth because it meters every
- * translation and every visitor lookup regardless of whether it ran in a
- * visitor's browser or through background indexing.
+ * Reads usage from the API (GET /v1/site/usage) with the site bearer token.
  *
- * The per-site figures of dashboard_usage() degrade to zeroed totals on an
- * outage or a disconnected site, never an error. The quota() read gives the
- * account's shared allowance as the percentage still available, the same on
- * every site of the account. It reads 100 whenever the allowance is not
- * enforced, and also when the read fails, the answer the API gives when its
- * own read fails. Only a successful read is cached, briefly, so the Dashboard
- * does not call the API on every load.
+ * The dashboard read degrades to zeroed totals on an outage or a disconnected
+ * site, never an error. The quota read returns the percentage of the allowance still
+ * available, 100 on a failed read. Only a successful read is cached.
  */
 class SiteUsage {
 

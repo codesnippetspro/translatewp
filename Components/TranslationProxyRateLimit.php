@@ -10,9 +10,6 @@ class TranslationProxyRateLimit {
 
 	private const WINDOW_SECONDS = 60;
 	private const STATUS_MAX     = 240;
-	// Misses are deduplicated and cheap per call (Rule 0 endpoint spec §4):
-	// a text-heavy page's coalesced miss reports must fit one visitor's
-	// per-minute budget alongside push-batch/create-job/cancel traffic.
 	private const MUTATION_MAX   = 300;
 	// One client's accepted miss items per window, on top of its request
 	// bucket.

@@ -664,11 +664,7 @@ class Scanning extends BaseApiEndpoints {
     }
 
     /**
-     * Cap each sample and the total payload so a content-heavy site cannot
-     * slow the model down. A long sample is cut, never dropped: a front page
-     * larger than the cap still reaches the scan. The pages share the total:
-     * each may use an even part of what is left, so many long pages are all
-     * read in part and a few long pages are read up to the sample cap.
+     * Caps each sample and the total payload.
      */
     private function bounded_samples( array $samples ): array {
         $bounded   = [];

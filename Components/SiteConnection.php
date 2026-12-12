@@ -559,12 +559,8 @@ class SiteConnection {
 				$redirect_url = add_query_arg( $root_claim, $redirect_url );
 			}
 
-			// The hosts list is already capped (MAX_NETWORK_SUBSITES entries,
-			// MAX_SUBSITES_PARAM_LENGTH bytes) and each claim adds a fixed
-			// site id, timestamp and signature, so the claim set stays under
-			// the portal's 6000-byte bound for every network the plain
-			// connect accepts. Appended encoded by hand: the JSON carries
-			// quotes and braces that a redirect sanitiser strips when raw.
+			// Appended encoded by hand: the JSON carries quotes and braces
+			// that a redirect sanitiser strips when raw.
 			$claims = self::network_subsite_claims( $subsites );
 			if ( ! empty( $claims ) ) {
 				$encoded       = (string) wp_json_encode( $claims );

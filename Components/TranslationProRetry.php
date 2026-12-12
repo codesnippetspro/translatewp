@@ -5,9 +5,9 @@ namespace TranslateWP\Components;
 /**
  * Server-side handling of two refusals on every job and batch POST, neither
  * honoured from a client claim: a pro_required answer is retried once without
- * the Pro-only AI settings (the API is the only gate on them), and a
- * limit_exceeded answer is retried once with the site's own providers when
- * the quota handoff is on and the language has some.
+ * the Pro-only AI settings, and a limit_exceeded answer is retried once with
+ * the site's own providers when the quota handoff is on and the language has
+ * some.
  */
 class TranslationProRetry {
 
@@ -34,9 +34,8 @@ class TranslationProRetry {
 		$job_id   = QuotaHandoff::job_id_of_path( $path );
 		$language = '' !== $language ? $language : self::language_of( $body );
 
-		// A request that must carry the own providers (a pinned job, or any job
-		// while the quota is exhausted) never falls back to the TranslateWP
-		// model: without a usable key it is refused as the quota was.
+		// A request that must carry the own providers is refused when no own
+		// provider is usable.
 		if ( ! isset( $body['byok'] ) && QuotaHandoff::wants_own_providers( $job_id ) && [] === QuotaHandoff::providers_for( $language ) ) {
 			return self::own_providers_missing( $language );
 		}

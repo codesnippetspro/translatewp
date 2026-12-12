@@ -18,6 +18,8 @@ use TranslateWP\Functionality\ReadinessReconcile;
 require dirname( __DIR__ ) . '/vendor/autoload.php';
 require_once __DIR__ . '/wp-test-stubs.php';
 
+define( 'TRANSLATEWP_DEMAND_READS', true );
+
 const EH_JOBS = '/v1/translation/jobs';
 
 /** The queue on a clock the test can move ahead, the engine's clock moving with it. */
@@ -46,7 +48,6 @@ function eh_site( array $languages = [ 'fr' ] ): EhQueue {
 		$list[ $language ] = [ 'locale' => $language, 'slug' => $language, 'active' => true, 'default' => false ];
 	}
 	Options::update( 'languages.list', $list );
-	add_filter( 'translatewp_demand_reads', static fn(): bool => true );
 	EhQueue::$ahead                                = 0;
 	EngineLock::$clock                             = static fn(): int => time() + EhQueue::$ahead;
 	$queue                                         = new EhQueue();

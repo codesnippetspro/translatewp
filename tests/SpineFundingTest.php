@@ -13,6 +13,7 @@ use TranslateWP\Components\ReadinessBudget;
 use TranslateWP\Components\SiteConnection;
 use TranslateWP\Components\SiteLanguageSync;
 use TranslateWP\Components\TranslationStore;
+use TranslateWP\Components\EngineSwitch;
 use TranslateWP\Functionality\Indexer;
 use TranslateWP\Functionality\TranslationStoreSync;
 
@@ -44,8 +45,10 @@ function sf_check( bool $condition, string $message ): void {
 function sf_site( bool $lane = true ): IndexQueue {
 	wp_test_reset( [ 'site' => [ 'id' => SF_SITE, 'token' => 'test-only', 'connection_status' => 'connected' ] ] );
 	Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ], 'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => true, 'default' => false ] ] );
-	add_filter( 'translatewp_demand_reads', static fn(): bool => $lane );
 	EngineLock::$clock                       = static fn(): int => time();
+	if ( $lane ) {
+		EngineSwitch::called();
+	}
 	$queue                                   = new SfQueue();
 	DemandReads::$queue                      = $queue;
 	$GLOBALS['wp_test_remote_posts']         = [];
