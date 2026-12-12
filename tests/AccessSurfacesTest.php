@@ -111,6 +111,7 @@ const GRANTED_ROUTES = [
 	'LexiconCandidates GET lexicon-candidates',
 	'LexiconCandidates POST lexicon-candidates/action',
 	'KeepWarmEndpoints GET stale-translations',
+	'KeepWarmEndpoints GET lexicon-refresh',
 ];
 
 // --- an administrator reaches every route ---
