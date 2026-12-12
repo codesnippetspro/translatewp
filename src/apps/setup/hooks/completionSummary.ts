@@ -58,7 +58,6 @@ export const formatWorkingTime = (hours: number): string =>
     return parts[0];
 };
 
-/** "A translator would need about 8 weeks, 2 days and 2 hours for this." */
 export const humanComparisonText = ({ pages, languages }: { pages: number; languages: number }): string =>
 {
     const hours = pages * languages * HUMAN_HOURS_PER_PAGE_TRANSLATION;
