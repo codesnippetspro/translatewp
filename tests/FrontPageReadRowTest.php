@@ -34,7 +34,6 @@ function fpr_options( bool $connected = true, bool $languages = true ): array {
 		] ] ] : [] );
 }
 
-/** A site with pages 1 (the old front page), 2 and 3, the front page being $front and the posts page $posts. */
 function fpr_site( int $front = 2, string $show = 'page', array $options = [], int $posts = 0 ): array {
 	wp_test_reset( $options ?: fpr_options() );
 	$GLOBALS['wp_test_raw_options']   = [ 'show_on_front' => $show, 'page_on_front' => $front, 'page_for_posts' => $posts ];
@@ -138,7 +137,6 @@ $before = fpr_read_rows();
 $keepwarm->rewarm_saved_object( 2, 'page' );
 fpr_check( $before === fpr_read_rows() && 1 === count( $before ), 'Saving a front page that was read after its last save changes nothing' );
 
-// The posts page of a static front page is queued with it, once, and not when posts show on the front page.
 [ $queue, $indexer ] = fpr_site( 2, 'page', [], 3 );
 fpr_check( 2 === $indexer->queue_front_page_read(), 'The front page and the posts page are queued' );
 fpr_check( [ 'page:2', 'page:3' ] === array_keys( fpr_read_rows() ) && 'https://example.com/about/' === ( fpr_read_rows()['page:3']['_twp_url'] ?? '' ), 'The posts page row carries its address, got ' . wp_json_encode( array_keys( fpr_read_rows() ) ) );

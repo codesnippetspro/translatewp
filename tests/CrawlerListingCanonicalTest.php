@@ -109,7 +109,6 @@ $html = $response->render( CLC_PAGE );
 clc_check( false !== strpos( $html, '<h1>Nachrichten</h1><p>Neueste Beiträge.</p>' ), 'A listing translated by visitors is served translated, got: ' . $html );
 clc_check( ! isset( CrawlerResponse::sent_headers()['Retry-After'] ), 'A complete translation sends no Retry-After' );
 
-// The posts page of a site with a static front page is served from what is stored under that page.
 $response = clc_site( 'journal' );
 $GLOBALS['wp_test_is_archive']  = false;
 $GLOBALS['wp_test_is_home']     = true;

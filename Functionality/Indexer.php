@@ -93,21 +93,12 @@ class Indexer {
 		add_action( self::FRONT_PAGE_READ_HOOK, [ $this, 'queue_front_page_read' ] );
 	}
 
-	/**
-	 * The options change together on the Reading settings screen, so the front
-	 * and posts pages are judged shortly after, once all are written.
-	 */
+	/** Read these options after all Reading settings updates finish. */
 	public function watch_front_page_options(): void {
 		DebouncedTask::schedule( self::FRONT_PAGE_READ_HOOK );
 	}
 
-	/**
-	 * Queue the front page and the posts page for reading when they have no
-	 * read row, so they are read the next time an admin has the Indexing tab
-	 * open and kept warm from then on. A page that was read already is left alone.
-	 *
-	 * @param int $only_post_id When given, only that page, and only if it is the front or posts page.
-	 */
+	/** With $only_post_id, only that page, and only if it is the front or posts page. */
 	public function queue_front_page_read( int $only_post_id = 0 ): int {
 		if ( ! SiteConnection::is_connected() || ! TranslationProxySettings::active_lookup_languages() ) {
 			return 0;
@@ -347,11 +338,6 @@ class Indexer {
 		);
 	}
 
-	/**
-	 * The site spine: front page, posts page + published nav-menu targets.
-	 * When no nav/footer menu yields a target, fall back to the rendered
-	 * front page's same-host internal links.
-	 */
 	private function spine_objects( array $types ): array {
 		$home_ids  = $this->home_page_ids();
 		$spine_ids = array_values( array_filter( $home_ids ) );
@@ -452,7 +438,6 @@ class Indexer {
 		return $is_home ? self::PRIORITY_HOME : self::PRIORITY_DEFAULT;
 	}
 
-	/** The front page and the posts page, or the blog home (0) when posts show on the front page. */
 	private function home_page_ids(): array {
 		$front_page = $this->front_page_id();
 		if ( 0 === $front_page ) {

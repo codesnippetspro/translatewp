@@ -445,7 +445,6 @@ $not_found_rows = array_values( array_filter( $queue->rows, static fn( $row ) =>
 assert_true( [] !== $not_found_rows && 'not_found' === $not_found_rows[0]['object_type'] && false !== strpos( (string) $not_found_rows[0]['url'], '/translatewp-page-not-found/' ) && 'Page not found' === $not_found_rows[0]['page_title'], 'The 404 row names its type, an address no page answers, and its title, got ' . wp_json_encode( $not_found_rows[0] ?? null ) );
 assert_true( ! in_array( 30, $spine_ids, true ), 'Non-menu page 30 must stay out of the spine' );
 
-// --- Spine: the posts page is read ahead like the front page, menu or not ---
 $posts_page_spine = static function ( string $show_on_front, int $posts_page, string $posts_page_status = 'publish' ): array {
 	wp_test_reset( connected_options() );
 	update_option( 'page_on_front', 10 );
