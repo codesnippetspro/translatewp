@@ -263,6 +263,23 @@ foreach ( [ 15, 300, 5000 ] as $size ) {
 	}
 }
 
+// --- A refresh of every text: no narrowing, exact counts up to the cap, "more than" beyond it ---
+foreach ( [ 300, 17000 ] as $size ) {
+	fresh( [ 'fr' ] );
+	$source                       = new GeneratedReadPages( $size, 0 );
+	LexiconRefreshPlanner::$queue = $source;
+	$begun                        = LexiconRefresh::begin_all( [ 'fr' ] );
+	$steps                        = 0;
+	while ( EngineStep::run( [], null, 'noop_pusher' )['state'] !== 'done' && $steps < 400 ) {
+		++$steps;
+	}
+	$s        = LexiconRefresh::summary()['plan'];
+	$distinct = 3 * $size;
+	check( $begun && LexiconRefresh::FOUND === $s['state'] && '' === $s['wide'] && LexiconRefresh::SCOPE_ALL === $s['scope'], "every text of $size pages: the walk ends without narrowing: " . wp_json_encode( $s ) );
+	check( [ min( $distinct, LexiconRefresh::MAX_ALL_TEXTS ), $size, 1, $distinct, $distinct > LexiconRefresh::MAX_ALL_TEXTS ] === [ $s['texts'], $s['pages'], $s['languages'], $s['translations'], $s['more'] ], "every text of $size pages: counts " . wp_json_encode( $s ) );
+	$report[] = sprintf( '%5d pages  every text  steps %3d  slices %3d  texts %6d%s  translations %6d', $size, $steps + 1, $source->slices, $s['texts'], $s['more'] ? '+' : ' ', $s['translations'] );
+}
+
 echo implode( "\n", $report ), "\n";
 if ( $failures > 0 ) {
 	fwrite( STDERR, "LexiconRefreshPlannerTest: {$failures} failure(s)\n" );

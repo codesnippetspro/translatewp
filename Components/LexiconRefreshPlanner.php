@@ -51,7 +51,8 @@ class LexiconRefreshPlanner {
 			return self::finish_wide( $plan );
 		}
 
-		$compiled = LexiconMatcher::compile( (array) $plan['terms'] );
+		$all      = LexiconRefresh::SCOPE_ALL === ( $plan['scope'] ?? LexiconRefresh::SCOPE_TERMS );
+		$compiled = $all ? LexiconMatcher::EVERYTHING : LexiconMatcher::compile( (array) $plan['terms'] );
 		$indexer  = new Indexer( '', '', null, null, false );
 		$source   = TranslationProxySettings::default_locale();
 		$settings = [];
@@ -86,7 +87,15 @@ class LexiconRefreshPlanner {
 				}
 
 				$owner = ! isset( $plan['keys'][ $key ] );
-				if ( $owner ) {
+				if ( $owner && $all ) {
+					if ( count( $plan['keys'] ) < LexiconRefresh::MAX_ALL_TEXTS ) {
+						$plan['keys'][ $key ]  = (int) $row['id'];
+						$plan['texts']        += 1;
+					} else {
+						$plan['more'] = true;
+					}
+					$plan['translations'] += count( $hashes );
+				} elseif ( $owner ) {
 					if ( count( $plan['keys'] ) >= LexiconRefresh::MAX_DISTINCT_TEXTS ) {
 						$plan['wide'] = LexiconRefresh::WIDE_MANY;
 
@@ -114,7 +123,7 @@ class LexiconRefreshPlanner {
 		}
 
 		if ( $taken < $rows_limit && count( $rows ) === $taken ) {
-			if ( $plan['items_matched'] * 100 > $plan['items_total'] * LexiconRefresh::MAX_SHARE_PERCENT ) {
+			if ( ! $all && $plan['items_matched'] * 100 > $plan['items_total'] * LexiconRefresh::MAX_SHARE_PERCENT ) {
 				$plan['wide'] = LexiconRefresh::WIDE_MOST;
 
 				return self::finish_wide( $plan );

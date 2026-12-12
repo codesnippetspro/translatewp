@@ -425,7 +425,7 @@ class Admin extends BaseApiEndpoints {
             // translation is made from, so it retranslates once; adding or
             // removing a translation language does not.
             if ( '' !== $previous_default && self::default_locale_of( $data ) !== $previous_default ) {
-                do_action( 'translatewp_translation_affecting_settings_saved' );
+                do_action( 'translatewp_default_language_moved' );
             }
         }
 
