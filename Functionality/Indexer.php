@@ -9,6 +9,7 @@ use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\PageCachePurge;
 use TranslateWP\Components\DebouncedTask;
 use TranslateWP\Components\EngineSwitch;
+use TranslateWP\Components\FillCursor;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\TranslationStore;
 use TranslateWP\Components\LoopbackKick;
@@ -53,6 +54,7 @@ class Indexer {
 
 	public const PRIORITY_PINNED  = 0;
 	public const PRIORITY_DEFAULT = 100;
+	public const PRIORITY_FILL    = 1000;
 
 	public const NOT_FOUND_OBJECT_TYPE = 'not_found';
 	public const NOT_FOUND_OBJECT_ID   = -1;
@@ -62,6 +64,8 @@ class Indexer {
 	public const PRIORITY_HOME    = 50;
 	public const BACKGROUND_PURPOSE = 'background_refresh';
 	public const SPINE_PURPOSE      = 'spine';
+	public const FILL_PURPOSE       = 'fill';
+	public const ENGINE_READ_PURPOSES = [ self::BACKGROUND_PURPOSE, self::FILL_PURPOSE ];
 	private const SPINE_FRONT_PRIORITY = -10000;
 	private const SPINE_CATALOG_MAX    = 200;
 	private const LANE_REFUSED_CODE    = 'background_not_enabled';
@@ -282,7 +286,7 @@ class Indexer {
 
 				$object_id = $read_row['object_id'];
 				$is_spine  = isset( $spine[ $object_id ] ) && $spine[ $object_id ] === $read_row['object_type'];
-				$priority  = $read_row['priority'];
+				$priority  = self::FILL_PURPOSE === $purpose ? self::PRIORITY_FILL : $read_row['priority'];
 				if ( $is_spine ) {
 					$offset   = $object_id === $this->front_page_id() ? 0 : 1;
 					$priority = self::SPINE_FRONT_PRIORITY + ( 2 * $language_index ) + $offset;
@@ -315,6 +319,10 @@ class Indexer {
 	 * on, and carries the purpose to every drain that sends it. Work somebody
 	 * asked for carries none.
 	 */
+	public static function engine_read_purposes(): array {
+		return FillCursor::on() ? self::ENGINE_READ_PURPOSES : [ self::BACKGROUND_PURPOSE ];
+	}
+
 	public static function automatic_purpose(): string {
 		return DemandReads::enabled() ? self::BACKGROUND_PURPOSE : '';
 	}
@@ -926,8 +934,9 @@ class Indexer {
 				continue;
 			}
 			[ $wait, $why ] = $page ?? [ $retry_after, $reason ];
-			$spine          = self::SPINE_PURPOSE === $this->queue->job_purpose( (int) $row_id );
-			$purpose        = $spine ? self::SPINE_PURPOSE : self::BACKGROUND_PURPOSE;
+			$job_purpose    = $this->queue->job_purpose( (int) $row_id );
+			$spine          = self::SPINE_PURPOSE === $job_purpose;
+			$purpose        = in_array( $job_purpose, [ self::SPINE_PURPOSE, self::FILL_PURPOSE ], true ) ? $job_purpose : self::BACKGROUND_PURPOSE;
 			$read           = $this->queue->finished_read_row( $row['object_type'], $row['object_id'] );
 			if ( null !== $read ) {
 				$this->fan_out_read_rows( [ $read ], [ $row['language'] ], true, $purpose, $spine ? [ $row['object_id'] => $row['object_type'] ] : [] );
@@ -1682,7 +1691,7 @@ class Indexer {
 		$visitor     = self::MISS_OBJECT_TYPE === (string) ( $row['object_type'] ?? '' );
 		// A row's own purpose decides: a visitor's page that is retried unattended is background work, and a real visitor clears the purpose when taking the row.
 		$stored      = (string) ( $row['purpose'] ?? '' );
-		$purpose     = in_array( $stored, [ self::BACKGROUND_PURPOSE, self::SPINE_PURPOSE ], true ) ? $stored : '';
+		$purpose     = in_array( $stored, [ self::BACKGROUND_PURPOSE, self::SPINE_PURPOSE, self::FILL_PURPOSE ], true ) ? $stored : '';
 		$front       = self::SPINE_PURPOSE === $purpose && self::SPINE_FRONT_PRIORITY === (int) ( $row['priority'] ?? 0 );
 		$key         = $language . '|' . ( $retranslate ? '1' : '0' ) . '|' . ( $visitor ? 'v' : 'b' ) . '|' . $purpose . ( $front ? '|front' : '' );
 

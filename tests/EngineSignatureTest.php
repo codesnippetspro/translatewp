@@ -33,6 +33,17 @@ check( false === EngineSignature::verify( $request( $body, $headers ), 176357430
 check( false === EngineSignature::verify( $request( $body . ' ', $headers ), 1763574310 ), 'a changed body is refused' );
 check( false === EngineSignature::verify( $request( $body, [ 'X-TranslateWP-Signature' => 'v1=' . str_repeat( 'a', 64 ), 'Content-Type' => 'application/json' ] ), 1763574310 ), 'v1 is never accepted' );
 check( false === EngineSignature::verify( $request( $body, [ 'X-TranslateWP-Signature' => $headers['X-TranslateWP-Signature'], 'Content-Type' => 'text/plain' ] ), 1763574310 ), 'a body that is not JSON content is refused' );
+$signed = static function ( string $tail, int $n ) use ( $request ) {
+	$nonce = str_pad( (string) $n, 32, '0', STR_PAD_LEFT );
+	$raw   = '{"ts":1763574300,"nonce":"' . $nonce . '"' . $tail . '}';
+	$mac   = hash_hmac( 'sha256', '1763574300.' . $nonce . '.' . hash( 'sha256', $raw ), hex2bin( 'f0a9873b1fbe3b934e27535af79af167abbcb050ba23634c9f99211bbc9d1ec9' ) );
+
+	return $request( $raw, [ 'X-TranslateWP-Signature' => 'v2=' . $mac, 'Content-Type' => 'application/json' ] );
+};
+check( true === EngineSignature::verify( $signed( ',"fill":{"noindex":{"perPost":true,"blogPublic":false},"finishedCountsFailed":true}', 1 ), 1763574310 ), 'fill settings are accepted' );
+check( true === EngineSignature::verify( $signed( ',"fill":false', 2 ), 1763574310 ), 'fill false is accepted' );
+check( false === EngineSignature::verify( $signed( ',"fill":true', 3 ), 1763574310 ), 'fill true is refused' );
+check( false === EngineSignature::verify( $signed( ',"fill":"yes"', 4 ), 1763574310 ), 'a fill string is refused' );
 delete_option( EngineSignature::KEY_OPTION );
 check( false === EngineSignature::verify( $request( $body, $headers ), 1763574310 ), 'no stored key refuses everything' );
 

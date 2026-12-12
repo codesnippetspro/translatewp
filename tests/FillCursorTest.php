@@ -1,0 +1,340 @@
+<?php
+
+declare(strict_types=1);
+
+use TranslateWP\Components\DemandReads;
+use TranslateWP\Components\EngineLock;
+use TranslateWP\Components\EngineStep;
+use TranslateWP\Components\EngineSwitch;
+use TranslateWP\Components\FillCursor;
+use TranslateWP\Components\IndexQueue;
+use TranslateWP\Components\Options;
+use TranslateWP\Functionality\Indexer;
+
+require dirname( __DIR__ ) . '/vendor/autoload.php';
+require_once __DIR__ . '/wp-test-stubs.php';
+
+$failures = 0;
+
+function fc_check( bool $condition, string $message ): void {
+	global $failures;
+	if ( ! $condition ) {
+		fwrite( STDERR, $message . "\n" );
+		++$failures;
+	}
+}
+
+const FC_SETTINGS = [
+	'noindex'              => [
+		'perPost'    => true,
+		'blogPublic' => false,
+	],
+	'finishedCountsFailed' => true,
+];
+
+/** A connected site with $languages besides English and pages id => modified GMT, all of type page. */
+function fc_site( array $languages, array $pages, bool $fill = true ): IndexQueue {
+	wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 'test-only', 'connection_status' => 'connected' ] ] );
+	$list = [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ] ];
+	foreach ( $languages as $language ) {
+		$list[ $language ] = [ 'locale' => $language, 'slug' => $language, 'active' => true, 'default' => false ];
+	}
+	Options::update( 'languages.list', $list );
+	$GLOBALS['wp_test_fill_pages'] = [];
+	foreach ( $pages as $id => $modified ) {
+		$GLOBALS['wp_test_fill_pages'][ $id ] = [ 'page', $modified ];
+		$GLOBALS['wp_test_permalinks'][ $id ] = 'https://example.com/p' . $id . '/';
+	}
+	EngineLock::$clock = static fn(): int => 1800000000;
+	EngineSwitch::called();
+	$queue              = new IndexQueue();
+	DemandReads::$queue = $queue;
+	if ( $fill ) {
+		FillCursor::observe( FC_SETTINGS );
+	}
+
+	return $queue;
+}
+
+function fc_indexer( IndexQueue $queue ): Indexer {
+	return new Indexer( '', '', $queue, null, false );
+}
+
+/** Ids of the pages whose read row waits to be read for the fill, in queue order. */
+function fc_fill_reads(): array {
+	$ids = [];
+	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+		$meta = (array) ( $post['meta_input'] ?? [] );
+		if ( 'fill' === ( $meta['_twp_translate_on_read'] ?? '' ) && IndexQueue::STAGE_EXTRACT === ( $meta['_twp_stage'] ?? '' ) ) {
+			$ids[] = (int) $meta['_twp_object_id'];
+		}
+	}
+
+	return $ids;
+}
+
+/** The fill's push rows as "page:language" => priority. */
+function fc_fill_pushes(): array {
+	$rows = [];
+	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+		$meta = (array) ( $post['meta_input'] ?? [] );
+		if ( 'fill' === ( $meta['_twp_purpose'] ?? '' ) && IndexQueue::STAGE_PUSH === ( $meta['_twp_stage'] ?? '' ) ) {
+			$rows[ $meta['_twp_object_id'] . ':' . $meta['_twp_language'] ] = (int) $meta['_twp_priority'];
+		}
+	}
+	ksort( $rows );
+
+	return $rows;
+}
+
+/** Reads page $id as the engine would: its read row is claimed and given an extraction, and the fill fans it out. */
+function fc_read( IndexQueue $queue, int $id ): void {
+	$read = (int) $queue->read_row_id( 'page', $id );
+	$queue->claim_rows( [ $read ], IndexQueue::STAGE_EXTRACT );
+	$queue->append_extraction( $read, [ [ 'groupId' => 'g' . $id, 'markerPayload' => '⟪item_0001⟫Public text ' . $id, 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ], true );
+	fc_indexer( $queue )->translate_reread_page( $read );
+}
+
+function fc_pass(): array {
+	return (array) ( get_option( FillCursor::OPTION, [] )['pass'] ?? [] );
+}
+
+// --- Switching: the service's settings turn fill on, false turns it off, anything else changes nothing ---
+fc_site( [ 'fr' ], [ 11 => '2026-12-01 10:00:00' ], false );
+fc_check( ! FillCursor::on(), 'fill is off until the service offers it' );
+fc_check( 0 === FillCursor::step( new IndexQueue(), fc_indexer( new IndexQueue() ) ) && [] === fc_fill_reads(), 'while off the cursor queues nothing' );
+FillCursor::observe( FC_SETTINGS );
+fc_check( FillCursor::on(), 'the service settings switch fill on' );
+FillCursor::observe( null );
+FillCursor::observe( 'yes' );
+fc_check( FillCursor::on(), 'a missing or malformed value leaves fill as it was' );
+FillCursor::observe( false );
+fc_check( ! FillCursor::on(), 'false switches fill off' );
+FillCursor::observe(
+	[
+		'noindex'              => [ 'blogPublic' => true ],
+		'finishedCountsFailed' => false,
+	]
+);
+fc_check(
+	[
+		'noindex_per_post'       => true,
+		'noindex_blog_public'    => true,
+		'finished_counts_failed' => false,
+	] === FillCursor::settings(),
+	'the settings are kept as sent, with the defaults for what is missing: ' . wp_json_encode( FillCursor::settings() )
+);
+
+// --- The step endpoint passes the signed body's fill on ---
+fc_site( [ 'fr' ], [], false );
+$call = static fn ( string $body ) => ( new \TranslateWP\Functionality\Endpoints\Background() )->step( new WP_REST_Request( 'POST', '/step', [], [], $body ) );
+$call( '{"fill":' . wp_json_encode( FC_SETTINGS ) . '}' );
+fc_check( FillCursor::on(), 'a step that carries fill settings switches fill on' );
+$call( '{}' );
+fc_check( FillCursor::on(), 'a step without fill leaves it on' );
+$call( '{"fill":false}' );
+fc_check( ! FillCursor::on(), 'a step with fill false switches it off' );
+
+// --- Fill switched off: queued fill work waits, is not read, pushed or counted as due, and resumes when fill is back ---
+$queue = fc_site( [ 'fr' ], [ 91 => '2026-12-01 10:00:00', 92 => '2026-12-01 09:00:00' ] );
+FillCursor::step( $queue, fc_indexer( $queue ) );
+fc_read( $queue, 91 );
+DemandReads::admit_rereads( DemandReads::ledger( true ), 3 );
+fc_check( [ 92 ] === array_keys( DemandReads::ledger( true )['entries'] ), 'precondition: the fill page waits in the demand ledger' );
+FillCursor::observe( false );
+fc_check( in_array( Indexer::FILL_PURPOSE, $queue->held_purposes(), true ), 'with fill off its push rows are held' );
+fc_check( [] === $queue->claim_batch( IndexQueue::STAGE_PUSH, 10 ), 'and none is claimed for pushing' );
+DemandReads::admit_rereads( DemandReads::ledger( true ), 3 );
+fc_check( [] === DemandReads::ledger( true )['entries'], 'its pages are not read: ' . wp_json_encode( DemandReads::ledger( true )['entries'] ) );
+$answer = EngineStep::run();
+fc_check( 'done' === $answer['state'] && 0 === $answer['pending']['read'] && 0 === $answer['pending']['push'], 'and the step has nothing due: ' . wp_json_encode( $answer ) );
+fc_check( [ '91:fr' => Indexer::PRIORITY_FILL ] === fc_fill_pushes() && [ 92 ] === fc_fill_reads(), 'the fill work is kept: ' . wp_json_encode( [ fc_fill_pushes(), fc_fill_reads() ] ) );
+FillCursor::observe( FC_SETTINGS );
+fc_check( ! in_array( Indexer::FILL_PURPOSE, $queue->held_purposes(), true ) && 1 === count( $queue->claim_batch( IndexQueue::STAGE_PUSH, 10 ) ), 'fill back on: its work goes again' );
+
+// --- A site whose target language runs on its own key gets no fill ---
+fc_site( [ 'fr' ], [ 11 => '2026-12-01 10:00:00' ] );
+add_filter( 'translatewp_quota_handoff_providers', static fn ( $providers, $language ) => 'fr' === $language ? [ [ 'provider' => 'openai' ] ] : $providers, 10, 2 );
+fc_check( ! FillCursor::on(), 'a target language on the site\'s own key turns fill off' );
+fc_check( 0 === FillCursor::step( DemandReads::$queue, fc_indexer( DemandReads::$queue ) ) && [] === fc_fill_reads(), 'nothing is queued on an own-key site' );
+
+// --- The walk goes from the most recently modified page down and queues each eligible page for reading ---
+$queue = fc_site(
+	[ 'fr', 'de' ],
+	[
+		11 => '2026-12-01 10:00:00',
+		12 => '2026-12-03 10:00:00',
+		13 => '2026-12-02 10:00:00',
+		14 => '2026-12-02 10:00:00',
+		15 => '2026-12-04 10:00:00',
+		16 => '2026-12-05 10:00:00',
+		17 => '2026-12-06 10:00:00',
+	]
+);
+$GLOBALS['wp_test_post_statuses'][15]                      = 'draft';
+$GLOBALS['wp_test_lexicon_meta'][16]['_yoast_wpseo_meta-robots-noindex'] = '1';
+$GLOBALS['wp_test_lexicon_meta'][17]['rank_math_robots']   = [ 'index', 'noindex' ];
+fc_check( 8 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'four eligible pages in two languages: eight page-languages queued' );
+fc_check( [ 12, 14, 13, 11 ] === fc_fill_reads(), 'pages are queued newest first, ties by the higher id first; drafts and per-page noindex skipped: ' . wp_json_encode( fc_fill_reads() ) );
+$pass = fc_pass();
+fc_check( true === $pass['walked'] && [ 'de', 'fr' ] === $pass['languages'] && 6 === $pass['pages'], 'fewer pages than a walk takes: the pass is walked, over the languages it started with: ' . wp_json_encode( $pass ) );
+$priority = (int) get_post_meta( (int) $queue->read_row_id( 'page', 12 ), '_twp_priority', true );
+fc_check( Indexer::PRIORITY_FILL === $priority, 'a fill read waits behind every other kind of work, got priority ' . $priority );
+fc_check( ! FillCursor::walking() && 0 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'a walked pass queues nothing more' );
+
+// --- Read pages are translated as fill work, behind every other kind of work ---
+fc_read( $queue, 12 );
+fc_check( [ '12:de' => Indexer::PRIORITY_FILL, '12:fr' => Indexer::PRIORITY_FILL ] === fc_fill_pushes(), 'a fill read fans out into fill rows in every language: ' . wp_json_encode( fc_fill_pushes() ) );
+
+// --- Fill rows reach the service as fill jobs, and a background hold holds them too ---
+$GLOBALS['wp_test_remote_posts'] = [];
+EngineStep::default_pusher( false, 8.0 );
+$jobs = array_values( array_filter( $GLOBALS['wp_test_remote_posts'] ?? [], static fn ( array $r ): bool => '/v1/translation/jobs' === $r['path'] ) );
+fc_check( $jobs && array_unique( array_map( static fn ( array $job ): string => (string) ( $job['body']['purpose'] ?? '' ), $jobs ) ) === [ 'fill' ], 'fill rows open fill jobs: ' . wp_json_encode( array_column( $jobs, 'body' ) ) );
+fc_read( $queue, 14 );
+$queue->hold_background( time() + 600 );
+fc_check( [] === $queue->claim_batch( IndexQueue::STAGE_PUSH, 10 ), 'a background hold holds the fill rows' );
+fc_check( in_array( Indexer::FILL_PURPOSE, $queue->held_purposes(), true ), 'fill is among the held purposes while background work is held' );
+
+// --- Engine reads take background pages before fill pages ---
+$queue = fc_site( [ 'fr' ], [ 61 => '2026-12-01 10:00:00' ] );
+FillCursor::step( $queue, fc_indexer( $queue ) );
+$queue->enqueue_read( [ [ 'object_type' => 'page', 'object_id' => 62, 'url' => 'https://example.com/p62/', 'page_title' => 'P', 'priority' => 100 ] ] );
+$queue->reread_for_rewarm( 'page', 62, 'https://example.com/p62/', 'P', 0, Indexer::BACKGROUND_PURPOSE );
+DemandReads::admit_rereads( DemandReads::ledger( true ), 1 );
+fc_check( [ 62 ] === array_keys( DemandReads::ledger( true )['entries'] ), 'with one slot the background page is admitted first: ' . wp_json_encode( array_keys( DemandReads::ledger( true )['entries'] ) ) );
+DemandReads::admit_rereads( DemandReads::ledger( true ), 2 );
+fc_check( [ 61, 62 ] === array_values( array_map( 'intval', array_keys( DemandReads::ledger( true )['entries'] ) ) ) || [ 62, 61 ] === array_values( array_map( 'intval', array_keys( DemandReads::ledger( true )['entries'] ) ) ), 'a free slot takes the fill page: ' . wp_json_encode( array_keys( DemandReads::ledger( true )['entries'] ) ) );
+
+// --- Through the engine: the service reads a fill page and the step fans it out as fill work ---
+$queue = fc_site( [ 'fr' ], [ 71 => '2026-12-01 10:00:00' ] );
+EngineStep::run();
+$answer = EngineStep::run();
+fc_check( [ [ 'url' => 'https://example.com/p71/' ] ] === ( $answer['want'] ?? [] ), 'the step asks the service to read the fill page: ' . wp_json_encode( $answer ) );
+EngineStep::run( [ 'pages' => [ [ 'url' => 'https://example.com/p71/', 'error' => '', 'html' => '<html><body><main><p>A paragraph of public text that the fill translates.</p></main></body></html>' ] ] ] );
+fc_check( [ '71:fr' => Indexer::PRIORITY_FILL ] === fc_fill_pushes(), 'the page the service read is translated as fill work: ' . wp_json_encode( fc_fill_pushes() ) );
+
+// --- A new target language starts a new pass ---
+$queue = fc_site( [ 'fr' ], [ 81 => '2026-12-01 10:00:00' ] );
+FillCursor::step( $queue, fc_indexer( $queue ) );
+$before = fc_pass();
+fc_check( true === $before['walked'], 'precondition: the pass is walked' );
+Options::update( 'languages.list', Options::get( 'languages.list', [] ) + [ 'it' => [ 'locale' => 'it', 'slug' => 'it', 'active' => true, 'default' => false ] ] );
+FillCursor::step( $queue, fc_indexer( $queue ) );
+fc_check( $before['id'] + 1 === fc_pass()['id'] && [ 'fr', 'it' ] === fc_pass()['languages'], 'a new target language starts a new pass: ' . wp_json_encode( fc_pass() ) );
+
+// --- Blog-wide noindex counts only when the service says so ---
+$queue = fc_site( [ 'fr' ], [ 11 => '2026-12-01 10:00:00' ] );
+update_option( 'blog_public', '0' );
+fc_check( 1 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'with blog_public off and the setting off, the page is filled' );
+FillCursor::observe( [ 'noindex' => [ 'blogPublic' => true ] ] + FC_SETTINGS );
+$queue = fc_site( [ 'fr' ], [ 11 => '2026-12-01 10:00:00' ], false );
+update_option( 'blog_public', '0' );
+FillCursor::observe( [ 'noindex' => [ 'perPost' => true, 'blogPublic' => true ] ] + FC_SETTINGS );
+fc_check( 0 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'with the blog-wide setting on, a site hidden from search fills nothing' );
+$queue = fc_site( [ 'fr' ], [ 16 => '2026-12-01 10:00:00' ], false );
+$GLOBALS['wp_test_lexicon_meta'][16]['_yoast_wpseo_meta-robots-noindex'] = '1';
+FillCursor::observe( [ 'noindex' => [ 'perPost' => false, 'blogPublic' => false ] ] + FC_SETTINGS );
+fc_check( 1 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'with the per-page setting off, a page marked noindex is filled' );
+
+// --- The frontier: never more than 200 page-languages queued, and the walk resumes where it stopped ---
+$pages = [];
+for ( $id = 101; $id <= 112; $id++ ) {
+	$pages[ $id ] = sprintf( '2026-12-%02d 10:00:00', 30 - ( $id - 101 ) );
+}
+$languages = [];
+foreach ( range( 1, 30 ) as $n ) {
+	$languages[] = 'l' . $n;
+}
+$queue = fc_site( $languages, $pages );
+fc_check( 180 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'thirty languages: six pages fit under the frontier' );
+fc_check( range( 101, 106 ) === fc_fill_reads(), 'the six newest pages are queued: ' . wp_json_encode( fc_fill_reads() ) );
+fc_check( 0 === FillCursor::step( $queue, fc_indexer( $queue ) ) && FillCursor::walking(), 'a full frontier queues nothing more and the pass is not walked' );
+foreach ( range( 101, 102 ) as $id ) {
+	fc_read( $queue, $id );
+}
+fc_check( 0 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'translations still waiting count toward the frontier' );
+foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $post ) {
+	if ( 'fill' === ( $post['meta_input']['_twp_purpose'] ?? '' ) ) {
+		$queue->claim_rows( [ (int) $post['ID'] ] );
+		$queue->complete( (int) $post['ID'] );
+	}
+}
+fc_check( 60 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'two pages done: room for two more' );
+fc_check( range( 103, 108 ) === fc_fill_reads(), 'the walk resumes after the sixth page, none repeated or skipped: ' . wp_json_encode( fc_fill_reads() ) );
+
+// --- Fill waits while other work is pending, so it never takes the place of a higher reason ---
+$queue = fc_site( [ 'fr' ], [ 11 => '2026-12-01 10:00:00' ] );
+$queue->enqueue_push( [ 'object_type' => 'page', 'object_id' => 50, 'url' => 'https://example.com/p50/', 'page_title' => 'P', 'language' => 'fr', 'priority' => 100, 'purpose' => Indexer::BACKGROUND_PURPOSE, 'payload' => '[]' ] );
+fc_check( 0 === FillCursor::step( $queue, fc_indexer( $queue ) ) && [] === fc_fill_reads(), 'pending background work: the fill waits' );
+$queue = fc_site( [ 'fr' ], [ 11 => '2026-12-01 10:00:00' ] );
+$queue->enqueue_push( [ 'object_type' => 'page', 'object_id' => 50, 'url' => 'https://example.com/p50/', 'page_title' => 'P', 'language' => 'fr', 'priority' => 100, 'payload' => '[]' ] );
+fc_check( 0 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'pending asked-for work: the fill waits' );
+
+// --- A page already read is fanned out only into the missing languages; a changed one is read again ---
+$queue = fc_site( [ 'fr', 'de' ], [ 21 => '2026-12-01 10:00:00', 22 => '2026-12-01 09:00:00' ], false );
+foreach ( [ 21, 22 ] as $id ) {
+	$queue->enqueue_read( [ [ 'object_type' => 'page', 'object_id' => $id, 'url' => 'https://example.com/p' . $id . '/', 'page_title' => 'P', 'priority' => 100 ] ] );
+	$read = (int) $queue->read_row_id( 'page', $id );
+	$queue->claim_rows( [ $read ], IndexQueue::STAGE_EXTRACT );
+	$queue->append_extraction( $read, [ [ 'groupId' => 'g' . $id, 'markerPayload' => '⟪item_0001⟫Text ' . $id, 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ], true );
+}
+$done = $queue->enqueue_push( [ 'object_type' => 'page', 'object_id' => 21, 'url' => 'https://example.com/p21/', 'page_title' => 'P', 'language' => 'fr', 'priority' => 100, 'payload' => '[]' ] );
+$queue->claim_rows( [ $done ] );
+$queue->complete( $done );
+update_post_meta( (int) $queue->read_row_id( 'page', 22 ), '_twp_updated_at', strtotime( '2026-12-01 08:00:00 UTC' ) );
+foreach ( [ 21 ] as $id ) {
+	update_post_meta( (int) $queue->read_row_id( 'page', $id ), '_twp_updated_at', strtotime( '2026-12-01 11:00:00 UTC' ) );
+}
+FillCursor::observe( FC_SETTINGS );
+fc_check( 3 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'one missing language of a fresh page and both languages of a changed page' );
+fc_check( [ '21:de' => Indexer::PRIORITY_FILL ] === fc_fill_pushes(), 'the fresh page gets a fill row only where it has none: ' . wp_json_encode( fc_fill_pushes() ) );
+fc_check( [ 22 ] === fc_fill_reads(), 'the changed page is read again for the fill' );
+
+// --- A change of languages starts a new pass; so does a page changed after a walked pass ---
+$queue = fc_site( [ 'fr' ], [ 31 => '2026-12-01 10:00:00' ] );
+FillCursor::step( $queue, fc_indexer( $queue ) );
+$first = fc_pass();
+fc_check( true === $first['walked'], 'precondition: the first pass is walked' );
+$GLOBALS['wp_test_fill_pages'][32] = [ 'page', gmdate( 'Y-m-d H:i:s', 1800000000 + 60 ) ];
+$GLOBALS['wp_test_permalinks'][32] = 'https://example.com/p32/';
+fc_read( $queue, 31 );
+foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $post ) {
+	if ( 'fill' === ( $post['meta_input']['_twp_purpose'] ?? '' ) ) {
+		$queue->claim_rows( [ (int) $post['ID'] ] );
+		$queue->complete( (int) $post['ID'] );
+	}
+}
+FillCursor::step( $queue, fc_indexer( $queue ) );
+fc_check( $first['id'] + 1 === fc_pass()['id'] && [ 32 ] === fc_fill_reads(), 'a page changed after the walk starts a new pass that reads it: ' . wp_json_encode( fc_pass() ) );
+Options::update( 'languages.list', Options::get( 'languages.list', [] ) + [ 'it' => [ 'locale' => 'it', 'slug' => 'it', 'active' => true, 'default' => false ] ] );
+$before = fc_pass()['id'];
+FillCursor::step( $queue, fc_indexer( $queue ) );
+fc_check( $before + 1 === fc_pass()['id'] && [ 'fr', 'it' ] === fc_pass()['languages'], 'a new target language starts a new pass: ' . wp_json_encode( fc_pass() ) );
+
+// --- The engine step runs the walk when it has nothing else to do and reports it as refill work ---
+$queue = fc_site( [ 'fr' ], [ 41 => '2026-12-01 10:00:00' ] );
+$answer = EngineStep::run();
+fc_check( [ 41 ] === fc_fill_reads(), 'an idle engine step walks the fill: ' . wp_json_encode( fc_fill_reads() ) . ' ' . wp_json_encode( $answer ) );
+fc_check( 'more' === $answer['state'], 'with a fill read waiting the step asks to be called again: ' . wp_json_encode( $answer ) );
+$drafts = [];
+for ( $id = 201; $id <= 225; $id++ ) {
+	$drafts[ $id ] = '2026-12-01 10:00:00';
+}
+$queue = fc_site( [ 'fr' ], $drafts );
+foreach ( array_keys( $drafts ) as $id ) {
+	$GLOBALS['wp_test_lexicon_meta'][ $id ]['_yoast_wpseo_meta-robots-noindex'] = '1';
+}
+$answer = EngineStep::run();
+fc_check( 1 === $answer['pending']['refill'] && 'more' === $answer['state'] && ! isset( $answer['nextDue'] ), 'a walk that queued nothing but has pages left asks to be called again: ' . wp_json_encode( $answer ) );
+$queue = fc_site( [ 'fr' ], [], true );
+$GLOBALS['wp_test_fill_pages'] = [];
+$answer = EngineStep::run();
+fc_check( 0 === $answer['pending']['refill'] && 'done' === $answer['state'], 'nothing left to walk: no refill and done: ' . wp_json_encode( $answer ) );
+
+if ( $failures > 0 ) {
+	fwrite( STDERR, "FillCursorTest failed with $failures assertion(s)\n" );
+	exit( 1 );
+}
+
+echo "FillCursorTest passed\n";

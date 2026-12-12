@@ -152,6 +152,7 @@ class WP_Testwpdb {
 	public string $term_relationships = 'wp_term_relationships';
 	public string $last_error  = '';
 	public bool $force_query_failure = false;
+	public int $num_queries = 0;
 	private array $prepared_args = [];
 	private string $last_query = '';
 
@@ -493,6 +494,24 @@ class WP_Testwpdb {
 	public function get_results( string $query, $output = 'OBJECT' ) {
 		unset( $output );
 
+		// The fill walk (FillCursor::next_pages) over $GLOBALS['wp_test_fill_pages']: id => [ post type, modified GMT ].
+		if ( false !== strpos( $this->last_query, 'ORDER BY post_modified_gmt DESC, ID DESC' ) ) {
+			++$this->num_queries;
+			$args   = $this->prepared_args;
+			$limit  = (int) array_pop( $args );
+			$cursor = false !== strpos( $this->last_query, 'ID < %d' ) ? array_splice( $args, -3 ) : null;
+			$rows   = [];
+			foreach ( $GLOBALS['wp_test_fill_pages'] ?? [] as $id => [ $type, $modified ] ) {
+				if ( in_array( $type, $args, true ) && 'publish' === get_post_status( $id )
+					&& ( null === $cursor || $modified < $cursor[0] || ( $modified === $cursor[0] && $id < (int) $cursor[2] ) ) ) {
+					$rows[] = [ (int) $id, (string) $modified ];
+				}
+			}
+			usort( $rows, static fn ( array $a, array $b ): int => [ $b[1], $b[0] ] <=> [ $a[1], $a[0] ] );
+
+			return array_slice( $rows, 0, $limit );
+		}
+
 		// The queue's grouped count (IndexQueue::count_groups_in_database): the same grouping in PHP over the stored test posts.
 		if ( false !== strpos( $query, 'GROUP BY BINARY language' ) ) {
 			$GLOBALS['wp_test_queue_count_queries'] = (int) ( $GLOBALS['wp_test_queue_count_queries'] ?? 0 ) + 1;
@@ -544,6 +563,20 @@ class WP_Testwpdb {
 
 	public function get_var( string $query ) {
 		unset( $query );
+
+		// FillCursor::changed_since over $GLOBALS['wp_test_fill_pages'].
+		if ( false !== strpos( $this->last_query, 'AND post_modified_gmt > %s LIMIT 1' ) ) {
+			++$this->num_queries;
+			$args  = $this->prepared_args;
+			$since = (string) array_pop( $args );
+			foreach ( $GLOBALS['wp_test_fill_pages'] ?? [] as $id => [ $type, $modified ] ) {
+				if ( in_array( $type, $args, true ) && 'publish' === get_post_status( $id ) && $modified > $since ) {
+					return (string) $id;
+				}
+			}
+
+			return null;
+		}
 
 		// The claim time read straight from the database (IndexQueue::reclaim_if_stale).
 		if ( false !== strpos( $this->last_query, 'SELECT meta_value FROM wp_postmeta WHERE post_id' ) ) {
@@ -1217,6 +1250,10 @@ function get_posts( array $args = [] ) {
 												return $has && (float) $meta[ $alt['key'] ] < (float) $alt['value'];
 											case '!=':
 												return $has && (string) $meta[ $alt['key'] ] !== (string) $alt['value'];
+											case 'IN':
+												return $has && in_array( (string) $meta[ $alt['key'] ], array_map( 'strval', (array) $alt['value'] ), true );
+											case 'NOT IN':
+												return $has && ! in_array( (string) $meta[ $alt['key'] ], array_map( 'strval', (array) $alt['value'] ), true );
 											default:
 												return (string) ( $meta[ $alt['key'] ] ?? '' ) === (string) ( $alt['value'] ?? '' );
 										}
