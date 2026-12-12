@@ -200,7 +200,7 @@ assert_true( is_wp_error( $grants->save_managers( new WP_REST_Request( 'POST', '
 
 // --- the front end: the manager tools follow the same capability ---
 $source = (string) file_get_contents( dirname( __DIR__ ) . '/Entities/Scripts/TranslateWP.php' );
-assert_true( false !== strpos( $source, "+ self::manager_flags()" ) && false !== strpos( $source, "'canManage' => \$access::can_manage_translations()" ), 'the front-end manager flags follow the capabilities' );
+assert_true( false !== strpos( $source, "+ self::page_manager_flags()" ) && false !== strpos( $source, "'canManage' => \$access::can_manage_translations()" ), 'the front-end manager flags follow the capabilities' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "AccessSurfacesTest: {$failures} assertion(s) failed\n" );

@@ -1,6 +1,7 @@
 import { orderByViewport } from '@/shared/lib/translations/viewportOrder';
 import { runTranslationTask, TRANSLATION_IO_TIMEOUT_MS } from '@/shared/lib/translations/runTranslationTask';
 import { CONFIRMED_SAME_PREFIX, HydrationStore } from '@/shared/lib/translations/hydrationStore';
+import { isPersonalPage } from '@/shared/lib/translations/personalPage';
 import type {
     CoveredTranslationSubscription,
     MissReportCoalescer,
@@ -133,6 +134,8 @@ export class CacheFirstTranslator extends Translator
             if (confirmedSame) apply(groupCache, groupCache.markerPayload);
             else if (payload !== groupCache.markerPayload) apply(groupCache, payload);
         }
+
+        if (isPersonalPage()) return { translatedById, failures: [] };
 
         // 2. Remote cache lookup for the rest. The hit-local beacon fires
         //    ONLY on a fully local serve ; a partial batch runs a lookup,
