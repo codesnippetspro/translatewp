@@ -920,12 +920,11 @@ class IndexQueue {
 	}
 
 	/**
-	 * Holds one pending row until a time, with the reason the service gave for
-	 * its page, and keeps its place in the line. Rows of other pages are not
-	 * held by it.
+	 * Holds one pending row until a time, with the reason the service gave,
+	 * and keeps its place in the line. Other rows are not held by it.
 	 */
 	public function hold_row( int $id, int $until, string $reason, int $priority ): void {
-		if ( self::STATUS_PENDING !== $this->row_status( $id ) || '' === (string) get_post_meta( $id, self::META_PURPOSE, true ) ) {
+		if ( self::STATUS_PENDING !== $this->row_status( $id ) ) {
 			return;
 		}
 		update_post_meta( $id, self::META_HELD_UNTIL, $until );
