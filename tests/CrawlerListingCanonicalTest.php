@@ -109,6 +109,22 @@ $html = $response->render( CLC_PAGE );
 clc_check( false !== strpos( $html, '<h1>Nachrichten</h1><p>Neueste Beiträge.</p>' ), 'A listing translated by visitors is served translated, got: ' . $html );
 clc_check( ! isset( CrawlerResponse::sent_headers()['Retry-After'] ), 'A complete translation sends no Retry-After' );
 
+// The posts page of a site with a static front page is served from what is stored under that page.
+$response = clc_site( 'journal' );
+$GLOBALS['wp_test_is_archive']  = false;
+$GLOBALS['wp_test_is_home']     = true;
+$posts_page                     = (int) wp_insert_post( [ 'post_type' => 'page', 'post_title' => 'Journal', 'post_status' => 'publish' ] );
+$GLOBALS['wp_test_queried_object_id']          = $posts_page;
+$GLOBALS['wp_test_permalinks'][ $posts_page ] = 'https://example.com/journal/';
+TranslationStore::record_pending( 'https://example.com/journal/', $posts_page, 'de', 'en', [
+	[ 'hash' => 'j1', 'markerPayload' => '⟪item_0001⟫News' ],
+	[ 'hash' => 'j2', 'markerPayload' => '⟪item_0001⟫Latest posts.' ],
+] );
+TranslationStore::resolve_pending( 'https://example.com/journal/', $posts_page, 'de', static fn ( string $locale, array $hashes ): array => array_intersect_key( [ 'j1' => '⟪item_0001⟫Journal', 'j2' => '⟪item_0001⟫Neueste Beiträge.' ], array_flip( $hashes ) ) );
+$html = $response->render( CLC_PAGE );
+clc_check( false !== strpos( $html, '<h1>Journal</h1><p>Neueste Beiträge.</p>' ), 'The posts page is served translated from its own store, got: ' . $html );
+$GLOBALS['wp_test_is_home'] = false;
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "CrawlerListingCanonicalTest failed with {$failures} assertion(s)\n" );
 	exit( 1 );

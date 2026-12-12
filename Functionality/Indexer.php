@@ -341,9 +341,9 @@ class Indexer {
 	}
 
 	/**
-	 * The site spine: front page + published nav-menu targets. When no
-	 * nav/footer menu yields a target, fall back to the rendered front
-	 * page's same-host internal links.
+	 * The site spine: front page, posts page + published nav-menu targets.
+	 * When no nav/footer menu yields a target, fall back to the rendered
+	 * front page's same-host internal links.
 	 */
 	private function spine_objects( array $types ): array {
 		$spine_ids = [];
@@ -351,6 +351,10 @@ class Indexer {
 		$front_page = $this->front_page_id();
 		if ( $front_page > 0 ) {
 			$spine_ids[] = $front_page;
+			$posts_page  = (int) get_option( 'page_for_posts', 0 );
+			if ( $posts_page > 0 ) {
+				$spine_ids[] = $posts_page;
+			}
 		}
 
 		$menu_ids = [];
