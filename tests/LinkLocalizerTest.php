@@ -418,8 +418,7 @@ $fallback = lk_crawler( [ 'Contact' => 'Kontakt' ] )->render( $page_html );
 lk_check( false !== strpos( $fallback, '<h1>Contact</h1>' ) && false !== strpos( $fallback, 'href="https://example.com/de/about/"' ) && false !== strpos( $fallback, 'href="https://other.example/"' ), 'A page that falls back to the original still leads crawlers to the pages in the language, got ' . $fallback );
 lk_check( false !== strpos( $fallback, '<link rel="canonical" href="https://example.com/contact/" />' ), 'and its canonical is the source address even though the permalink was localized, got ' . $fallback );
 
-// A random-content request (WordPress 7.2) is answered with a redirect to the chosen post's permalink.
-function lk_random_redirect( string $uri, bool $excluded ): string {
+function lk_redirect_to_post_permalink( string $uri, bool $excluded ): string {
 	lk_request( '' );
 	$_SERVER['REQUEST_URI'] = $uri;
 	$post_id  = (int) wp_insert_post( [ 'post_type' => 'post', 'post_title' => 'A post', 'post_status' => 'publish', 'meta_input' => $excluded ? [ '_translatewp_exclude' => true ] : [] ] );
@@ -438,8 +437,8 @@ foreach ( [
 	[ '/fr/random/', false, $H . '/blog/a-post/', 'from a language that is switched off gets no language folder' ],
 	[ '/random/', false, $H . '/blog/a-post/', 'without a language folder is unchanged' ],
 ] as [ $uri, $excluded, $expected, $what ] ) {
-	$target = lk_random_redirect( $uri, $excluded );
-	lk_check( $expected === $target, "A random-content redirect $what, got $target" );
+	$target = lk_redirect_to_post_permalink( $uri, $excluded );
+	lk_check( $expected === $target, "A redirect to a post's permalink $what, got $target" );
 }
 
 if ( $failures > 0 ) {
