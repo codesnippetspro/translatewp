@@ -55,7 +55,8 @@ class EngineSignature {
 		$body = json_decode( $raw, true );
 		if ( ! is_array( $body ) || ! is_int( $body['ts'] ?? null ) || ! is_string( $body['nonce'] ?? null )
 			|| ! preg_match( '/^[a-f0-9]{32}$/D', $body['nonce'] ) || abs( $now - $body['ts'] ) > self::FRESH_SECONDS
-			|| ( array_key_exists( 'pause', $body ) && ! is_bool( $body['pause'] ) ) ) {
+			|| ( array_key_exists( 'pause', $body ) && ! is_bool( $body['pause'] ) )
+			|| ( array_key_exists( 'fill', $body ) && false !== $body['fill'] && ! is_array( $body['fill'] ) ) ) {
 			return false;
 		}
 		$key = get_option( self::KEY_OPTION, '' );

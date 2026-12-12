@@ -7,6 +7,7 @@ use TranslateWP\Components\DemandReads;
 use TranslateWP\Components\EngineSignature;
 use TranslateWP\Components\EngineStep;
 use TranslateWP\Components\EngineSwitch;
+use TranslateWP\Components\FillCursor;
 
 /** The signed background step endpoint. */
 class Background extends BaseApiEndpoints {
@@ -57,6 +58,7 @@ class Background extends BaseApiEndpoints {
 		$body = json_decode( $request->get_body(), true );
 		$body = is_array( $body ) ? $body : [];
 		EngineSwitch::set_paused( true === ( $body['pause'] ?? false ) );
+		FillCursor::observe( $body['fill'] ?? null );
 
 		$pages = [];
 		if ( DemandReads::enabled() && is_array( $body['pages'] ?? null ) ) {

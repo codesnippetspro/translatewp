@@ -887,9 +887,14 @@ class IndexQueue {
 
 	/** The purposes whose push rows wait now. */
 	public function held_purposes(): array {
-		return array_merge(
-			$this->background_held() ? [ Indexer::BACKGROUND_PURPOSE ] : [],
-			$this->spine_hold()['until'] > 0 ? [ Indexer::SPINE_PURPOSE ] : []
+		return array_values(
+			array_unique(
+				array_merge(
+					$this->background_held() ? [ Indexer::BACKGROUND_PURPOSE, Indexer::FILL_PURPOSE ] : [],
+					$this->spine_hold()['until'] > 0 ? [ Indexer::SPINE_PURPOSE ] : [],
+					FillCursor::on() ? [] : [ Indexer::FILL_PURPOSE ]
+				)
+			)
 		);
 	}
 
@@ -1000,7 +1005,7 @@ class IndexQueue {
 			$times[] = (int) get_post_meta( (int) $held[0], self::META_HELD_UNTIL, true );
 		}
 		$background = $this->background_hold_until();
-		if ( $background > 0 && $this->has_waiting( Indexer::BACKGROUND_PURPOSE ) ) {
+		if ( $background > 0 && $this->has_waiting( Indexer::ENGINE_READ_PURPOSES ) ) {
 			$times[] = $background;
 		}
 		$spine = $this->spine_hold()['until'];
@@ -1074,7 +1079,7 @@ class IndexQueue {
 		return $oldest ? (int) get_post_meta( (int) $oldest[0], self::META_UPDATED_AT, true ) + $backoff_seconds : null;
 	}
 
-	private function has_waiting( string $purpose ): bool {
+	private function has_waiting( string|array $purpose ): bool {
 		return [] !== get_posts(
 			[
 				'post_type'      => self::POST_TYPE,
@@ -1093,8 +1098,9 @@ class IndexQueue {
 						'value' => self::STAGE_PUSH,
 					],
 					[
-						'key'   => self::META_PURPOSE,
-						'value' => $purpose,
+						'key'     => self::META_PURPOSE,
+						'value'   => (array) $purpose,
+						'compare' => 'IN',
 					],
 				],
 			]
@@ -1176,20 +1182,18 @@ class IndexQueue {
 			];
 		}
 		if ( $held ) {
-			$free = [
+			$meta_query[] = [
 				'relation' => 'OR',
 				[
 					'key'     => self::META_PURPOSE,
 					'compare' => 'NOT EXISTS',
 				],
+				[
+					'key'     => self::META_PURPOSE,
+					'value'   => $held,
+					'compare' => 'NOT IN',
+				],
 			];
-			foreach ( array_diff( [ Indexer::BACKGROUND_PURPOSE, Indexer::SPINE_PURPOSE ], $held ) as $purpose ) {
-				$free[] = [
-					'key'   => self::META_PURPOSE,
-					'value' => $purpose,
-				];
-			}
-			$meta_query[] = $free;
 		}
 
 		$candidates = get_posts(
@@ -1384,7 +1388,7 @@ class IndexQueue {
 		return $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
 	}
 
-	private static function engine_extract_meta( string $purpose ): array {
+	private static function engine_extract_meta( string|array $purpose ): array {
 		return [
 			[
 				'key' => self::META_STAGE,
@@ -1394,17 +1398,19 @@ class IndexQueue {
 				'relation' => 'OR',
 				[
 					'key' => self::META_TRANSLATE_ON_READ,
-					'value' => $purpose,
+					'value' => (array) $purpose,
+					'compare' => 'IN',
 				],
 				[
 					'key' => self::META_PURPOSE,
-					'value' => $purpose,
+					'value' => (array) $purpose,
+					'compare' => 'IN',
 				],
 			],
 		];
 	}
 
-	public function engine_extracts( string $purpose, string|array $status, int $limit, array $exclude = [], ?int $object_id = null, bool $count = false, array $represented = [] ): \WP_Query {
+	public function engine_extracts( string|array $purpose, string|array $status, int $limit, array $exclude = [], ?int $object_id = null, bool $count = false, array $represented = [] ): \WP_Query {
 		$meta_query   = self::engine_extract_meta( $purpose );
 		$meta_query[] = [
 			'key'     => self::META_STATUS,
@@ -1483,6 +1489,79 @@ class IndexQueue {
 		$status = $this->row_status( $id );
 
 		return self::STATUS_DEAD === $status ? 'dead' : ( self::STATUS_CLAIMED === $status ? 'claimed' : 'pending' );
+	}
+
+	public function live_purpose_rows( string $purpose, string $stage ): int {
+		$query = new \WP_Query(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- one count over the private queue.
+				'meta_query'     => [
+					[
+						'key'     => self::META_STATUS,
+						'value'   => [ self::STATUS_PENDING, self::STATUS_CLAIMED ],
+						'compare' => 'IN',
+					],
+					[
+						'key'   => self::META_STAGE,
+						'value' => $stage,
+					],
+					[
+						'relation' => 'OR',
+						[
+							'key'   => self::META_PURPOSE,
+							'value' => $purpose,
+						],
+						[
+							'key'   => self::META_TRANSLATE_ON_READ,
+							'value' => $purpose,
+						],
+					],
+				],
+			]
+		);
+
+		return (int) $query->found_posts;
+	}
+
+	public function other_work_pending( string $purpose ): bool {
+		$push = get_posts(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- stops at the first match.
+				'meta_query'     => [
+					[
+						'key'   => self::META_STATUS,
+						'value' => self::STATUS_PENDING,
+					],
+					[
+						'key'   => self::META_STAGE,
+						'value' => self::STAGE_PUSH,
+					],
+					[
+						'relation' => 'OR',
+						[
+							'key'     => self::META_PURPOSE,
+							'compare' => 'NOT EXISTS',
+						],
+						[
+							'key'     => self::META_PURPOSE,
+							'value'   => $purpose,
+							'compare' => '!=',
+						],
+					],
+				],
+			]
+		);
+
+		return [] !== $push || [] !== $this->engine_extracts( Indexer::BACKGROUND_PURPOSE, self::STATUS_PENDING, 1 )->posts;
 	}
 
 	public function has_read_row( string $object_type, int $object_id ): bool {
@@ -2696,7 +2775,7 @@ class IndexQueue {
 		$this->set_status_if( $post_id, self::STATUS_CLAIMED, self::STATUS_PENDING );
 	}
 
-	public function reclaim_stale( ?string $extract_purpose = null ): void {
+	public function reclaim_stale( string|array|null $extract_purpose = null ): void {
 		$cutoff     = $this->now() - self::STALE_CLAIM_SECONDS;
 		$meta_query = [
 			[

@@ -145,6 +145,16 @@ bd_check( 0 === $counts['done'] && 12 === $counts['waiting_push'] && 0 === bd_at
 bd_check( $result['deferred'] > 0 && 0 === $result['processed'], 'the drain reports them as deferred' );
 bd_check( $queue->background_hold_until() > time() + 3000 && $queue->background_hold_until() <= time() + 3700, 'and holds for the hour it was told' );
 
+// --- Refused fill work waits as fill work, behind the same hold ---
+$queue = bd_site();
+\TranslateWP\Components\FillCursor::observe( [ 'noindex' => [ 'perPost' => true, 'blogPublic' => false ], 'finishedCountsFailed' => true ] );
+$ids   = bd_rows( $queue, 2, Indexer::FILL_PURPOSE );
+$GLOBALS['wp_test_translation_batch_responses'] = [ bd_deferral( 3600 ) ];
+( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
+$purposes = array_unique( array_map( static fn( int $id ): string => (string) get_post_meta( $id, '_twp_purpose', true ), $ids ) );
+bd_check( [ Indexer::FILL_PURPOSE ] === array_values( $purposes ), 'deferred fill rows keep their purpose, got ' . wp_json_encode( $purposes ) );
+bd_check( $queue->background_hold_until() > time() + 3000, 'and wait under the background hold' );
+
 // --- A refusal that asks for a few seconds is held for at least a minute; one that asks for a week for a day and an hour ---
 $queue = bd_site();
 bd_rows( $queue, 1 );
@@ -194,6 +204,20 @@ bd_check( $queue->background_hold_until() > time() + 39000, 'and the hold is the
 bd_check( 'push' === $rows[0]['stage'], 'the admin list still shows them in the push stage' );
 $cold = array_values( array_filter( $queue->list_rows(), static fn( array $r ): bool => IndexQueue::STATUS_DONE === $r['status'] ) );
 bd_check( [] === $cold, 'nothing reads as done, so nothing reads as cold to the repair pass' );
+
+// --- A fill job the service hands back puts its pages back as fill work ---
+$queue = bd_site();
+\TranslateWP\Components\FillCursor::observe( [ 'noindex' => [ 'perPost' => true, 'blogPublic' => false ], 'finishedCountsFailed' => true ] );
+$ids = bd_rows( $queue, 2, Indexer::FILL_PURPOSE, 41 );
+$indexer = new Indexer( '', '', $queue, null, false );
+$indexer->drain_tick( 8.0 );
+$job = '00000000-0000-4000-8000-000000000099';
+$GLOBALS['wp_test_job_states'][ $job ]   = 'done';
+$GLOBALS['wp_test_job_failures'][ $job ] = [ 'code' => 'background_deferred', 'retryAfterSeconds' => 3600 ];
+$indexer->poll_remembered_jobs( new \TranslateWP\Components\ReadinessBudget() );
+$requeued = array_values( array_filter( $queue->list_rows(), static fn( array $r ): bool => IndexQueue::STATUS_PENDING === $r['status'] ) );
+$purposes = array_values( array_unique( array_map( static fn( array $r ): string => (string) get_post_meta( (int) $r['id'], '_twp_purpose', true ), $requeued ) ) );
+bd_check( 2 === count( $requeued ) && [ Indexer::FILL_PURPOSE ] === $purposes, 'the handed-back fill pages wait again as fill work, got ' . wp_json_encode( [ count( $requeued ), $purposes ] ) );
 
 // --- A page the site has no saved reading of (a rewarm that read the page into its own row) is read again, not left done ---
 $queue = bd_site();
