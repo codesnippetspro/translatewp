@@ -34,10 +34,9 @@ function fpr_options( bool $connected = true, bool $languages = true ): array {
 		] ] ] : [] );
 }
 
-/** A site with pages 1 (the old front page), 2 and 3, the front page being $front. */
-function fpr_site( int $front = 2, string $show = 'page', array $options = [] ): array {
+function fpr_site( int $front = 2, string $show = 'page', array $options = [], int $posts = 0 ): array {
 	wp_test_reset( $options ?: fpr_options() );
-	$GLOBALS['wp_test_raw_options']   = [ 'show_on_front' => $show, 'page_on_front' => $front ];
+	$GLOBALS['wp_test_raw_options']   = [ 'show_on_front' => $show, 'page_on_front' => $front, 'page_for_posts' => $posts ];
 	$GLOBALS['wp_test_inserted_posts'] = [];
 	foreach ( [ 1 => 'Old home', 2 => 'New home', 3 => 'About' ] as $id => $title ) {
 		$GLOBALS['wp_test_inserted_posts'][] = [ 'ID' => $id, 'post_type' => 'page', 'post_title' => $title, 'post_excerpt' => '', 'post_content' => $title . ' text.', 'post_status' => 'publish', 'post_modified_gmt' => '2026-12-01 10:00:00' ];
@@ -72,6 +71,7 @@ function fpr_registered( string $tag, string $method ): bool {
 // The Indexer watches both front page options and judges the page shortly after, once both are written.
 [ $queue, $indexer ] = fpr_site();
 fpr_check( fpr_registered( 'update_option_page_on_front', 'watch_front_page_options' ), 'The front page option is watched' );
+fpr_check( fpr_registered( 'update_option_page_for_posts', 'watch_front_page_options' ), 'The posts page option is watched' );
 fpr_check( fpr_registered( 'update_option_show_on_front', 'watch_front_page_options' ), 'The show-on-front option is watched' );
 fpr_check( fpr_registered( Indexer::FRONT_PAGE_READ_HOOK, 'queue_front_page_read' ), 'The scheduled check queues the front page read' );
 fpr_check( false === wp_next_scheduled( Indexer::FRONT_PAGE_READ_HOOK ), 'Nothing is scheduled before an option changes' );
@@ -136,6 +136,20 @@ $indexer->submit_extraction( (int) $read[0]['id'], [ [ 'groupId' => 'g1', 'marke
 $before = fpr_read_rows();
 $keepwarm->rewarm_saved_object( 2, 'page' );
 fpr_check( $before === fpr_read_rows() && 1 === count( $before ), 'Saving a front page that was read after its last save changes nothing' );
+
+[ $queue, $indexer ] = fpr_site( 2, 'page', [], 3 );
+fpr_check( 2 === $indexer->queue_front_page_read(), 'The front page and the posts page are queued' );
+fpr_check( [ 'page:2', 'page:3' ] === array_keys( fpr_read_rows() ) && 'https://example.com/about/' === ( fpr_read_rows()['page:3']['_twp_url'] ?? '' ), 'The posts page row carries its address, got ' . wp_json_encode( array_keys( fpr_read_rows() ) ) );
+fpr_check( Indexer::PRIORITY_DEFAULT === (int) ( fpr_read_rows()['page:3']['_twp_priority'] ?? -1 ), 'The posts page keeps the default priority' );
+fpr_check( 0 === $indexer->queue_front_page_read(), 'Rows that exist are not queued again' );
+[ $queue, $indexer ] = fpr_site( 2, 'page', [], 1 );
+$GLOBALS['wp_test_post_statuses'][1] = 'draft';
+fpr_check( 1 === $indexer->queue_front_page_read() && [ 'page:2' ] === array_keys( fpr_read_rows() ), 'A posts page that is not published is not queued' );
+[ $queue, $indexer ] = fpr_site( 0, 'posts', [], 3 );
+fpr_check( 1 === $indexer->queue_front_page_read() && [ 'home:0' ] === array_keys( fpr_read_rows() ), 'A posts front page queues the home only, not a left-over posts page' );
+[ $queue, $indexer ] = fpr_site( 2, 'page', [], 3 );
+( new KeepWarm( 'translatewp', TRANSLATEWP_VERSION ) )->rewarm_saved_object( 3, 'page' );
+fpr_check( [ 'page:3' ] === array_keys( fpr_read_rows() ), 'Saving the posts page queues its read only, got ' . wp_json_encode( array_keys( fpr_read_rows() ) ) );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "FrontPageReadRowTest failed with {$failures} assertion(s)\n" );

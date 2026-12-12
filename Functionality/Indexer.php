@@ -89,50 +89,48 @@ class Indexer {
 		add_action( 'translatewp_languages_saved', [ $this, 'on_languages_saved' ] );
 		add_action( 'update_option_page_on_front', [ $this, 'watch_front_page_options' ] );
 		add_action( 'update_option_show_on_front', [ $this, 'watch_front_page_options' ] );
+		add_action( 'update_option_page_for_posts', [ $this, 'watch_front_page_options' ] );
 		add_action( self::FRONT_PAGE_READ_HOOK, [ $this, 'queue_front_page_read' ] );
 	}
 
-	/**
-	 * Both options change together on the Reading settings screen, so the front
-	 * page is judged shortly after, once both are written.
-	 */
+	/** Read these options after all Reading settings updates finish. */
 	public function watch_front_page_options(): void {
 		DebouncedTask::schedule( self::FRONT_PAGE_READ_HOOK );
 	}
 
-	/**
-	 * Queue the front page for reading when it has no read row, so it is read
-	 * the next time an admin has the Indexing tab open and kept warm from then
-	 * on. A front page that was read already is left alone.
-	 *
-	 * @param int $only_post_id When given, only that page, and only if it is the front page.
-	 */
+	/** With $only_post_id, only that page, and only if it is the front or posts page. */
 	public function queue_front_page_read( int $only_post_id = 0 ): int {
 		if ( ! SiteConnection::is_connected() || ! TranslationProxySettings::active_lookup_languages() ) {
 			return 0;
 		}
 
-		$front_page = $this->front_page_id();
-		if ( $only_post_id > 0 && $only_post_id !== $front_page ) {
-			return 0;
-		}
+		$pins = get_option( self::PINS_OPTION, [] );
+		$pins = is_array( $pins ) ? array_map( 'intval', $pins ) : [];
+		$rows = [];
+		foreach ( $this->home_page_ids() as $post_id ) {
+			if ( $only_post_id > 0 && $only_post_id !== $post_id ) {
+				continue;
+			}
 
-		$post_type = 'home';
-		if ( $front_page > 0 ) {
-			$post_type = (string) get_post_type( $front_page );
-			if ( 'publish' !== get_post_status( $front_page ) || ! in_array( $post_type, $this->indexable_post_types(), true ) || PageExclusion::is_excluded( $front_page ) ) {
-				return 0;
+			$post_type = 'home';
+			if ( $post_id > 0 ) {
+				$post_type = (string) get_post_type( $post_id );
+				if ( 'publish' !== get_post_status( $post_id ) || ! in_array( $post_type, $this->indexable_post_types(), true ) || PageExclusion::is_excluded( $post_id ) ) {
+					continue;
+				}
+			}
+
+			if ( $this->queue->has_read_row( $post_type, $post_id ) ) {
+				continue;
+			}
+
+			$row = $this->read_row( $post_id, $post_type, $pins );
+			if ( null !== $row ) {
+				$rows[] = $row;
 			}
 		}
 
-		if ( $this->queue->has_read_row( $post_type, $front_page ) ) {
-			return 0;
-		}
-
-		$pins = get_option( self::PINS_OPTION, [] );
-		$row  = $this->read_row( $front_page, $post_type, is_array( $pins ) ? array_map( 'intval', $pins ) : [] );
-
-		return null === $row ? 0 : $this->queue->enqueue_read( [ $row ] );
+		return $rows ? $this->queue->enqueue_read( $rows ) : 0;
 	}
 
 	/** One page's read row as the queue takes it, null when its address is no page address. */
@@ -340,18 +338,9 @@ class Indexer {
 		);
 	}
 
-	/**
-	 * The site spine: front page + published nav-menu targets. When no
-	 * nav/footer menu yields a target, fall back to the rendered front
-	 * page's same-host internal links.
-	 */
 	private function spine_objects( array $types ): array {
-		$spine_ids = [];
-
-		$front_page = $this->front_page_id();
-		if ( $front_page > 0 ) {
-			$spine_ids[] = $front_page;
-		}
+		$home_ids  = $this->home_page_ids();
+		$spine_ids = array_values( array_filter( $home_ids ) );
 
 		$menu_ids = [];
 		foreach ( wp_get_nav_menus() as $menu ) {
@@ -371,7 +360,7 @@ class Indexer {
 
 		$spine_ids = array_merge( $spine_ids, self::commerce_page_ids() );
 
-		$objects = $front_page > 0 ? [] : [ 0 => 'home' ];
+		$objects = in_array( 0, $home_ids, true ) ? [ 0 => 'home' ] : [];
 		// The "page not found" page is part of every site a visitor can reach.
 		$objects[ self::NOT_FOUND_OBJECT_ID ] = self::NOT_FOUND_OBJECT_TYPE;
 		foreach ( array_values( array_unique( $spine_ids ) ) as $post_id ) {
@@ -447,6 +436,17 @@ class Indexer {
 		$is_home = 'home' === $post_type || ( $post_id > 0 && $post_id === $this->front_page_id() );
 
 		return $is_home ? self::PRIORITY_HOME : self::PRIORITY_DEFAULT;
+	}
+
+	private function home_page_ids(): array {
+		$front_page = $this->front_page_id();
+		if ( 0 === $front_page ) {
+			return [ 0 ];
+		}
+
+		$posts_page = (int) get_option( 'page_for_posts', 0 );
+
+		return $posts_page > 0 ? [ $front_page, $posts_page ] : [ $front_page ];
 	}
 
 	private function front_page_id(): int {
