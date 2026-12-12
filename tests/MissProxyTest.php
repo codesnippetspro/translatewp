@@ -603,7 +603,7 @@ foreach ( [ 'seo:slug', 'SEO:SLUG', ' seo:slug ' ] as $slug_key ) {
 	}
 }
 
-// The grader's disguise: the slug context under the attribute kind, among ordinary items that are still taken.
+// A slug context under the attribute kind, among ordinary items that are still taken.
 wp_test_reset( $connected_options );
 update_option( 'translatewp_index_reported_languages', [ 'es' ] );
 $jobs   = new TranslationJobs( 'translatewp', '0.0.0-test' );

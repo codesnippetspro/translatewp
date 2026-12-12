@@ -5,15 +5,13 @@ namespace TranslateWP\Components;
 use TranslateWP\Functionality\Indexer;
 
 /**
- * CPT-backed store for the warm-up index queue (spec C3 pinned shape: queue
- * table or CPT rows; this is the CPT variant, core APIs only, except the
- * batched bulk delete in delete_all(), see CleanupInventory, and the
- * snapshot read in load_snapshot()).
+ * CPT-backed store for the index queue (core APIs only, except the batched
+ * bulk delete in delete_all(), see CleanupInventory, and the snapshot read
+ * in load_snapshot()).
  * Rows are unique per (object_type, object_id, language) and move
  * extract → push → done, with a retry cap that dead-letters instead of
  * looping forever. Claim transitions are read-modify-write through the
- * posts API; the rare double-claim is harmless because the proxy dedupe
- * and the remote API both dedupe pushed segments.
+ * posts API.
  */
 class IndexQueue {
 
@@ -854,8 +852,7 @@ class IndexQueue {
 	}
 
 	/**
-	 * Claim exactly the given pending rows (D61 inline fast-path: only the
-	 * requesting visitor's own segments, never a full tick).
+	 * Claim exactly the given pending rows, never a full tick.
 	 */
 	/**
 	 * Holds the work the site makes for itself (the rows that carry a purpose)
@@ -1611,6 +1608,54 @@ class IndexQueue {
 		update_post_meta( $read_id, self::META_TRANSLATE_ON_READ, '' === $purpose ? self::TRANSLATE_ON_READ_ASKED : $purpose );
 
 		return true;
+	}
+
+	/**
+	 * Gives $purpose to pending re-reads that carry no purpose and were queued
+	 * at or before $queued_before, at most $limit of them; returns how many.
+	 */
+	public function adopt_asked_rereads( string $purpose, int $queued_before, int $limit ): int {
+		$query = new \WP_Query(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => 50,
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- narrow private-queue query.
+				'meta_query'     => [
+					[
+						'key'   => self::META_STAGE,
+						'value' => self::STAGE_EXTRACT,
+					],
+					[
+						'key'   => self::META_STATUS,
+						'value' => self::STATUS_PENDING,
+					],
+					[
+						'key'   => self::META_TRANSLATE_ON_READ,
+						'value' => self::TRANSLATE_ON_READ_ASKED,
+					],
+				],
+			]
+		);
+
+		$adopted = 0;
+		foreach ( $query->posts as $id ) {
+			if ( $adopted >= $limit ) {
+				break;
+			}
+			$queued = strtotime( (string) get_post_field( 'post_modified_gmt', (int) $id ) . ' UTC' );
+			if ( false === $queued || $queued > $queued_before ) {
+				continue;
+			}
+			update_post_meta( (int) $id, self::META_TRANSLATE_ON_READ, $purpose );
+			++$adopted;
+		}
+
+		return $adopted;
 	}
 
 	/**

@@ -91,7 +91,7 @@ describe('HydrationStore cache generation', () =>
         assert((await store.getMany(['hash-x'])).get('hash-x') === 'payload-x', 'an unversioned store reads its entry');
     });
 
-    it('F37: a bump of one language leaves the other language warm', async () =>
+    it('a bump of one language leaves the other language warm', async () =>
     {
         const backend = new InMemoryBackend();
         // fallback generation 1; German and French both start at 1.
@@ -105,7 +105,7 @@ describe('HydrationStore cache generation', () =>
         assert((await after.getMany(['hash-fr'], 'fr')).get('hash-fr') === 'payload-fr', 'French keeps its warm local entry after a German bump');
     });
 
-    it('F37: a write under a language whose generation differs from the fallback round-trips only under that language', async () =>
+    it('a write under a language whose generation differs from the fallback round-trips only under that language', async () =>
     {
         const backend = new InMemoryBackend();
         // Fallback generation 1; German bumped to 2 by a retranslation.
@@ -156,7 +156,7 @@ describe('HydrationStore cache generation', () =>
         assert(backend.rows.has('hash-bare'), 'bare rows are the only rows an unversioned store has');
     });
 
-    it('F37: a language absent from the map falls back to the site-wide version', async () =>
+    it('a language absent from the map falls back to the site-wide version', async () =>
     {
         const backend = new InMemoryBackend();
         const store = new HydrationStore(backend, 4, { de: 9 });
