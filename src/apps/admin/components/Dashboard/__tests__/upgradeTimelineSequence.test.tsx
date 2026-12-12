@@ -33,6 +33,7 @@ jest.mock('@/shared/api/admin', () => ({
     getRetranslationEstimate: jest.fn(() => Promise.resolve({ pages: 0, languages: 0 })),
     applyLexiconNow: jest.fn(),
     applyLocalizerNow: jest.fn(),
+    getLexiconRefresh: jest.fn(() => Promise.resolve({ engine: false, plan: null, run: null })),
 }));
 
 import { Dashboard } from '@/apps/admin/components/Dashboard';
