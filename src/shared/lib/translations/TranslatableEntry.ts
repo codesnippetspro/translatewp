@@ -2,8 +2,8 @@ import { EntryType, type EntryTypeValue } from '@/shared/lib/translations/consta
 
 /**
  * Represents a single extractable / translatable unit from the DOM.
- * 
- * Immutable by design. Translations produce new entries rather than mutating originals, keeping extraction and application separate.
+ *
+ * Immutable; translations return new entries.
  */
 export class TranslatableEntry
 {

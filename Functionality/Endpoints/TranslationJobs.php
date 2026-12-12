@@ -135,12 +135,7 @@ class TranslationJobs extends BaseApiEndpoints {
 	}
 
 	/**
-	 * Public miss-proxy (C5, sanctioned public-endpoint exception — see the
-	 * plugin AGENTS.md): a visitor reports uncached segment groups; the
-	 * server recomputes each fingerprint from the submitted content with the
-	 * site's own settings (the client never supplies a hash), dedupes per
-	 * segment×language, throttles per IP, and enqueues server-side re-warm
-	 * through the index queue.
+	 * Public: visitors report uncached segment groups.
 	 */
 	public function report_misses( $request ) {
 		return $this->handle_misses( $request, true );
@@ -233,20 +228,14 @@ class TranslationJobs extends BaseApiEndpoints {
 				continue;
 			}
 
-			// Cap the TOTAL stored payload, not just per item — 40 items each
-			// near the per-item max would otherwise store ~2.5MB of queue rows.
-			// Once the cap is reached, skip the remaining items instead of
-			// failing a batch that already has other valid items in it.
+			// Items past the total cap are skipped, not failed.
 			if ( $total_bytes + strlen( $marker_payload ) > self::MISS_MAX_TOTAL_BYTES ) {
 				$skipped++;
 				continue;
 			}
 			$total_bytes += strlen( $marker_payload );
 
-			// The fingerprint is recomputed server-side from the submitted
-			// content and the site's own settings — never taken from the client.
-			// contextKey rides along as translation metadata but is kept out of
-			// the fingerprint so identical text shares one cache entry.
+			// contextKey is kept out of the fingerprint.
 			$hash = TranslationFingerprint::compute_hash(
 				$marker_payload,
 				$source_lang,

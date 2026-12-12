@@ -347,8 +347,7 @@ export function defaultLocale(languages: Language[] = readAdminExtractionConfig(
 /**
  * Build the push items for one queue row exactly the way the visitor pipeline
  * would: same extractor configuration, same grouping/fingerprinting, same
- * size filter and hash dedupe. Fingerprint parity is the whole point, a
- * warm-up that hashes differently warms nothing.
+ * size filter and hash dedupe.
  */
 export async function extractRowItems(
     row: ExtractRow,

@@ -173,8 +173,7 @@ export class CacheFirstTranslator extends Translator
             };
         }
 
-        // The miss proxy recomputes fingerprints, so client hashes never enter
-        // the mutable request. Accepted work is delivered by SSE when possible.
+        // Accepted work is delivered by SSE when possible.
         const failures: TranslationGroupFailure[] = [];
         emitOptions.onServePath?.(remaining.length ? 'cold' : 'ready');
         if (remaining.length)

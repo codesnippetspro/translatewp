@@ -7,12 +7,8 @@ namespace TranslateWP\Components;
  * counters, and the short-lived job→language map.
  * Rate-limit counters and the job map are transients: core owns their expiry.
  * Segment claims are one option per site and language holding every live
- * claim with its expiry, never one row per segment: a push claims hundreds
- * of segments and a row each (two with the timeout) filled the options table
- * until core's daily cleanup. The map is changed only by replacing the exact
- * value that was read, and read again from the table when that fails, so two
- * requests claiming or releasing different segments never undo each other.
- * A lost counter increment only makes a rate limit marginally more permissive.
+ * claim with its expiry. The map is changed only by replacing the exact
+ * value that was read, and read again from the table when that fails.
  */
 class TranslationProxyStorage {
 

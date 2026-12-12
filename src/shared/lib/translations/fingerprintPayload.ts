@@ -1,10 +1,6 @@
 import { sha256Hex } from '@/shared/lib/sha256';
 
-// group-v4 keys the fingerprint on the model profile only: the settings that
-// change what the model writes. Lexicon terms and the localizer toggles ride to
-// the service as instructions but never enter the hash, so editing a term or a
-// date format leaves every cached segment valid until the site owner
-// retranslates. Mirrors Components/TranslationFingerprint.php.
+// Mirrors Components/TranslationFingerprint.php.
 export const TRANSLATION_FINGERPRINT_SCHEMA_VERSION = 'group-v4';
 
 export const TRANSLATION_FINGERPRINT_MODEL_KEYS = [

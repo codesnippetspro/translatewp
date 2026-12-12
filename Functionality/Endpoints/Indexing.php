@@ -109,7 +109,7 @@ class Indexing extends BaseApiEndpoints {
 		return [ 'queued' => $this->indexer->start_translation( $languages, rest_sanitize_boolean( $request->get_param( 'force' ) ) ) ];
 	}
 
-	/** The site's own loopback kick; signature and freshness are the permission. */
+	/** The site's own loopback kick. */
 	public function drain_now_permissions_check( $request ) {
 		return LoopbackKick::verify( (string) $request->get_param( 'ts' ), (string) $request->get_param( 'sig' ) );
 	}

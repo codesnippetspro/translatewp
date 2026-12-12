@@ -19,9 +19,6 @@ class ReadinessReconcile {
 
 	private const CHECK_SECONDS = 600;
 	private const CATCH_UP_SECONDS = 60;
-	// A scheduled pass proves a sixth of the site, bounded by time rather than
-	// by count: as many look-ups as fit in forty seconds, every minute. A site
-	// is walked in six passes while the service answers within the budget.
 	private const PASS_SECONDS = 40;
 	private const ARCHIVE_SECONDS = 10;
 	private const SHARED_MAP_SECONDS = 10;
