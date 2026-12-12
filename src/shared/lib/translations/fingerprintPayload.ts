@@ -117,8 +117,3 @@ export async function computeFingerprintHash(input: TranslationFingerprintInput)
 
     return sha256Hex(bytes);
 }
-
-export function isTranslationFingerprintContextKind(value: string): value is TranslationFingerprintContextKind
-{
-    return (TRANSLATION_FINGERPRINT_CONTEXT_KINDS as readonly string[]).includes(value);
-}

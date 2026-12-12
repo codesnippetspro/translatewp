@@ -135,26 +135,6 @@ class IndexQueue {
 		);
 	}
 
-	public static function delete_all_network_wide(): void {
-		if ( ! function_exists( 'is_multisite' ) || ! is_multisite() ) {
-			self::delete_all();
-			return;
-		}
-
-		$site_ids = get_sites(
-			[
-				'fields' => 'ids',
-				'number' => 0,
-			]
-		);
-
-		foreach ( $site_ids as $site_id ) {
-			switch_to_blog( (int) $site_id );
-			self::delete_all();
-			restore_current_blog();
-		}
-	}
-
 	public static function delete_all(): void {
 		CleanupInventory::delete_posts_of_type( self::POST_TYPE );
 	}

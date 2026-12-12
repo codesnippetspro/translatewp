@@ -50,8 +50,4 @@ class Styles {
             }
         }
     }
-
-    public function get_styles_count() {
-        return $this->styles_count;
-    }
 }

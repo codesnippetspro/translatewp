@@ -304,23 +304,6 @@ class SiteConnection {
 		return ( new IndexQueue() )->read_counts()['pages'] > 0;
 	}
 
-	public static function is_connected_for_blog( int $blog_id ): bool {
-		if ( $blog_id < 1 || null === get_site( $blog_id ) ) {
-			return false;
-		}
-
-		if ( get_current_blog_id() === $blog_id ) {
-			return self::is_connected();
-		}
-
-		switch_to_blog( $blog_id );
-		try {
-			return self::is_connected();
-		} finally {
-			restore_current_blog();
-		}
-	}
-
 	public static function return_url(): string {
 		return self::route_url( self::RETURN_URL_PATH, self::RETURN_ROUTE_NAME );
 	}
@@ -788,16 +771,6 @@ class SiteConnection {
 		return $entries;
 	}
 
-	private static function subsite_by_host( string $host ): ?array {
-		foreach ( self::network_subsites() as $subsite ) {
-			if ( $subsite['host'] === $host ) {
-				return $subsite;
-			}
-		}
-
-		return null;
-	}
-
 	private static function blog_home_url( int $blog_id ): string {
 		switch_to_blog( $blog_id );
 		try {
@@ -898,22 +871,6 @@ class SiteConnection {
 			'ok'           => true,
 			'redirect_url' => $redirect_url,
 		];
-	}
-
-	public static function store_manual_credentials( string $site_id, string $token ): array {
-		$site_id = sanitize_text_field( trim( $site_id ) );
-		$token   = trim( $token );
-
-		if ( ! self::is_uuid( $site_id ) || ! self::is_valid_token( $token ) ) {
-			return [
-				'ok'    => false,
-				'error' => 'validation_error',
-			];
-		}
-
-		self::complete_connection( $site_id, $token );
-
-		return [ 'ok' => true ];
 	}
 
 	public static function disconnect(): void {

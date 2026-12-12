@@ -46,7 +46,6 @@ jest.mock('@/shared/mutation-options/admin', () => ({ applyLocalizerNowMutationO
 jest.mock('@/shared/query-options/wordpress', () => ({
     getWordPressPostTypesQueryOptions: {},
     getWordPressCategoriesQueryOptions: {},
-    getWordPressRolesQueryOptions: { queryKey: ['roles'] },
 }));
 
 import { TranslationsSettings } from '@/apps/admin/components/Translations/Settings';
