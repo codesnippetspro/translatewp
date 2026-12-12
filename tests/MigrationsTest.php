@@ -158,6 +158,7 @@ $migrate_1_1_3 = new ReflectionMethod( Migrations::class, 'migrate_1_1_3' );
 $migrate_1_1_3->setAccessible( true );
 $migrate_1_1_3->invoke( null );
 assert_true( false !== wp_next_scheduled( Indexer::FRONT_PAGE_READ_HOOK ), 'The 1.1.3 migration schedules the front page check' );
+assert_true( (bool) get_option( Indexer::FRONT_PAGE_READ_PENDING_OPTION ), 'The 1.1.3 migration marks the check as not run yet' );
 
 // --- 0.9.20 migration: the stored honest_indexing key is dropped, other seo keys kept ---
 wp_test_reset( [] );

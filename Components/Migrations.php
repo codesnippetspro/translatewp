@@ -97,7 +97,7 @@ class Migrations {
 	}
 
 	private static function migrate_1_1_3(): void {
-		DebouncedTask::schedule( Indexer::FRONT_PAGE_READ_HOOK );
+		Indexer::schedule_front_page_read();
 	}
 
 	private static function migrate_1_2_0(): void {
