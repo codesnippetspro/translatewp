@@ -694,6 +694,7 @@ function wp_test_reset( array $options ): void {
 	$GLOBALS['wp_test_front_page_fetches']   = 0;
 	$GLOBALS['wp_test_remote_get_response']  = null;
 	$GLOBALS['wp_test_remote_get_urls']      = [];
+	unset( $GLOBALS['wp_test_corrected_fingerprints'] );
 	$GLOBALS['wp_test_home_url']             = null;
 	$GLOBALS['wp_test_admin_url']            = null;
 	$GLOBALS['wp_test_spawn_cron']           = 0;
@@ -1137,6 +1138,9 @@ function get_posts( array $args = [] ) {
 
 	if ( 'twp_index_item' === $post_type ) {
 		$inserted = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
+		if ( isset( $args['translatewp_after_id'] ) ) {
+			$ids = array_values( array_filter( $ids, static fn ( int $post_id ): bool => $post_id > (int) $args['translatewp_after_id'] ) );
+		}
 		$ids      = array_values(
 			array_filter(
 				$ids,
@@ -1449,6 +1453,20 @@ function update_post_meta( $post_id, $key, $value ) {
 		}
 	}
 	return false;
+}
+
+function delete_post_meta_by_key( $key ) {
+	$store   = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
+	$deleted = false;
+	foreach ( $store as $index => $post ) {
+		if ( array_key_exists( $key, $post['meta_input'] ?? [] ) ) {
+			unset( $store[ $index ]['meta_input'][ $key ] );
+			$deleted = true;
+		}
+	}
+	$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] = $store;
+
+	return $deleted;
 }
 
 function delete_post_meta( $post_id, $key, $value = '' ) {
@@ -2039,6 +2057,15 @@ function wp_remote_get( string $url, array $args = [] ) {
 		];
 	}
 
+	if ( '/v1/site/translation-overrides/fingerprints' === $path && array_key_exists( 'wp_test_corrected_fingerprints', $GLOBALS ) ) {
+		$answer = $GLOBALS['wp_test_corrected_fingerprints'];
+		if ( is_int( $answer ) ) {
+			return [ 'response' => [ 'code' => $answer ], 'body' => wp_json_encode( [ 'error' => 'unavailable' ] ) ];
+		}
+
+		return [ 'response' => [ 'code' => 200 ], 'body' => wp_json_encode( [ 'fingerprints' => (object) $answer ] ) ];
+	}
+
 	if ( preg_match( '#^/v1/translation/jobs/([^/]+)/status$#', $path, $job_match ) ) {
 		$GLOBALS['wp_test_job_status_requests'][] = $job_match[1];
 		if ( in_array( $job_match[1], $GLOBALS['wp_test_job_missing'] ?? [], true ) ) {
@@ -2438,6 +2465,12 @@ function esc_attr__( $text, $domain = 'default' ): string {
 
 function esc_attr_e( $text, $domain = 'default' ): void {
 	echo esc_attr__( $text, $domain ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+}
+
+if ( ! function_exists( 'number_format_i18n' ) ) {
+	function number_format_i18n( $number, $decimals = 0 ): string {
+		return number_format( (float) $number, (int) $decimals );
+	}
 }
 
 function _n( $single, $plural, $number, $domain = 'default' ): string {

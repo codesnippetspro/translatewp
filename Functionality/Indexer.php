@@ -804,13 +804,7 @@ class Indexer {
 		return $queued;
 	}
 
-	/**
-	 * Translate every indexed page again, of every translation language or of
-	 * the given ones: the explicit path a saved change to the brief, style or
-	 * model takes, and the "Retranslate all" action. Returns the rows queued
-	 * and the languages touched.
-	 */
-	public function retranslate_everything( array $only_languages = [] ): array {
+	public function everything_rows( array $only_languages = [] ): array {
 		$rows      = [];
 		$purges    = [];
 		$languages = [];
@@ -834,6 +828,12 @@ class Indexer {
 				'locale'  => $language,
 			];
 		}
+
+		return [ $rows, $purges, $languages ];
+	}
+
+	public function retranslate_everything( array $only_languages = [] ): array {
+		[ $rows, $purges, $languages ] = $this->everything_rows( $only_languages );
 
 		$requeued = $this->retranslate( $rows );
 		$site_id  = Sites::registered_id();
@@ -1264,14 +1264,9 @@ class Indexer {
 				$readiness_items[ (int) $language_row['id'] ] = $language_row['items'];
 				continue;
 			}
-			$title = trim( (string) ( $language_row['page_title'] ?? '' ) );
-			if ( '' !== $title ) {
-				$language_row['items'][] = [
-					'groupId'       => 'seo:' . self::TITLE_CONTEXT_KEY,
-					'markerPayload' => self::TITLE_MARKER . $title,
-					'contextKey'    => self::TITLE_CONTEXT_KEY,
-					'contextKind'   => TranslationFingerprint::CONTEXT_KIND_ATTRIBUTE,
-				];
+			$title = empty( $language_row['only_these'] ) ? self::title_item( (string) ( $language_row['page_title'] ?? '' ) ) : null;
+			if ( null !== $title ) {
+				$language_row['items'][] = $title;
 			}
 			$language_row['items'] = $this->stamp_hashes( $language, $language_row['items'] );
 			$readiness_items[ (int) $language_row['id'] ] = $language_row['items'];
@@ -1345,7 +1340,7 @@ class Indexer {
 					(int) $language_row['id'],
 					$language,
 					$readiness_items[ (int) $language_row['id'] ] ?? [],
-					! in_array( (string) ( $language_row['object_type'] ?? '' ), [ self::MISS_OBJECT_TYPE ], true )
+					empty( $language_row['only_these'] ) && ! in_array( (string) ( $language_row['object_type'] ?? '' ), [ self::MISS_OBJECT_TYPE ], true )
 				);
 				// Nothing was sent because another request holds every segment: the row is finished here and counts as translated
 				// only once its segments are proven in the cache.
@@ -1442,7 +1437,7 @@ class Indexer {
 				(int) $language_row['id'],
 				$language,
 				$readiness_items[ (int) $language_row['id'] ] ?? [],
-				! in_array( (string) ( $language_row['object_type'] ?? '' ), [ self::MISS_OBJECT_TYPE ], true )
+				empty( $language_row['only_these'] ) && ! in_array( (string) ( $language_row['object_type'] ?? '' ), [ self::MISS_OBJECT_TYPE ], true )
 			);
 			$this->queue->complete( $language_row['id'] );
 			$result['processed']++;
@@ -1631,7 +1626,7 @@ class Indexer {
 	 * @param string|null $source_lang Source locale; the site default when null.
 	 * @param array|null  $ai_settings Model profile; the language's when null.
 	 */
-	private function stamp_hashes( string $language, array $items, ?string $source_lang = null, ?array $ai_settings = null ): array {
+	public function stamp_hashes( string $language, array $items, ?string $source_lang = null, ?array $ai_settings = null ): array {
 		$source_lang = $source_lang ?? TranslationProxySettings::default_locale();
 		$ai_settings = $ai_settings ?? TranslationProxySettings::ai_settings( $language );
 		$site_id     = Sites::registered_id();
@@ -1660,6 +1655,20 @@ class Indexer {
 		}
 
 		return $stamped;
+	}
+
+	public static function title_item( string $title ): ?array {
+		$title = trim( $title );
+		if ( '' === $title ) {
+			return null;
+		}
+
+		return [
+			'groupId'       => 'seo:' . self::TITLE_CONTEXT_KEY,
+			'markerPayload' => self::TITLE_MARKER . $title,
+			'contextKey'    => self::TITLE_CONTEXT_KEY,
+			'contextKind'   => TranslationFingerprint::CONTEXT_KIND_ATTRIBUTE,
+		];
 	}
 
 	/** The purpose a group's job carries: the one its rows were made for, none for visitor and manual work. */
@@ -1695,6 +1704,7 @@ class Indexer {
 			'object_type' => (string) ( $row['object_type'] ?? '' ),
 			'object_id'   => (int) ( $row['object_id'] ?? 0 ),
 			'retranslate' => $retranslate,
+			'only_these'  => ! empty( $row['only_these'] ),
 			'purpose'     => $purpose,
 		];
 	}

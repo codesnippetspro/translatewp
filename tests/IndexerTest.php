@@ -101,7 +101,7 @@ class InMemoryIndexQueue extends IndexQueue {
 		return $claimed;
 	}
 
-	public function enqueue_push( array $row ) {
+	public function enqueue_push( array $row, int $retranslate = 0 ) {
 		$key      = $row['object_type'] . '|' . $row['object_id'] . '|' . $row['language'];
 		$existing = $this->rows[ $key ] ?? null;
 		if ( null !== $existing ) {

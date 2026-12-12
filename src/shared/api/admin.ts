@@ -173,6 +173,60 @@ export const getStaleTranslations = async (): Promise<StaleTranslations> =>
     }) as StaleTranslations;
 }
 
+export type LexiconRefreshPlan = {
+    id: string;
+    state: 'walking' | 'found';
+    texts: number;
+    pages: number;
+    languages: number;
+    translations: number;
+    rows: number;
+    lookedAt: number;
+    wide: '' | 'terms' | 'many' | 'most';
+    sentence: string;
+};
+
+export type LexiconRefreshRun = {
+    id: string;
+    state: 'sending' | 'waiting' | 'settling' | 'done';
+    translations: number;
+    sent: number;
+    wide: '' | 'terms' | 'many' | 'most';
+};
+
+export type LexiconRefreshStatus = {
+    engine: boolean;
+    plan: LexiconRefreshPlan | null;
+    run: LexiconRefreshRun | null;
+};
+
+type RawPlan = Omit<LexiconRefreshPlan, 'lookedAt'> & { looked_at: number };
+type RawStatus = { engine: boolean; plan: RawPlan | null; run: LexiconRefreshRun | null };
+
+const lexiconRefreshStatus = (raw: RawStatus): LexiconRefreshStatus => ({
+    engine: raw.engine === true,
+    plan: raw.plan ? { ...raw.plan, lookedAt: raw.plan.looked_at } : null,
+    run: raw.run ?? null,
+});
+
+export const getLexiconRefresh = async (): Promise<LexiconRefreshStatus> =>
+    lexiconRefreshStatus(await apiFetch({ path: '/translatewp/v1/admin/lexicon-refresh', method: 'GET' }) as RawStatus);
+
+export const confirmLexiconRefresh = async (planId: string): Promise<{ started: boolean; status: LexiconRefreshStatus }> =>
+{
+    try
+    {
+        const raw = await apiFetch({ path: '/translatewp/v1/admin/lexicon-refresh', method: 'POST', data: { planId } }) as RawStatus;
+        return { started: true, status: lexiconRefreshStatus(raw) };
+    }
+    catch (error)
+    {
+        const data = (error as { data?: Partial<RawStatus> & { status?: number } })?.data;
+        if (data?.status === 409) return { started: false, status: lexiconRefreshStatus({ engine: true, plan: data.plan ?? null, run: data.run ?? null }) };
+        throw error;
+    }
+}
+
 export const restartSetupWizard = async (): Promise<{ success: boolean }> =>
 {
     return await apiFetch({

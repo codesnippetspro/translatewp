@@ -58,6 +58,8 @@ class IndexQueue {
 	private const META_CLAIMED_AT  = '_twp_claimed_at';
 	private const META_STARTED_AT  = '_twp_started_at';
 	private const META_RETRANSLATE = '_twp_retranslate';
+	public const RETRANSLATE_ONLY_THESE = 2;
+	public const META_REFRESH_PLAN = '_twp_lexicon_push';
 	private const META_PURPOSE     = '_twp_purpose';
 	private const META_UPDATED_AT  = '_twp_updated_at';
 	private const META_COLD_RETRIES = '_twp_cold_retries';
@@ -663,7 +665,7 @@ class IndexQueue {
 	 * Upsert a ready-to-push row (miss-proxy path): new and finished rows
 	 * (re)enter the push stage with a fresh payload; in-flight rows dedupe.
 	 */
-	public function enqueue_push( array $row ) {
+	public function enqueue_push( array $row, int $retranslate = 0 ) {
 		$object_type = (string) $row['object_type'];
 		$object_id   = (int) $row['object_id'];
 		$language    = (string) $row['language'];
@@ -693,7 +695,7 @@ class IndexQueue {
 						self::META_PRIORITY    => (int) $row['priority'],
 						self::META_ATTEMPTS    => 0,
 						self::META_FAIL_REASON => '',
-						self::META_RETRANSLATE => 0,
+						self::META_RETRANSLATE => $retranslate,
 					] + ( '' !== (string) ( $row['purpose'] ?? '' ) ? [ self::META_PURPOSE => (string) $row['purpose'] ] : [] ),
 				],
 				false
@@ -724,7 +726,7 @@ class IndexQueue {
 		update_post_meta( $existing_id, self::META_ATTEMPTS, 0 );
 		$this->clear_hold( $existing_id );
 		update_post_meta( $existing_id, self::META_FAIL_REASON, '' );
-		update_post_meta( $existing_id, self::META_RETRANSLATE, 0 );
+		update_post_meta( $existing_id, self::META_RETRANSLATE, $retranslate );
 		if ( '' !== (string) ( $row['purpose'] ?? '' ) ) {
 			update_post_meta( $existing_id, self::META_PURPOSE, (string) $row['purpose'] );
 		} else {
@@ -1134,6 +1136,7 @@ class IndexQueue {
 				'payload'     => self::decode_payload( (string) get_post_field( 'post_content', $post_id ) ),
 				'attempts'    => (int) get_post_meta( $post_id, self::META_ATTEMPTS, true ),
 				'retranslate' => (int) get_post_meta( $post_id, self::META_RETRANSLATE, true ) > 0,
+				'only_these'  => self::RETRANSLATE_ONLY_THESE === (int) get_post_meta( $post_id, self::META_RETRANSLATE, true ),
 				'purpose'     => (string) get_post_meta( $post_id, self::META_PURPOSE, true ),
 			];
 		}
@@ -1227,6 +1230,7 @@ class IndexQueue {
 				'payload'     => self::decode_payload( (string) get_post_field( 'post_content', $post_id ) ),
 				'attempts'    => (int) get_post_meta( $post_id, self::META_ATTEMPTS, true ),
 				'retranslate' => (int) get_post_meta( $post_id, self::META_RETRANSLATE, true ) > 0,
+				'only_these'  => self::RETRANSLATE_ONLY_THESE === (int) get_post_meta( $post_id, self::META_RETRANSLATE, true ),
 				'purpose'     => (string) get_post_meta( $post_id, self::META_PURPOSE, true ),
 			];
 		}
@@ -1503,6 +1507,143 @@ class IndexQueue {
 		}
 
 		return $rows;
+	}
+
+	public function finished_read_rows_after( int $cursor, int $limit ): array {
+		$after = static function ( $where, $query = null ) use ( $cursor ): string {
+			global $wpdb;
+
+			return (string) $where . $wpdb->prepare( " AND {$wpdb->posts}.ID > %d", max( 0, $cursor ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the table name; the id is a placeholder.
+		};
+
+		add_filter( 'posts_where', $after, 10, 2 );
+		try {
+			$ids = array_map(
+				'intval',
+				get_posts(
+					[
+						'post_type'            => self::POST_TYPE,
+						'post_status'          => self::row_statuses( false ),
+						'posts_per_page'       => max( 1, $limit ),
+						'orderby'              => 'ID',
+						'order'                => 'ASC',
+						'fields'               => 'ids',
+						'no_found_rows'        => true,
+						'suppress_filters'     => false,
+						'translatewp_after_id' => max( 0, $cursor ),
+						// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- picks the finished read rows out of the private queue.
+						'meta_query'           => [
+							[
+								'key'   => self::META_LANGUAGE,
+								'value' => self::READ_LANGUAGE,
+							],
+							[
+								'key'   => self::META_STAGE,
+								'value' => self::STAGE_READ,
+							],
+							[
+								'key'   => self::META_STATUS,
+								'value' => self::STATUS_DONE,
+							],
+						],
+					]
+				)
+			);
+		} finally {
+			remove_filter( 'posts_where', $after, 10 );
+		}
+
+		if ( $ids && function_exists( 'update_meta_cache' ) ) {
+			update_meta_cache( 'post', $ids );
+		}
+
+		return array_map( fn ( int $post_id ): array => $this->read_row( $post_id ), $ids );
+	}
+
+	public function read_rows_with_meta_after( string $meta_key, int $cursor, int $limit ): array {
+		$ids = $this->ids_after(
+			$cursor,
+			$limit,
+			[
+				[
+					'key'     => $meta_key,
+					'compare' => 'EXISTS',
+				],
+			]
+		);
+
+		return array_map( fn ( int $post_id ): array => $this->read_row( $post_id ) + [ 'meta' => get_post_meta( $post_id, $meta_key, true ) ], $ids );
+	}
+
+	public function open_refresh_pushes( string $plan_id, int $sample ): array {
+		$open = 0;
+		$jobs = [];
+		foreach (
+			$this->ids_after(
+				0,
+				-1,
+				[
+					[
+						'key'   => self::META_REFRESH_PLAN,
+						'value' => $plan_id,
+					],
+				]
+			) as $id
+		) {
+			$status = $this->row_status( $id );
+			if ( self::STATUS_PENDING === $status || self::STATUS_CLAIMED === $status ) {
+				++$open;
+			} elseif ( '' !== $this->job_id( $id ) ) {
+				++$open;
+				if ( count( $jobs ) < $sample ) {
+					$jobs[] = $id;
+				}
+			}
+		}
+
+		return [ $open, $jobs ];
+	}
+
+	public function forget_refresh_pushes(): void {
+		delete_post_meta_by_key( self::META_REFRESH_PLAN );
+	}
+
+	private function ids_after( int $cursor, int $limit, array $meta_query ): array {
+		$after = static function ( $where ) use ( $cursor ): string {
+			global $wpdb;
+
+			return (string) $where . $wpdb->prepare( " AND {$wpdb->posts}.ID > %d", max( 0, $cursor ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the table name; the id is a placeholder.
+		};
+
+		add_filter( 'posts_where', $after, 10, 1 );
+		try {
+			$ids = array_map(
+				'intval',
+				get_posts(
+					[
+						'post_type'            => self::POST_TYPE,
+						'post_status'          => self::row_statuses( false ),
+						'posts_per_page'       => $limit,
+						'orderby'              => 'ID',
+						'order'                => 'ASC',
+						'fields'               => 'ids',
+						'no_found_rows'        => true,
+						'suppress_filters'     => false,
+						'translatewp_after_id' => max( 0, $cursor ),
+						// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- picks the rows a refresh marked out of the private queue.
+						'meta_query'           => $meta_query,
+					]
+				)
+			);
+		} finally {
+			remove_filter( 'posts_where', $after, 10 );
+		}
+
+		if ( $ids && function_exists( 'update_meta_cache' ) ) {
+			update_meta_cache( 'post', $ids );
+		}
+
+		return $ids;
 	}
 
 	/**
