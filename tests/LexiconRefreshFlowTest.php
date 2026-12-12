@@ -169,7 +169,6 @@ foreach ( [ 1, 2, 3, 4 ] as $page ) {
 }
 lr_check( [ 'p1-fr' => 2, 'p1-de' => 2, 'p2-fr' => 2, 'p2-de' => 2, 'p3-fr' => 0, 'p3-de' => 0, 'p4-fr' => 0, 'p4-de' => 1 ] === $pending, 'the store fetches again what each page holds, a shared text on both pages: ' . wp_json_encode( $pending ) );
 
-// --- A tone, brief or model change proposes a refresh of every text in its languages, and runs nothing ---
 $queue = lr_site();
 lr_read( $queue, 1, 'Home', [ 'Welcome.', 'Fresh bread.' ] );
 lr_read( $queue, 2, 'Shop', [ 'Fresh bread.', 'Order now.' ] );
@@ -196,7 +195,6 @@ lr_check( ! in_array( lr_hash( 'Order now.', 'fr' ), array_column( $sent, 'hash'
 TranslationStore::flush_read_cache();
 lr_check( 'Bienvenue.' === ( TranslationStore::for_url( 'https://example.com/p1/', 'fr', $GLOBALS['lr_pages'][1] )['Welcome.'] ?? null ), 'the old translation keeps serving while the refresh runs' );
 
-// --- A format change proposes every text in every language; a waiting Lexicon change joins a tone change ---
 $queue = lr_site();
 lr_read( $queue, 1, 'Home', [ 'Open at 8:00.' ] );
 new KeepWarm( 'translatewp', '1.0' );

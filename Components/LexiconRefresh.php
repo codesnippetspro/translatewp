@@ -34,12 +34,6 @@ class LexiconRefresh {
 		return self::propose( self::SCOPE_TERMS, $terms, $languages );
 	}
 
-	/**
-	 * Proposes a refresh of every text in the given languages; none given means
-	 * every translation language. A proposal still waiting joins it.
-	 *
-	 * @param string[] $languages Locales the change applies to.
-	 */
 	public static function begin_all( array $languages = [] ): bool {
 		return self::propose( self::SCOPE_ALL, [], $languages );
 	}

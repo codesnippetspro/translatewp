@@ -157,13 +157,6 @@ class KeepWarm {
 		CacheVersions::bump_lexicon_version();
 	}
 
-	/**
-	 * A tone, brief or model change: with the engine on it is proposed as a
-	 * refresh the owner confirms; otherwise it is retranslated as before.
-	 *
-	 * @param array $languages The translation languages the change touched;
-	 *                         empty means every one of them.
-	 */
 	public function on_translation_affecting_change( $languages = [] ): void {
 		$languages = is_array( $languages ) ? array_values( array_map( 'strval', $languages ) ) : [];
 		if ( LexiconRefresh::begin_all( $languages ) ) {

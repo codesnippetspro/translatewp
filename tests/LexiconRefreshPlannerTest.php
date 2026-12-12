@@ -263,7 +263,6 @@ foreach ( [ 15, 300, 5000 ] as $size ) {
 	}
 }
 
-// --- A refresh of every text: no narrowing, exact counts up to the cap, "more than" beyond it ---
 foreach ( [ 300, 17000 ] as $size ) {
 	fresh( [ 'fr' ] );
 	$source                       = new GeneratedReadPages( $size, 0 );

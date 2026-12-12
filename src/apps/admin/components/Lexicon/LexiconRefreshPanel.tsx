@@ -55,7 +55,6 @@ export const LexiconRefreshPanel = ({ status, className = '' }: Props) =>
     );
 };
 
-/** The refresh line on a page whose changes can propose one; nothing while the engine is off. */
 export const RefreshPanel = ({ className = '' }: { className?: string }) =>
 {
     const { data } = useQuery(lexiconRefreshQueryOptions());

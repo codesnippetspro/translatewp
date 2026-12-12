@@ -17,7 +17,6 @@ export const lexiconRefreshQueryOptions = () => ({
         query.state.data?.plan?.state === 'walking' || running(query.state.data) ? BUSY_POLL_MS : IDLE_POLL_MS,
 });
 
-/** Whether a change of terms, tone, brief, model or formats is proposed as a refresh the owner confirms later, instead of asked about first. */
 export const engineRefreshes = async (): Promise<boolean> =>
     (await getLexiconRefresh().catch(() => null))?.engine === true;
 
