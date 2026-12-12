@@ -27,7 +27,7 @@
 		"lint:php": "vendor/bin/phpcs --standard=./phpcs.xml .",
 		"lint:php:fix": "vendor/bin/phpcbf --standard=./phpcs.xml .",
 		"translate": "yarn translate:pot && yarn translate:js",
-		"translate:pot": "wp i18n make-pot . ./languages/translate.pot --domain=translate --exclude=tests,scripts,docs,dist-archive",
+		"translate:pot": "wp i18n make-pot . ./languages/translate.pot --slug=translate --domain=translate --exclude=tests,scripts,docs,dist-archive",
 		"translate:js": "wp i18n make-json ./languages --pretty-print",
 		"bundle": "node scripts/bundle.mjs",
 		"e2e:env": "wp-env start",

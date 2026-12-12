@@ -160,7 +160,7 @@ export const TranslationProgressTable = ({ languages: chosen, action = null }: {
                         {completionSummaryText({ pages: pages.length, languages: languages.length, elapsedMs })}
                     </p>
                     <p className='m-0! max-w-[560px] text-sm! text-translatewp-muted!' data-completion-comparison>
-                        {humanComparisonText({ pages: pages.length, languages: languages.length, elapsedMs })}
+                        {humanComparisonText({ pages: pages.length, languages: languages.length })}
                     </p>
                 </>
             )}

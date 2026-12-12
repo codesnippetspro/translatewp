@@ -58,18 +58,15 @@ export const formatWorkingTime = (hours: number): string =>
     return parts[0];
 };
 
-/** "A translator would need about 8 weeks, 2 days and 2 hours for the same work; you saved about …" */
-export const humanComparisonText = ({ pages, languages, elapsedMs }: { pages: number; languages: number; elapsedMs: number }): string =>
+export const humanComparisonText = ({ pages, languages }: { pages: number; languages: number }): string =>
 {
     const hours = pages * languages * HUMAN_HOURS_PER_PAGE_TRANSLATION;
     if (hours <= 0) return '';
-    const saved = Math.max(0, hours - elapsedMs / 3_600_000);
 
     return sprintf(
-        /* translators: 1: translator time, e.g. "4 weeks, 2 days and 4 hours", 2: time saved in the same form. */
-        __('A translator would need about %1$s for the same work; you saved about %2$s.', 'translate'),
-        formatWorkingTime(hours),
-        formatWorkingTime(saved)
+        /* translators: %s: translator time, e.g. "4 weeks, 2 days and 4 hours". */
+        __('A translator would need about %s for this.', 'translate'),
+        formatWorkingTime(hours)
     );
 };
 
