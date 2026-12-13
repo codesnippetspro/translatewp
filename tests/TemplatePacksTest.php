@@ -8,6 +8,9 @@ declare(strict_types=1);
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Functionality\TemplatePacks;
 
+if ( ! defined( 'TRANSLATEWP_VERSION' ) ) {
+	define( 'TRANSLATEWP_VERSION', '1.2.0' );
+}
 $lang_dir = sys_get_temp_dir() . '/twp-template-packs-' . getmypid();
 define( 'WP_LANG_DIR', $lang_dir );
 
@@ -193,6 +196,16 @@ LanguageUrl::set_requested_locale( 'lv' );
 $_SERVER['HTTP_REFERER']                    = 'https://example.com/de/checkout/';
 $_COOKIE[ LanguageUrl::CHOICE_COOKIE ] = 'de';
 tp_check( 'lv' === LanguageUrl::visitor_locale(), 'the address\'s own folder wins over the referring page and the last choice' );
+
+// An install or an update brings the packs in at once; afterwards a run a day.
+tp_site();
+$GLOBALS['wp_test_scheduled'] = [];
+update_option( \TranslateWP\Components\Migrations::VERSION_OPTION, '1.1.2' );
+\TranslateWP\Components\Migrations::maybe_run();
+tp_check( abs( (int) wp_next_scheduled( TemplatePacks::HOOK ) - time() ) <= 5, 'an update runs the packs at once, got ' . wp_json_encode( wp_next_scheduled( TemplatePacks::HOOK ) ) );
+$GLOBALS['wp_test_scheduled'] = [];
+\TranslateWP\Components\Migrations::maybe_run();
+tp_check( false === wp_next_scheduled( TemplatePacks::HOOK ), 'the same version does not again' );
 
 tp_check( in_array( TemplatePacks::OPTION, \TranslateWP\Components\CleanupInventory::INFRASTRUCTURE_OPTIONS, true ), 'uninstall removes what each language has' );
 
