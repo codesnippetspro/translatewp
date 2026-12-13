@@ -2806,12 +2806,26 @@ class IndexQueue {
 	 * @return int[]
 	 */
 	public function finish_job( string $job_id, string $outcome, ?array $rows = null ): array {
+		global $wpdb;
+
 		$finished = [];
 		foreach ( $rows ?? ( $this->rows_of_jobs( [ $job_id ] )[ $job_id ] ?? [] ) as $id ) {
-			if ( delete_post_meta( (int) $id, self::META_JOB_ID, $job_id ) ) {
-				update_post_meta( (int) $id, self::META_JOB_OUTCOME, $outcome );
-				$finished[] = (int) $id;
+			// One statement keyed on this job: delete_post_meta() selects then deletes, and a row given to another job in between would lose that job.
+			$released = $wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->postmeta,
+				[
+					'post_id'    => (int) $id,
+					'meta_key'   => self::META_JOB_ID, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					'meta_value' => $job_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+				],
+				[ '%d', '%s', '%s' ]
+			);
+			if ( 1 !== $released ) {
+				continue;
 			}
+			wp_cache_delete( (int) $id, 'post_meta' );
+			update_post_meta( (int) $id, self::META_JOB_OUTCOME, $outcome );
+			$finished[] = (int) $id;
 		}
 
 		return $finished;
