@@ -23,6 +23,7 @@ class IndexQueue {
 	public const ROW_KEYS_DONE      = '2';
 	public const ROW_KEYS_CURSOR    = 'translatewp_queue_keys_cursor';
 	public const NAMING_BATCH_SIZE  = 500;
+	public const KEY_CHUNK          = 2000;
 	public const POST_TYPE = 'twp_index_item';
 
 	public const STAGE_EXTRACT = 'extract';
@@ -1641,6 +1642,30 @@ class IndexQueue {
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * One meta value of the rows named by $keys, read in chunks so the IN list stays bounded.
+	 *
+	 * @param string[] $keys     Row keys (see row_key()).
+	 * @param string   $meta_key The meta to read.
+	 * @return array<string,string> Row key => value, for the rows that carry the meta.
+	 */
+	public function meta_by_keys( array $keys, string $meta_key ): array {
+		global $wpdb;
+
+		$values = [];
+		foreach ( array_chunk( array_values( array_unique( array_map( 'strval', $keys ) ) ), self::KEY_CHUNK ) as $chunk ) {
+			$in = implode( ', ', array_fill( 0, count( $chunk ), '%s' ) );
+			// The clause holds only placeholders.
+			// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+			$found = (array) $wpdb->get_results( $wpdb->prepare( "SELECT p.post_name, m.meta_value FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = %s WHERE p.post_type = %s AND p.post_name IN ( {$in} )", array_merge( [ $meta_key, self::POST_TYPE ], $chunk ) ), ARRAY_A );
+			foreach ( $found as $row ) {
+				$values[ (string) $row['post_name'] ] = (string) $row['meta_value'];
+			}
+		}
+
+		return $values;
 	}
 
 	public function insert_rows( array $rows ): int {

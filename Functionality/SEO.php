@@ -7,6 +7,7 @@ use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\Audience;
 use TranslateWP\Components\Options;
 use TranslateWP\Components\RequestedPage;
+use TranslateWP\Components\Serveability;
 use TranslateWP\Components\TextDirection;
 use TranslateWP\Components\TranslationUrl;
 
@@ -67,12 +68,17 @@ class SEO {
             return;
         }
 
+        $default_locale = $this->default_locale();
+        $withdrawn      = $this->withdrawn_locales( $languages, $default_locale );
         foreach ( $languages as $language ) {
             if ( ! is_array( $language ) || empty( $language['active'] ) || empty( $language['locale'] ) ) {
                 continue;
             }
 
             $locale = (string) $language['locale'];
+            if ( in_array( $locale, $withdrawn, true ) ) {
+                continue;
+            }
             printf(
                 '<link rel="alternate" hreflang="%s" href="%s" />' . "\n",
                 esc_attr( $this->hreflang( $locale ) ),
@@ -80,7 +86,6 @@ class SEO {
             );
         }
 
-        $default_locale = $this->default_locale();
         if ( '' !== $default_locale && ! empty( $seo['include_x_default'] ?? true ) ) {
             printf(
                 '<link rel="alternate" hreflang="x-default" href="%s" />' . "\n",
@@ -135,6 +140,22 @@ class SEO {
         if ( function_exists( 'rel_canonical' ) ) {
             rel_canonical();
         }
+    }
+
+    /** The translated languages a crawler would not be served on this page. */
+    private function withdrawn_locales( array $languages, string $default_locale ): array {
+        $post_id = get_queried_object_id();
+        if ( ! is_singular() || $post_id <= 0 ) {
+            return [];
+        }
+        $locales = [];
+        foreach ( $languages as $language ) {
+            if ( is_array( $language ) && ! empty( $language['active'] ) && ! empty( $language['locale'] ) && $default_locale !== (string) $language['locale'] ) {
+                $locales[] = (string) $language['locale'];
+            }
+        }
+
+        return Serveability::withdrawn( [ [ (string) get_post_type( $post_id ), $post_id, (string) get_post_field( 'post_modified_gmt', $post_id ) ] ], $locales )[ $post_id ] ?? [];
     }
 
     private function is_supported_page(): bool {

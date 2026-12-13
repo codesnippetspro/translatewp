@@ -59,7 +59,7 @@ class Serveability {
 	 * @param callable|null   $lookup     fn( string $locale, string[] $hashes ): array|\WP_Error, the service's cache by default.
 	 */
 	public static function refresh( ReadinessBudget $budget, array $translated = [], ?callable $lookup = null ): int {
-		if ( ! FillCursor::on() ) {
+		if ( ! self::active() ) {
 			return 0;
 		}
 		$queue   = new IndexQueue();
@@ -137,5 +137,41 @@ class Serveability {
 		update_post_meta( $push_id, self::CHECKED_META, time() );
 
 		return true;
+	}
+
+	/** Whether listings are limited to served page-languages: while fill is on. */
+	public static function active(): bool {
+		return FillCursor::on();
+	}
+
+	/**
+	 * The languages each page is withdrawn in. A withdrawal counts only while it
+	 * is about the page as it is now and was recorded since fill last went on.
+	 *
+	 * @param array<int, array{0: string, 1: int, 2: string}> $objects Pages as [ object type, id, modified GMT ].
+	 * @param string[]                                        $locales Languages to ask about.
+	 * @return array<int, string[]> Page id => withdrawn languages, for withdrawn pages only.
+	 */
+	public static function withdrawn( array $objects, array $locales ): array {
+		if ( ! self::active() || ! $objects || ! $locales ) {
+			return [];
+		}
+		$asked = [];
+		foreach ( $objects as [ $type, $id, $modified ] ) {
+			foreach ( $locales as $locale ) {
+				$asked[ IndexQueue::row_key( (string) $type, (int) $id, (string) $locale ) ] = [ (int) $id, (string) $locale, (string) $modified ];
+			}
+		}
+		$since     = FillCursor::on_since();
+		$withdrawn = [];
+		foreach ( ( new IndexQueue() )->meta_by_keys( array_keys( $asked ), self::WITHDRAWN_META ) as $key => $record ) {
+			[ $id, $locale, $modified ] = $asked[ $key ];
+			$parts = explode( '|', $record );
+			if ( 3 === count( $parts ) && $parts[0] === $modified && (int) $parts[1] >= $since ) {
+				$withdrawn[ $id ][] = $locale;
+			}
+		}
+
+		return $withdrawn;
 	}
 }

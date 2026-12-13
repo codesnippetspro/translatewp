@@ -640,6 +640,23 @@ class WP_Testwpdb {
 			return $rows;
 		}
 
+		// IndexQueue::meta_by_keys: one meta of the rows named by key.
+		if ( 0 === strpos( $this->last_query, 'SELECT p.post_name, m.meta_value FROM wp_posts p JOIN wp_postmeta m' ) ) {
+			$GLOBALS['wp_test_meta_by_keys_queries'] = (int) ( $GLOBALS['wp_test_meta_by_keys_queries'] ?? 0 ) + 1;
+			$args = $this->prepared_args;
+			$key  = (string) array_shift( $args );
+			$type = (string) array_shift( $args );
+			$rows = [];
+			foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+				$meta = (array) ( $post['meta_input'] ?? [] );
+				if ( $type === (string) ( $post['post_type'] ?? '' ) && in_array( (string) ( $post['post_name'] ?? '' ), $args, true ) && isset( $meta[ $key ] ) ) {
+					$rows[] = [ 'post_name' => (string) $post['post_name'], 'meta_value' => (string) $meta[ $key ] ];
+				}
+			}
+
+			return $rows;
+		}
+
 		// The fill walk (FillCursor::next_pages) over $GLOBALS['wp_test_fill_pages']: id => [ post type, modified GMT ].
 		if ( false !== strpos( $this->last_query, 'ORDER BY post_modified_gmt DESC, ID DESC' ) ) {
 			$args   = $this->prepared_args;
