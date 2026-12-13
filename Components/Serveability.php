@@ -3,6 +3,7 @@
 namespace TranslateWP\Components;
 
 use TranslateWP\Functionality\CrawlerResponse;
+use TranslateWP\Functionality\Indexer;
 
 /**
  * Whether a page in a language is served translated, judged by the crawler's
@@ -17,6 +18,8 @@ class Serveability {
 	public const CURSOR_OPTION    = 'translatewp_serveable_cursor';
 	public const PAGES_PER_PASS   = 20;
 	public const RECHECK_SECONDS  = 86400;
+	public const COUNTS_OPTION    = 'translatewp_serveable_counts';
+	public const COUNTS_SECONDS   = 3600;
 
 	/** Keeps the profile of a page the engine read, on the page's read row. */
 	public static function record_profile( int $post_id, string $html ): void {
@@ -61,6 +64,10 @@ class Serveability {
 	public static function refresh( ReadinessBudget $budget, array $translated = [], ?callable $lookup = null ): int {
 		if ( ! self::active() ) {
 			return 0;
+		}
+		$counts = self::counts();
+		if ( null === $counts || time() - $counts['at'] >= self::COUNTS_SECONDS ) {
+			self::count();
 		}
 		$queue   = new IndexQueue();
 		$locales = TranslationProxySettings::target_languages();
@@ -173,5 +180,43 @@ class Serveability {
 		}
 
 		return $withdrawn;
+	}
+
+	/**
+	 * The last counts per language: withdrawn, listed (pages less withdrawn) and
+	 * unknown (pages not judged, so listed). Null before the first count.
+	 *
+	 * @return array{at: int, pages: int, languages: array<string, array{withdrawn: int, listed: int, unknown: int}>}|null
+	 */
+	public static function counts(): ?array {
+		$counts = get_option( self::COUNTS_OPTION, null );
+
+		return is_array( $counts ) && isset( $counts['at'], $counts['pages'], $counts['languages'] ) ? $counts : null;
+	}
+
+	private static function count(): void {
+		$pages = 0;
+		foreach ( Indexer::indexable_post_types() as $type ) {
+			$pages += (int) ( wp_count_posts( $type )->publish ?? 0 );
+		}
+		$judged    = ( new IndexQueue() )->judged_by_language( self::CHECKED_META, self::WITHDRAWN_META, FillCursor::on_since() );
+		$languages = [];
+		foreach ( TranslationProxySettings::target_languages() as $locale ) {
+			$withdrawn            = $judged[ $locale ]['withdrawn'] ?? 0;
+			$languages[ $locale ] = [
+				'withdrawn' => $withdrawn,
+				'listed'    => max( 0, $pages - $withdrawn ),
+				'unknown'   => max( 0, $pages - ( $judged[ $locale ]['judged'] ?? 0 ) ),
+			];
+		}
+		update_option(
+			self::COUNTS_OPTION,
+			[
+				'at'        => time(),
+				'pages'     => $pages,
+				'languages' => $languages,
+			],
+			false
+		);
 	}
 }

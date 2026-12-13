@@ -220,6 +220,10 @@ class EngineStep {
 		if ( $want ) {
 			$response['want'] = $want;
 		}
+		$listing = Serveability::active() ? Serveability::counts() : null;
+		if ( null !== $listing ) {
+			$response['listing'] = array_map( static fn ( array $counts ): array => array_map( 'intval', $counts ), $listing['languages'] );
+		}
 
 		$next = self::next_due( $ledger, $now );
 		if ( $claims->posts ) {

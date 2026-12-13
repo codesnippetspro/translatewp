@@ -640,6 +640,35 @@ class WP_Testwpdb {
 			return $rows;
 		}
 
+		// IndexQueue::judged_by_language: the same counts in PHP over the stored test posts.
+		if ( false !== strpos( $this->last_query, 'AS judged, SUM( w.meta_value IS NOT NULL' ) ) {
+			[ $since, $judged_meta, $language_meta, $object_meta, $withdrawn_meta, $type ] = $this->prepared_args;
+			$posts  = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
+			$counts = [];
+			foreach ( $posts as $post ) {
+				$meta = (array) ( $post['meta_input'] ?? [] );
+				if ( $type !== (string) ( $post['post_type'] ?? '' ) || ! isset( $meta[ $judged_meta ], $meta[ $language_meta ], $meta[ $object_meta ] ) ) {
+					continue;
+				}
+				$modified = null;
+				foreach ( $posts as $source ) {
+					if ( (int) $source['ID'] === (int) $meta[ $object_meta ] && 'publish' === (string) ( $source['post_status'] ?? 'draft' ) ) {
+						$modified = (string) ( $source['post_modified_gmt'] ?? '' );
+					}
+				}
+				if ( null === $modified ) {
+					continue;
+				}
+				$parts    = isset( $meta[ $withdrawn_meta ] ) ? explode( '|', (string) $meta[ $withdrawn_meta ] ) : null;
+				$language = (string) $meta[ $language_meta ];
+				$counts[ $language ]['language']  = $language;
+				$counts[ $language ]['judged']    = ( $counts[ $language ]['judged'] ?? 0 ) + 1;
+				$counts[ $language ]['withdrawn'] = ( $counts[ $language ]['withdrawn'] ?? 0 ) + (int) ( null !== $parts && $parts[0] === $modified && (int) ( $parts[1] ?? 0 ) >= (int) $since );
+			}
+
+			return array_values( $counts );
+		}
+
 		// IndexQueue::meta_by_keys: one meta of the rows named by key.
 		if ( 0 === strpos( $this->last_query, 'SELECT p.post_name, m.meta_value FROM wp_posts p JOIN wp_postmeta m' ) ) {
 			$GLOBALS['wp_test_meta_by_keys_queries'] = (int) ( $GLOBALS['wp_test_meta_by_keys_queries'] ?? 0 ) + 1;
@@ -1783,6 +1812,18 @@ function get_bloginfo( $show = '' ) {
 
 function get_cat_name( $cat_id ) {
 	return (string) ( $GLOBALS['wp_test_cat_names'][ (int) $cat_id ] ?? '' );
+}
+
+function wp_count_posts( $type = 'post' ) {
+	$counts = [];
+	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+		if ( (string) $type === (string) ( $post['post_type'] ?? 'post' ) ) {
+			$status            = (string) ( $post['post_status'] ?? 'draft' );
+			$counts[ $status ] = ( $counts[ $status ] ?? 0 ) + 1;
+		}
+	}
+
+	return (object) $counts;
 }
 
 function get_post_type( $post_id ) {

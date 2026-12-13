@@ -21,6 +21,7 @@ use TranslateWP\Functionality\ReadinessReconcile;
 require dirname( __DIR__ ) . '/vendor/autoload.php';
 require_once __DIR__ . '/wp-test-stubs.php';
 
+define( 'TRANSLATEWP_DEMAND_READS', true );
 if ( ! defined( 'TRANSLATEWP_VERSION' ) ) {
 	define( 'TRANSLATEWP_VERSION', '1.2.0' );
 }
@@ -132,6 +133,45 @@ update_post_meta( $push['de'], Serveability::WITHDRAWN_META, 'x|1|nodes' );
 $complete = static fn ( string $locale, array $hashes ): array => array_fill_keys( $hashes, '⟪item_0001⟫DE' );
 Serveability::refresh( new ReadinessBudget( 30 ), [ $push['de'] ], $complete );
 sv_check( '' === get_post_meta( $push['de'], Serveability::WITHDRAWN_META, true ), 'a page that is now served has its withdrawal removed' );
+
+// Counts per language: withdrawn, listed and not yet judged, counted at most hourly, about the page as it is now.
+[ $page, $read, $push ] = sv_site();
+FillCursor::observe( SV_FILL );
+FillCursor::observe( SV_FILL );
+FillCursor::observe( false );
+FillCursor::observe( false );
+FillCursor::observe( SV_FILL );
+$logged = array_column( \TranslateWP\Components\ActionLog::entries(), 'message' );
+sv_check( 2 === count( preg_grep( '/^Search listing: fill is on/', $logged ) ) && 1 === count( preg_grep( '/^Search listing: fill is off/', $logged ) ), 'each turn of fill is logged once: ' . wp_json_encode( $logged ) );
+$other = (int) wp_insert_post( [ 'post_type' => 'page', 'post_title' => 'Other', 'post_status' => 'publish' ] );
+Serveability::refresh( new ReadinessBudget( 30 ), [], sv_lookup() );
+Serveability::refresh( new ReadinessBudget( 30 ), [], sv_lookup() );
+$counts = Serveability::counts();
+sv_check( null !== $counts && 2 === $counts['pages'], 'the published pages are counted: ' . wp_json_encode( $counts ) );
+sv_check( [ 'withdrawn' => 0, 'listed' => 2, 'unknown' => 2 ] === ( $counts['languages']['de'] ?? null ), 'the first pass counts before it judges: ' . wp_json_encode( $counts ) );
+update_option( Serveability::COUNTS_OPTION, [ 'at' => time() - Serveability::COUNTS_SECONDS ] + $counts, false );
+Serveability::refresh( new ReadinessBudget( 30 ), [], sv_lookup() );
+$gone  = (int) wp_insert_post( [ 'post_type' => 'page', 'post_title' => 'Gone', 'post_status' => 'trash' ] );
+$ghost = (int) ( new IndexQueue() )->enqueue_push( [ 'object_type' => 'page', 'object_id' => $gone, 'url' => 'https://example.com/gone/', 'page_title' => 'Gone', 'priority' => 1, 'language' => 'de', 'payload' => wp_json_encode( [ [ 'groupId' => 'g0' ] ] ) ] );
+update_post_meta( $ghost, Serveability::CHECKED_META, time() );
+update_post_meta( $ghost, Serveability::WITHDRAWN_META, '|' . time() . '|nodes' );
+update_option( Serveability::COUNTS_OPTION, [ 'at' => 0 ] + $counts, false );
+Serveability::refresh( new ReadinessBudget( 0 ), [], sv_lookup() );
+$counts = Serveability::counts();
+sv_check( [ 'withdrawn' => 1, 'listed' => 1, 'unknown' => 1 ] === ( $counts['languages']['de'] ?? null ) && [ 'withdrawn' => 0, 'listed' => 2, 'unknown' => 1 ] === ( $counts['languages']['fr'] ?? null ), 'an hour later German counts one withdrawn and French none; a row of a page no longer published is not counted: ' . wp_json_encode( $counts ) );
+$answer = \TranslateWP\Components\EngineStep::run( [], null, static fn ( bool $count = false ): array => [ 0, 0 ] );
+sv_check( $counts['languages'] === ( $answer['listing'] ?? null ), 'the step answer carries the counts while fill is on: ' . wp_json_encode( $answer ) );
+foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $index => $post ) {
+	if ( $page === (int) $post['ID'] ) {
+		$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $index ]['post_modified_gmt'] = '2030-01-01 00:00:00';
+	}
+}
+update_option( Serveability::COUNTS_OPTION, [ 'at' => 0 ] + $counts, false );
+Serveability::refresh( new ReadinessBudget( 0 ), [], sv_lookup() );
+sv_check( 0 === ( Serveability::counts()['languages']['de']['withdrawn'] ?? null ), 'a withdrawal about an earlier version of the page is not counted' );
+FillCursor::observe( false );
+$answer = \TranslateWP\Components\EngineStep::run( [], null, static fn ( bool $count = false ): array => [ 0, 0 ] );
+sv_check( ! isset( $answer['listing'] ), 'with fill off the step answer carries no counts' );
 
 // The scheduled readiness pass judges a page-language as it marks its row translated; the dashboard's reconcile does not.
 function sv_finished_german(): array {
