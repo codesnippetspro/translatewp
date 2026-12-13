@@ -144,6 +144,18 @@ $cases['terminal batch uses one row lookup']=static function(){
     echo json_encode(['jobs'=>count($jobs),'jobRowLookups'=>$q->rowLookups]).PHP_EOL;
     demand($q->rowLookups===1,'finish_job repeats the meta query for each terminal outcome');
 };
+$cases['rebound while released']=static function(){
+    [$q,$indexer]=fixture(); $id=seed($q,1)['job-1'];
+    // The row is given to a replacement job between the release's lookup and its write, at either moment a release can have one.
+    $rebind=static function() use($q,$id){ $q->remember_job($id,'replacement'); };
+    $GLOBALS['wp_test_before_meta_write']=static function($kind,$post) use($rebind,$id){ if($post===$id) $rebind(); };
+    add_action('delete_post_meta',static function($meta_ids,$post,$key) use($rebind,$id){ if($post===$id && '_twp_job_id'===$key){ remove_filter('delete_post_meta'); $rebind(); } },10,3);
+    $finished=$q->finish_job('job-1','deferred',[$id]);
+    echo json_encode(['finished'=>$finished,'job'=>$q->job_id($id)]).PHP_EOL;
+    demand([]===$finished && 'replacement'===$q->job_id($id),'the release erased the replacement binding');
+    $finished=$q->finish_job('replacement','done',[$id]);
+    demand([$id]===$finished && ''===$q->job_id($id) && 'done'===$q->job_outcome($id),'the replacement job then releases its row as usual');
+};
 $failed=0;
 foreach($cases as $name=>$case){
     if(isset($argv[1]) && $name!==$argv[1]) continue;

@@ -1735,6 +1735,9 @@ function delete_post_meta( $post_id, $key, $value = '' ) {
 			if ( '' !== $value && ( $store[ $index ]['meta_input'][ $key ] ?? null ) !== $value ) {
 				return false;
 			}
+			// As WordPress does: the entry is chosen by its value, the action runs, then the entry is deleted whatever its value is by then.
+			do_action( 'delete_post_meta', [], $post_id, $key, $value );
+			$store = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
 			unset( $store[ $index ]['meta_input'][ $key ] );
 			$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] = $store;
 			return true;
