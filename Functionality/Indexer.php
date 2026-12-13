@@ -351,9 +351,9 @@ class Indexer {
 	 * What the work the site makes for itself is for: refilling and repairing
 	 * pages nobody asked for is background work whenever the demand engine is
 	 * on, and carries the purpose to every drain that sends it. Work somebody
-	 * asked for carries none.
+	 * asked for carries none. The engine reads that work, and pages an admin
+	 * sent back to be read.
 	 */
-	/** What the engine reads: its own purposes, and pages an admin sent back to be read. */
 	public static function engine_read_purposes(): array {
 		return array_merge( FillCursor::on() ? self::ENGINE_READ_PURPOSES : [ self::BACKGROUND_PURPOSE ], [ IndexQueue::OPERATOR_READ ] );
 	}
