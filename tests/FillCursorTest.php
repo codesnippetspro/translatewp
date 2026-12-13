@@ -47,6 +47,9 @@ function fc_site( array $languages, array $pages, bool $fill = true ): IndexQueu
 	}
 	EngineLock::$clock = static fn(): int => 1800000000;
 	EngineSwitch::called();
+	update_option( IndexQueue::ROW_KEYS_OPTION, IndexQueue::ROW_KEYS_DONE );
+	$GLOBALS['wp_test_permalink_cold'] = [];
+	$GLOBALS['wp_test_permalink_cost'] = 0;
 	$queue              = new IndexQueue();
 	DemandReads::$queue = $queue;
 	if ( $fill ) {
@@ -263,6 +266,80 @@ foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $post ) 
 fc_check( 60 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'two pages done: room for two more' );
 fc_check( range( 103, 108 ) === fc_fill_reads(), 'the walk resumes after the sixth page, none repeated or skipped: ' . wp_json_encode( fc_fill_reads() ) );
 
+// --- A language is reported complete only when its fill pass is walked and its fill work is finished ---
+function fc_finish( IndexQueue $queue ): void {
+	foreach ( fc_fill_reads() as $id ) {
+		fc_read( $queue, $id );
+	}
+	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $post ) {
+		if ( 'fill' === ( $post['meta_input']['_twp_purpose'] ?? '' ) && IndexQueue::STATUS_PENDING === ( $post['meta_input']['_twp_status'] ?? '' ) ) {
+			$queue->claim_rows( [ (int) $post['ID'] ] );
+			$queue->complete( (int) $post['ID'] );
+		}
+	}
+}
+function fc_reported( IndexQueue $queue ): array {
+	$GLOBALS['wp_test_remote_posts'] = [];
+	$report = new ReflectionMethod( Indexer::class, 'report_completed_languages' );
+	$report->setAccessible( true );
+	$report->invoke( fc_indexer( $queue ), $queue->counts() );
+	$languages = [];
+	foreach ( $GLOBALS['wp_test_remote_posts'] as $post ) {
+		if ( '/v1/site/index-complete' === $post['path'] ) {
+			$languages[] = (string) ( $post['body']['language'] ?? '' );
+		}
+	}
+	sort( $languages );
+
+	return $languages;
+}
+$queue = fc_site( $languages, $pages );
+FillCursor::step( $queue, fc_indexer( $queue ) );
+fc_finish( $queue );
+fc_check( false === fc_pass()['walked'] && [] === fc_reported( $queue ), 'a drained frontier with pages left to walk is not complete' );
+FillCursor::step( $queue, fc_indexer( $queue ) );
+fc_check( true === fc_pass()['walked'], 'precondition: the pass is walked' );
+$reported = fc_reported( $queue );
+fc_check( [] === $reported, 'walked, but fill reads still wait: not complete, got ' . wp_json_encode( $reported ) );
+fc_finish( $queue );
+$expected = $languages;
+sort( $expected );
+fc_check( $expected === fc_reported( $queue ), 'walked and every fill row finished: every language is reported' );
+fc_check( [] === fc_reported( $queue ), 'and only once' );
+
+$queue = fc_site( [ 'fr' ], [ 51 => '2026-12-01 10:00:00' ] );
+FillCursor::step( $queue, fc_indexer( $queue ) );
+fc_finish( $queue );
+Options::update( 'languages.list', Options::get( 'languages.list', [] ) + [ 'it' => [ 'locale' => 'it', 'slug' => 'it', 'active' => true, 'default' => false ] ] );
+$queue->enqueue_push( [ 'object_type' => 'page', 'object_id' => 52, 'url' => 'https://example.com/p52/', 'page_title' => 'P', 'language' => 'it', 'priority' => 100, 'payload' => '[{"groupId":"g","markerPayload":"x"}]' ] );
+foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $post ) {
+	if ( 'it' === ( $post['meta_input']['_twp_language'] ?? '' ) ) {
+		$queue->claim_rows( [ (int) $post['ID'] ] );
+		$queue->complete( (int) $post['ID'] );
+	}
+}
+fc_check( [ 'fr' ] === fc_reported( $queue ), 'a language added after the walk waits for its own pass: ' . wp_json_encode( fc_reported( $queue ) ) );
+
+$queue = fc_site( [ 'fr' ], [ 53 => '2026-12-01 10:00:00', 54 => '2026-12-01 09:00:00' ] );
+FillCursor::step( $queue, fc_indexer( $queue ) );
+fc_finish( $queue );
+$dead = $queue->enqueue_push( [ 'object_type' => 'page', 'object_id' => 55, 'url' => 'https://example.com/p55/', 'page_title' => 'P', 'language' => 'fr', 'priority' => 100, 'purpose' => 'fill', 'payload' => '[{"groupId":"g","markerPayload":"x"}]' ] );
+for ( $attempt = 0; $attempt < IndexQueue::MAX_ATTEMPTS; $attempt++ ) {
+	delete_post_meta( (int) $dead, '_twp_held_until' );
+	$queue->claim_rows( [ (int) $dead ] );
+	$queue->fail( (int) $dead, 'job_create_failed' );
+}
+FillCursor::observe( [ 'finishedCountsFailed' => false ] + FC_SETTINGS );
+fc_check( [] === fc_reported( $queue ), 'with failed pages not counted as finished, a failed page holds the report' );
+FillCursor::observe( FC_SETTINGS );
+fc_check( [ 'fr' ] === fc_reported( $queue ), 'with failed pages counted, the language is reported' );
+
+$queue = fc_site( [ 'fr' ], [ 56 => '2026-12-01 10:00:00' ], false );
+$done  = $queue->enqueue_push( [ 'object_type' => 'page', 'object_id' => 56, 'url' => 'https://example.com/p56/', 'page_title' => 'P', 'language' => 'fr', 'priority' => 100, 'payload' => '[{"groupId":"g","markerPayload":"x"}]' ] );
+$queue->claim_rows( [ (int) $done ] );
+$queue->complete( (int) $done );
+fc_check( [ 'fr' ] === fc_reported( $queue ), 'a site without fill reports as before' );
+
 // --- Fill waits while other work is pending, so it never takes the place of a higher reason ---
 $queue = fc_site( [ 'fr' ], [ 11 => '2026-12-01 10:00:00' ] );
 $queue->enqueue_push( [ 'object_type' => 'page', 'object_id' => 50, 'url' => 'https://example.com/p50/', 'page_title' => 'P', 'language' => 'fr', 'priority' => 100, 'purpose' => Indexer::BACKGROUND_PURPOSE, 'payload' => '[]' ] );
@@ -312,13 +389,185 @@ $before = fc_pass()['id'];
 FillCursor::step( $queue, fc_indexer( $queue ) );
 fc_check( $before + 1 === fc_pass()['id'] && [ 'fr', 'it' ] === fc_pass()['languages'], 'a new target language starts a new pass: ' . wp_json_encode( fc_pass() ) );
 
+// --- A language change takes back the fill reads not yet read, so the frontier holds for the new languages ---
+$queue = fc_site( [ 'fr' ], fc_pages( 40, 400 ) );
+FillCursor::step( $queue, fc_indexer( $queue ) );
+fc_check( 40 === count( fc_fill_reads() ), 'precondition: forty pages wait to be read in one language' );
+DemandReads::admit_rereads( DemandReads::ledger( true ), 3 );
+Options::update( 'languages.list', Options::get( 'languages.list', [] ) + array_combine( array_slice( $languages, 0, 9 ), array_map( static fn ( string $code ): array => [ 'locale' => $code, 'slug' => $code, 'active' => true, 'default' => false ], array_slice( $languages, 0, 9 ) ) ) );
+FillCursor::step( $queue, fc_indexer( $queue ) );
+fc_check( 20 === count( fc_fill_reads() ), 'ten languages: the reads are taken back and twenty pages queued again, got ' . count( fc_fill_reads() ) );
+fc_check( [] === array_filter( DemandReads::ledger( true )['entries'], static fn ( array $entry ): bool => ! empty( $entry['reread_id'] ) && ! in_array( (int) $entry['reread_id'], array_map( 'intval', array_column( array_filter( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ], static fn ( array $post ): bool => true ), 'ID' ) ), true ) ), 'no ledger entry points at a removed read' );
+fc_finish( $queue );
+fc_check( count( fc_fill_pushes() ) <= FillCursor::FRONTIER_MAX, 'once they are read, the fill rows stay within the frontier: ' . count( fc_fill_pushes() ) );
+
+// --- A failed source read holds the report when failed pages do not count as finished ---
+foreach ( [ true, false ] as $failed_counts ) {
+	$queue = fc_site( [ 'fr' ], [ 41 => '2026-12-01 10:00:00', 42 => '2026-12-01 09:00:00' ] );
+	FillCursor::observe( array_replace( FC_SETTINGS, [ 'finishedCountsFailed' => $failed_counts ] ) );
+	FillCursor::step( $queue, fc_indexer( $queue ) );
+	fc_read( $queue, 41 );
+	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $post ) {
+		if ( 'fill' === ( $post['meta_input']['_twp_purpose'] ?? '' ) ) {
+			$queue->claim_rows( [ (int) $post['ID'] ] );
+			$queue->complete( (int) $post['ID'] );
+		}
+	}
+	$queue->fail_engine_extract( (int) $queue->read_row_id( 'page', 42 ), [ 'attempts' => 3, 'reason' => 'read_failed' ] );
+	fc_check( $failed_counts !== FillCursor::holds_completion( $queue, 'fr', $queue->counts()['fr'] ), "a dead source read with failures counted: $failed_counts" );
+	fc_check( ( $failed_counts ? [ 'fr' ] : [] ) === fc_reported( $queue ), "and the report follows it, failures counted: $failed_counts" );
+}
+
+// --- Before the queue's rows all carry their names, the fill waits: a read made by an earlier version is not read again ---
+$queue = fc_site( [ 'fr', 'de' ], [ 51 => '2026-12-01 10:00:00' ], false );
+$queue->enqueue_read( [ [ 'object_type' => 'page', 'object_id' => 51, 'url' => 'https://example.com/p51/', 'page_title' => 'P', 'priority' => 100 ] ] );
+$legacy = (int) $queue->read_row_id( 'page', 51 );
+$queue->claim_rows( [ $legacy ], IndexQueue::STAGE_EXTRACT );
+$queue->append_extraction( $legacy, [ [ 'groupId' => 'legacy-51', 'markerPayload' => '⟪item_0001⟫Text 51', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ], true );
+update_post_meta( $legacy, '_twp_updated_at', strtotime( '2026-12-30 00:00:00 UTC' ) );
+foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $index => $post ) {
+	if ( (int) $post['ID'] === $legacy ) {
+		$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $index ]['post_name'] = '';
+	}
+}
+delete_option( IndexQueue::ROW_KEYS_OPTION );
+FillCursor::observe( FC_SETTINGS );
+fc_check( 0 === FillCursor::step( $queue, fc_indexer( $queue ) ) && [] === fc_fill_reads() && [] === fc_fill_pushes(), 'unnamed rows left: the fill waits' );
+fc_check( FillCursor::walking(), 'and still has its pages to walk' );
+$queue->name_unnamed_rows( 5 );
+fc_check( IndexQueue::row_keys_complete(), 'precondition: the rows are named' );
+fc_check( 2 === FillCursor::step( $queue, fc_indexer( $queue ) ), 'then the read made earlier is used' );
+fc_check( [] === fc_fill_reads() && [ '51:de' => Indexer::PRIORITY_FILL, '51:fr' => Indexer::PRIORITY_FILL ] === fc_fill_pushes(), 'no second read; its languages are filled from it: ' . wp_json_encode( [ fc_fill_reads(), fc_fill_pushes() ] ) );
+
+// --- A read an earlier version named as unmatched is renamed and used, whether that version finished naming or not ---
+foreach ( [ 'finished' => '1', 'unfinished' => null ] as $earlier => $flag ) {
+	$queue = fc_site( [ 'fr', 'de' ], [ 52 => '2026-12-01 10:00:00' ], false );
+	$queue->enqueue_read( [ [ 'object_type' => 'page', 'object_id' => 52, 'url' => 'https://example.com/p52/', 'page_title' => 'P', 'priority' => 100 ] ] );
+	$legacy = (int) $queue->read_row_id( 'page', 52 );
+	$queue->claim_rows( [ $legacy ], IndexQueue::STAGE_EXTRACT );
+	$queue->append_extraction( $legacy, [ [ 'groupId' => 'legacy-52', 'markerPayload' => '⟪item_0001⟫Text 52', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ], true );
+	update_post_meta( $legacy, '_twp_updated_at', strtotime( '2026-12-30 00:00:00 UTC' ) );
+	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $index => $post ) {
+		if ( (int) $post['ID'] === $legacy ) {
+			$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $index ]['post_name'] = 'twpq-unmatched-' . $legacy;
+		}
+	}
+	null === $flag ? delete_option( IndexQueue::ROW_KEYS_OPTION ) : update_option( IndexQueue::ROW_KEYS_OPTION, $flag );
+	FillCursor::observe( FC_SETTINGS );
+	fc_check( 0 === FillCursor::step( $queue, fc_indexer( $queue ) ) && [] === fc_fill_reads(), "$earlier naming by an earlier version: the fill waits" );
+	$queue->name_unnamed_rows( 5 );
+	fc_check( IndexQueue::row_keys_complete() && $legacy === (int) $queue->read_row_id( 'page', 52 ), "$earlier naming by an earlier version: the read is found by its name" );
+	fc_check( 2 === FillCursor::step( $queue, fc_indexer( $queue ) ) && [] === fc_fill_reads() && [ '52:de' => Indexer::PRIORITY_FILL, '52:fr' => Indexer::PRIORITY_FILL ] === fc_fill_pushes(), "$earlier naming by an earlier version: no second read: " . wp_json_encode( [ fc_fill_reads(), fc_fill_pushes() ] ) );
+}
+
+// --- A row whose rename fails is renamed on the next pass before naming finishes, and its read is used ---
+foreach ( [ 'blank' => '', 'unmatched' => 'twpq-unmatched-' ] as $earlier => $name ) {
+	$queue = fc_site( [ 'fr', 'de' ], [ 53 => '2026-12-01 10:00:00' ], false );
+	$queue->enqueue_read( [ [ 'object_type' => 'page', 'object_id' => 53, 'url' => 'https://example.com/p53/', 'page_title' => 'P', 'priority' => 100 ] ] );
+	$legacy = (int) $queue->read_row_id( 'page', 53 );
+	$queue->claim_rows( [ $legacy ], IndexQueue::STAGE_EXTRACT );
+	$queue->append_extraction( $legacy, [ [ 'groupId' => 'legacy-53', 'markerPayload' => '⟪item_0001⟫Text 53', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ], true );
+	update_post_meta( $legacy, '_twp_updated_at', strtotime( '2026-12-30 00:00:00 UTC' ) );
+	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $index => $post ) {
+		if ( (int) $post['ID'] === $legacy ) {
+			$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $index ]['post_name'] = '' === $name ? '' : $name . $legacy;
+		}
+	}
+	delete_option( IndexQueue::ROW_KEYS_OPTION );
+	FillCursor::observe( FC_SETTINGS );
+	$GLOBALS['wp_test_fail_post_updates'] = [ $legacy ];
+	fc_check( 0 === $queue->name_unnamed_rows( 5 ) && ! IndexQueue::row_keys_complete(), "$earlier name, rename failed: nothing is counted as named and naming is not finished" );
+	fc_check( 0 === FillCursor::step( $queue, fc_indexer( $queue ) ) && [] === fc_fill_reads(), "$earlier name, rename failed: the fill waits" );
+	$queue->name_unnamed_rows( 5 );
+	fc_check( IndexQueue::row_keys_complete() && $legacy === (int) $queue->read_row_id( 'page', 53 ), "$earlier name, rename failed: the next pass renames it and naming finishes" );
+	fc_check( 2 === FillCursor::step( $queue, fc_indexer( $queue ) ) && [] === fc_fill_reads() && [ '53:de' => Indexer::PRIORITY_FILL, '53:fr' => Indexer::PRIORITY_FILL ] === fc_fill_pushes(), "$earlier name, rename failed: its read is used, no second read: " . wp_json_encode( [ fc_fill_reads(), fc_fill_pushes() ] ) );
+}
+
+// --- A step keeps within its query limit when permalinks cost queries, and the walk resumes where it stopped ---
+$queue = fc_site( [ 'fr' ], fc_pages( 120, 500 ) );
+$GLOBALS['wp_test_permalink_cost'] = 3;
+$first = fc_calls( static fn () => FillCursor::step( $queue, fc_indexer( $queue ) ) );
+fc_check( $first <= FillCursor::MAX_QUERIES, "one step stays within the query limit: $first calls" );
+$walked = count( fc_fill_reads() );
+fc_check( $walked > 0 && $walked < 120 && false === fc_pass()['walked'], "it stops part way: $walked pages" );
+for ( $step = 0; $step < 20 && ! fc_pass()['walked']; $step++ ) {
+	$calls = fc_calls( static fn () => FillCursor::step( $queue, fc_indexer( $queue ) ) );
+	fc_check( $calls <= FillCursor::MAX_QUERIES, "every step stays within the query limit: $calls calls" );
+	foreach ( fc_fill_reads() as $id ) {
+		fc_read( $queue, $id );
+	}
+}
+$read_pages = [];
+foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $post ) {
+	if ( '' === ( $post['meta_input']['_twp_language'] ?? null ) ) {
+		$read_pages[] = (int) $post['meta_input']['_twp_object_id'];
+	}
+}
+sort( $read_pages );
+fc_check( range( 500, 619 ) === $read_pages, 'every page is read exactly once across the steps: ' . count( $read_pages ) . ' reads, ' . count( array_unique( $read_pages ) ) . ' pages' );
+
+$queue = fc_site( [ 'fr' ], fc_pages( 120, 700 ) );
+$GLOBALS['wp_test_after_option_read'][ IndexQueue::ROW_KEYS_OPTION ] = static function (): void {
+	for ( $call = 0; $call < 40; $call++ ) {
+		wp_test_db_call();
+	}
+};
+$calls = fc_calls( static fn () => FillCursor::step( $queue, fc_indexer( $queue ) ) );
+fc_check( $calls <= FillCursor::MAX_QUERIES, "queries before the walk count against the step's limit: $calls calls" );
+FillCursor::step( $queue, fc_indexer( $queue ) );
+fc_check( count( fc_fill_reads() ) > 0, 'and the next step walks: ' . count( fc_fill_reads() ) . ' reads' );
+$GLOBALS['wp_test_permalink_cost'] = 0;
+
+// --- A slice costs the same few database calls however many pages it queues ---
+function fc_calls( callable $run ): int {
+	$before = (int) ( $GLOBALS['wp_test_db_calls'] ?? 0 );
+	$run();
+
+	return (int) ( $GLOBALS['wp_test_db_calls'] ?? 0 ) - $before;
+}
+function fc_pages( int $count, int $first = 300 ): array {
+	$pages = [];
+	for ( $id = $first; $id < $first + $count; $id++ ) {
+		$pages[ $id ] = sprintf( '2026-11-%02d 10:00:00', 1 + ( $id % 28 ) );
+	}
+
+	return $pages;
+}
+$queue = fc_site( [ 'fr', 'de' ], fc_pages( 5 ) );
+$small = fc_calls( static fn () => FillCursor::step( $queue, fc_indexer( $queue ) ) );
+fc_check( 5 === count( fc_fill_reads() ), 'five new pages are queued' );
+$queue = fc_site( [ 'fr', 'de' ], fc_pages( 19 ) );
+$large = fc_calls( static fn () => FillCursor::step( $queue, fc_indexer( $queue ) ) );
+fc_check( 19 === count( fc_fill_reads() ), 'nineteen new pages are queued' );
+fc_check( $small === $large, "a slice of 19 new pages costs what a slice of 5 does: $small and $large calls" );
+
+$queue = fc_site( [ 'fr', 'de' ], fc_pages( 19 ), false );
+foreach ( range( 306, 318 ) as $id ) {
+	$queue->enqueue_read( [ [ 'object_type' => 'page', 'object_id' => $id, 'url' => 'https://example.com/p' . $id . '/', 'page_title' => 'P', 'priority' => 100 ] ] );
+	$read = (int) $queue->read_row_id( 'page', $id );
+	$queue->claim_rows( [ $read ], IndexQueue::STAGE_EXTRACT );
+	$queue->append_extraction( $read, [ [ 'groupId' => 'g' . $id, 'markerPayload' => '⟪item_0001⟫Text ' . $id, 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ], true );
+	update_post_meta( $read, '_twp_updated_at', $id <= 311 ? strtotime( '2026-10-01 00:00:00 UTC' ) : strtotime( '2026-12-30 00:00:00 UTC' ) );
+}
+$dead = (int) $queue->read_row_id( 'page', 318 );
+update_post_meta( $dead, '_twp_status', IndexQueue::STATUS_DEAD );
+update_post_meta( $dead, '_twp_stage', IndexQueue::STAGE_EXTRACT );
+FillCursor::observe( FC_SETTINGS );
+$mixed = fc_calls( static fn () => FillCursor::step( $queue, fc_indexer( $queue ) ) );
+fc_check( $mixed <= $small + FillCursor::SLICE_WRITE_QUERIES, "a slice of new, changed and read pages stays within the slice bound: $mixed calls against $small for new pages only" );
+$reads = fc_fill_reads();
+sort( $reads );
+fc_check( array_merge( range( 300, 311 ), [ 318 ] ) === $reads, 'new, changed and dead pages are read for the fill: ' . wp_json_encode( $reads ) );
+$pushes = fc_fill_pushes();
+fc_check( 12 === count( $pushes ) && [ Indexer::PRIORITY_FILL ] === array_values( array_unique( $pushes ) ), 'the six read pages get fill rows in both languages: ' . wp_json_encode( $pushes ) );
+
 // --- The engine step runs the walk when it has nothing else to do and reports it as refill work ---
 $queue = fc_site( [ 'fr' ], [ 41 => '2026-12-01 10:00:00' ] );
 $answer = EngineStep::run();
 fc_check( [ 41 ] === fc_fill_reads(), 'an idle engine step walks the fill: ' . wp_json_encode( fc_fill_reads() ) . ' ' . wp_json_encode( $answer ) );
 fc_check( 'more' === $answer['state'], 'with a fill read waiting the step asks to be called again: ' . wp_json_encode( $answer ) );
 $drafts = [];
-for ( $id = 201; $id <= 225; $id++ ) {
+for ( $id = 201; $id <= 700; $id++ ) {
 	$drafts[ $id ] = '2026-12-01 10:00:00';
 }
 $queue = fc_site( [ 'fr' ], $drafts );

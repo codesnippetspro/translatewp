@@ -20,6 +20,8 @@ class IndexQueue {
 
 	public const ROW_KEY_PREFIX     = 'twpq-';
 	public const ROW_KEYS_OPTION    = 'translatewp_queue_keys_named';
+	public const ROW_KEYS_DONE      = '2';
+	public const ROW_KEYS_CURSOR    = 'translatewp_queue_keys_cursor';
 	public const NAMING_BATCH_SIZE  = 500;
 	public const POST_TYPE = 'twp_index_item';
 
@@ -1544,7 +1546,7 @@ class IndexQueue {
 		return self::STATUS_DEAD === $status ? 'dead' : ( self::STATUS_CLAIMED === $status ? 'claimed' : 'pending' );
 	}
 
-	public function live_purpose_rows( string $purpose, string $stage ): int {
+	public function live_push_rows( string $purpose ): int {
 		$query = new \WP_Query(
 			[
 				'post_type'      => self::POST_TYPE,
@@ -1560,18 +1562,11 @@ class IndexQueue {
 					],
 					[
 						'key'   => self::META_STAGE,
-						'value' => $stage,
+						'value' => self::STAGE_PUSH,
 					],
 					[
-						'relation' => 'OR',
-						[
-							'key'   => self::META_PURPOSE,
-							'value' => $purpose,
-						],
-						[
-							'key'   => self::META_TRANSLATE_ON_READ,
-							'value' => $purpose,
-						],
+						'key'   => self::META_PURPOSE,
+						'value' => $purpose,
 					],
 				],
 			]
@@ -1615,6 +1610,171 @@ class IndexQueue {
 		);
 
 		return [] !== $push || [] !== $this->engine_extracts( Indexer::BACKGROUND_PURPOSE, self::STATUS_PENDING, 1 )->posts;
+	}
+
+	public function rows_by_keys( array $keys ): array {
+		global $wpdb;
+
+		$keys = array_values( array_unique( array_map( 'strval', $keys ) ) );
+		if ( ! $keys ) {
+			return [];
+		}
+		$in   = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+		$args = array_merge( [ self::META_STATUS, self::META_STAGE, self::META_UPDATED_AT, self::POST_TYPE ], $keys );
+		// The clause holds only placeholders.
+		// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+		$found = (array) $wpdb->get_results( $wpdb->prepare( "SELECT p.ID, p.post_name, p.post_status, st.meta_value AS status, sg.meta_value AS stage, up.meta_value AS updated_at FROM {$wpdb->posts} p LEFT JOIN {$wpdb->postmeta} st ON st.post_id = p.ID AND st.meta_key = %s LEFT JOIN {$wpdb->postmeta} sg ON sg.post_id = p.ID AND sg.meta_key = %s LEFT JOIN {$wpdb->postmeta} up ON up.post_id = p.ID AND up.meta_key = %s WHERE p.post_type = %s AND p.post_name IN ( {$in} ) ORDER BY p.ID ASC", $args ), ARRAY_A );
+
+		$rows = [];
+		foreach ( $found as $row ) {
+			$key = (string) $row['post_name'];
+			if ( isset( $rows[ $key ] ) || ! in_array( (string) $row['post_status'], self::row_statuses( true ), true ) ) {
+				continue;
+			}
+			$rows[ $key ] = [
+				'id'          => (int) $row['ID'],
+				'post_status' => (string) $row['post_status'],
+				'status'      => (string) $row['status'],
+				'stage'       => (string) $row['stage'],
+				'updated_at'  => (int) $row['updated_at'],
+			];
+		}
+
+		return $rows;
+	}
+
+	public function insert_rows( array $rows ): int {
+		global $wpdb;
+
+		if ( ! $rows ) {
+			return 0;
+		}
+		$now      = current_time( 'mysql' );
+		$now_gmt  = current_time( 'mysql', true );
+		$values   = [];
+		$args     = [];
+		$by_key   = [];
+		foreach ( $rows as $row ) {
+			$key            = self::row_key( (string) $row['object_type'], (int) $row['object_id'], (string) $row['language'] );
+			$by_key[ $key ] = $row;
+			$values[]       = '( 0, %s, %s, %s, %s, \'\', \'private\', \'closed\', \'closed\', %s, \'\', \'\', %s, %s, \'\', %s )';
+			array_push(
+				$args,
+				$now,
+				$now_gmt,
+				isset( $row['payload'] ) ? self::encode_payload( (string) $row['payload'] ) : '',
+				$row['object_type'] . ':' . $row['object_id'] . ':' . $row['language'],
+				$key,
+				$now,
+				$now_gmt,
+				self::POST_TYPE
+			);
+		}
+		// The statement holds only placeholders.
+		// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->posts} ( post_author, post_date, post_date_gmt, post_content, post_title, post_excerpt, post_status, comment_status, ping_status, post_name, to_ping, pinged, post_modified, post_modified_gmt, post_content_filtered, post_type ) VALUES " . implode( ', ', $values ), $args ) );
+
+		$keys = array_keys( $by_key );
+		$in   = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+		// The clause holds only placeholders.
+		// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+		$ids  = (array) $wpdb->get_results( $wpdb->prepare( "SELECT ID, post_name FROM {$wpdb->posts} WHERE post_type = %s AND post_name IN ( {$in} ) ORDER BY ID DESC", array_merge( [ self::POST_TYPE ], $keys ) ), ARRAY_A );
+
+		$meta    = [];
+		$args    = [];
+		$written = [];
+		foreach ( $ids as $found ) {
+			$key = (string) $found['post_name'];
+			if ( isset( $written[ $key ] ) || ! isset( $by_key[ $key ] ) ) {
+				continue;
+			}
+			$written[ $key ] = (int) $found['ID'];
+			$row             = $by_key[ $key ];
+			$fields          = [
+				self::META_OBJECT_TYPE => (string) $row['object_type'],
+				self::META_OBJECT_ID   => (int) $row['object_id'],
+				self::META_URL         => (string) $row['url'],
+				self::META_PAGE_TITLE  => (string) $row['page_title'],
+				self::META_LANGUAGE    => (string) $row['language'],
+				self::META_STAGE       => (string) $row['stage'],
+				self::META_STATUS      => self::STATUS_PENDING,
+				self::META_PRIORITY    => (int) $row['priority'],
+				self::META_ATTEMPTS    => 0,
+				self::META_FAIL_REASON => '',
+				self::META_RETRANSLATE => 0,
+			] + ( '' !== (string) ( $row['purpose'] ?? '' ) ? [ self::META_PURPOSE => (string) $row['purpose'] ] : [] )
+				+ ( '' !== (string) ( $row['translate_on_read'] ?? '' ) ? [ self::META_TRANSLATE_ON_READ => (string) $row['translate_on_read'] ] : [] );
+			foreach ( $fields as $name => $value ) {
+				$meta[] = '( %d, %s, %s )';
+				array_push( $args, (int) $found['ID'], (string) $name, (string) $value );
+			}
+		}
+		if ( $meta ) {
+			// The statement holds only placeholders.
+			// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+			$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->postmeta} ( post_id, meta_key, meta_value ) VALUES " . implode( ', ', $meta ), $args ) );
+		}
+		self::forget_cached_rows( array_values( $written ) );
+
+		return count( $written );
+	}
+
+	public function reread_rows( array $ids, string $purpose ): void {
+		global $wpdb;
+
+		$ids = array_values( array_unique( array_map( 'intval', $ids ) ) );
+		if ( ! $ids ) {
+			return;
+		}
+		$in = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+		$reset = [
+			self::META_STAGE       => self::STAGE_EXTRACT,
+			self::META_STATUS      => self::STATUS_PENDING,
+			self::META_ATTEMPTS    => '0',
+			self::META_FAIL_REASON => '',
+		];
+		foreach ( $reset as $name => $value ) {
+			// The clause holds only placeholders.
+			// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->postmeta} SET meta_value = %s WHERE meta_key = %s AND post_id IN ( {$in} )", array_merge( [ $value, $name ], $ids ) ) );
+		}
+		$gone = [ self::META_CLAIMED_AT, self::META_STARTED_AT, self::META_HELD_UNTIL, self::META_HOLD_REASON, self::META_TRANSLATE_ON_READ ];
+		// The clause holds only placeholders.
+		// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->postmeta} WHERE meta_key IN ( %s, %s, %s, %s, %s ) AND post_id IN ( {$in} )", array_merge( $gone, $ids ) ) );
+		$values = implode( ', ', array_fill( 0, count( $ids ), '( %d, %s, %s )' ) );
+		$args   = [];
+		foreach ( $ids as $id ) {
+			array_push( $args, $id, self::META_TRANSLATE_ON_READ, $purpose );
+		}
+		// The statement holds only placeholders.
+		// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->postmeta} ( post_id, meta_key, meta_value ) VALUES {$values}", $args ) );
+		// The clause holds only placeholders.
+		// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->posts} SET post_content = '', post_status = 'private' WHERE post_type = %s AND ID IN ( {$in} )", array_merge( [ self::POST_TYPE ], $ids ) ) );
+		self::forget_cached_rows( $ids );
+	}
+
+	public function delete_rows( array $ids ): void {
+		global $wpdb;
+
+		$ids = array_values( array_unique( array_map( 'intval', $ids ) ) );
+		if ( ! $ids ) {
+			return;
+		}
+		$in = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+		// The clause holds only placeholders.
+		// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->postmeta} WHERE post_id IN ( {$in} )", $ids ) );
+		// The clause holds only placeholders.
+		// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->posts} WHERE post_type = %s AND ID IN ( {$in} )", array_merge( [ self::POST_TYPE ], $ids ) ) );
+		self::forget_cached_rows( $ids );
+	}
+
+	public function read_row_by_id( int $id ): array {
+		return $this->read_row( $id );
 	}
 
 	public function has_read_row( string $object_type, int $object_id ): bool {
@@ -2929,40 +3089,43 @@ class IndexQueue {
 		);
 	}
 
-	private function name_row( int $post_id, string $key ): void {
+	private function name_row( int $post_id, string $key ): bool {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- sets the lookup name without the edit hooks of wp_update_post.
-		$wpdb->update( $wpdb->posts, [ 'post_name' => $key ], [ 'ID' => $post_id ] );
+		if ( false === $wpdb->update( $wpdb->posts, [ 'post_name' => $key ], [ 'ID' => $post_id ] ) ) {
+			return false;
+		}
 		clean_post_cache( $post_id );
+
+		return true;
 	}
 
 	public static function row_keys_complete(): bool {
-		return '1' === (string) get_option( self::ROW_KEYS_OPTION, '' );
+		return self::ROW_KEYS_DONE === (string) get_option( self::ROW_KEYS_OPTION, '' );
 	}
 
-	/**
-	 * Names the rows made by an earlier version, a batch at a time within a time
-	 * budget; once none is left, a page without a named row is known to have none.
-	 * Returns how many rows it named.
-	 */
 	public function name_unnamed_rows( int $budget_seconds ): int {
 		if ( self::row_keys_complete() ) {
 			return 0;
 		}
 
 		global $wpdb;
-		$deadline = microtime( true ) + $budget_seconds;
-		$named    = 0;
+		$deadline  = microtime( true ) + $budget_seconds;
+		$named     = 0;
+		$unmatched = self::ROW_KEY_PREFIX . 'unmatched-';
 
 		do {
+			$after = (int) get_option( self::ROW_KEYS_CURSOR, 0 );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one bounded batch of the private queue, posts table only.
 			$ids = array_map(
 				'intval',
 				(array) $wpdb->get_col(
 					$wpdb->prepare(
-						"SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_name NOT LIKE %s LIMIT %d",
+						"SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND ID > %d AND ( post_name NOT LIKE %s OR post_name LIKE %s ) ORDER BY ID LIMIT %d",
 						self::POST_TYPE,
+						$after,
 						$wpdb->esc_like( self::ROW_KEY_PREFIX ) . '%',
+						$wpdb->esc_like( $unmatched ) . '%',
 						self::NAMING_BATCH_SIZE
 					)
 				)
@@ -2972,7 +3135,8 @@ class IndexQueue {
 				return $named;
 			}
 			if ( ! $ids ) {
-				update_option( self::ROW_KEYS_OPTION, '1', true );
+				update_option( self::ROW_KEYS_OPTION, self::ROW_KEYS_DONE, true );
+				delete_option( self::ROW_KEYS_CURSOR );
 
 				return $named;
 			}
@@ -2982,12 +3146,19 @@ class IndexQueue {
 			foreach ( $ids as $post_id ) {
 				$type     = (string) get_post_meta( $post_id, self::META_OBJECT_TYPE, true );
 				$language = (string) get_post_meta( $post_id, self::META_LANGUAGE, true );
-				$key      = '' === $type || '' === $language
-					? self::ROW_KEY_PREFIX . 'unmatched-' . $post_id
+				$key      = '' === $type || ! metadata_exists( 'post', $post_id, self::META_LANGUAGE )
+					? $unmatched . $post_id
 					: self::row_key( $type, (int) get_post_meta( $post_id, self::META_OBJECT_ID, true ), $language );
-				$this->name_row( $post_id, $key );
+				// A row whose name could not be written is the next one walked, so it is named before naming can finish.
+				if ( ! $this->name_row( $post_id, $key ) ) {
+					update_option( self::ROW_KEYS_CURSOR, $after, false );
+
+					return $named;
+				}
+				$after = $post_id;
 				++$named;
 			}
+			update_option( self::ROW_KEYS_CURSOR, $after, false );
 		} while ( microtime( true ) < $deadline );
 
 		return $named;
@@ -3147,6 +3318,19 @@ class IndexQueue {
 		$moved = $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->posts} SET post_status = 'private' WHERE ID = %d AND post_status = %s", $id, self::POST_STATUS_ARCHIVED ) );
 		if ( $moved ) {
 			self::forget_cached_post( $id );
+		}
+	}
+
+	private static function forget_cached_rows( array $ids ): void {
+		foreach ( $ids as $id ) {
+			wp_cache_delete( (int) $id, 'posts' );
+			wp_cache_delete( (int) $id, 'post_meta' );
+		}
+		if ( function_exists( 'wp_cache_set_posts_last_changed' ) ) {
+			wp_cache_set_posts_last_changed();
+		}
+		if ( function_exists( 'wp_cache_set_last_changed' ) ) {
+			wp_cache_set_last_changed( 'post_meta' );
 		}
 	}
 
