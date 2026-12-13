@@ -220,7 +220,7 @@ AI translation, Lexicon, language switchers and role controls for WordPress. Bac
 * New: background fill translates the pages nobody has opened yet, so every page can reach search engines.
 * New: while background fill is on, a page's language links list only the languages search engines are shown the translation in.
 * New: the Dashboard says when a language waits for your own AI provider, and when a provider that limited its requests lets translation continue.
-* New: on account, cart and checkout pages, WordPress and WooCommerce phrases such as buttons, labels and messages show in the visitor's language.
+* New: on account, cart and checkout pages, WordPress and WooCommerce phrases such as buttons, labels and messages show in the visitor's language, also in languages WordPress.org has no WooCommerce translation for.
 * New: the support report says why background fill is off.
 * Improved: large sites. The Indexing tab, "Read my site" and visitor page recording stay fast on lists of tens of thousands of entries.
 * Improved: search engines get category, tag and shop pages with language links and a correct canonical, and a page with only a few texts still missing is sent translated.
