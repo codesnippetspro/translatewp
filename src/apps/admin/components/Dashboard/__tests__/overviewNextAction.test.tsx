@@ -186,11 +186,11 @@ describe('the Overview next action, resolved and rendered', () =>
             read: { pages: 10, pending: 0, failed: 0, segments: 40 },
             languages: { de: row({ ready: 7, pending_push: 0, waiting_push: 3, held_reasons: { byok_rate_limited: 3 }, key_wait: { until, provider: 'openai' } }) },
         }));
-        addFilter('translatewp.providerLabel', 'test/provider-label', (label: string, provider: string) => (provider === 'openai' ? 'OpenAI' : label));
+        addFilter('translatewp.slot.providerLabel', 'test/provider-label', (label: string, provider: string) => (provider === 'openai' ? 'OpenAI' : label));
         let container = await render();
         expect(textOf(container)).toContain('Translation into German waits for your AI provider.');
         expect(textOf(container)).toContain(`Your OpenAI key is rate limited. Translation continues at ${time}.`);
-        removeFilter('translatewp.providerLabel', 'test/provider-label');
+        removeFilter('translatewp.slot.providerLabel', 'test/provider-label');
         document.body.innerHTML = '';
 
         container = await render();

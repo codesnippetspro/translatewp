@@ -72,7 +72,7 @@ const PREVIEW_NAMES_LIMIT = 5;
 
 // The provider's name comes from Pro, which holds the provider list; without it the sentence names no provider.
 const providerLabel = (provider: string | undefined): string =>
-    provider ? String(applyFilters('translatewp.providerLabel', '', provider) ?? '') : '';
+    provider ? String(applyFilters('translatewp.slot.providerLabel', '', provider) ?? '') : '';
 
 const siteTime = (until: number): string =>
 {

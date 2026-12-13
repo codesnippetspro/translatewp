@@ -956,7 +956,7 @@ class IndexQueue {
 		$waits = [];
 		foreach ( $ids as $id ) {
 			$until = (int) get_post_meta( $id, self::META_HELD_UNTIL, true );
-			if ( $until <= $this->now() || self::STATUS_PENDING !== $this->row_status( $id ) || $reason !== (string) get_post_meta( $id, self::META_HOLD_REASON, true ) ) {
+			if ( $until <= $this->now() || self::STATUS_PENDING !== $this->row_status( $id ) || (string) get_post_meta( $id, self::META_HOLD_REASON, true ) !== $reason ) {
 				continue;
 			}
 			$language = (string) get_post_meta( $id, self::META_LANGUAGE, true );
