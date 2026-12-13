@@ -45,7 +45,7 @@ $done    = $row( 5, IndexQueue::STATUS_DONE );
 cer_check( 0 === $queue->revive_cold_exhausted(), 'nothing is revived before the update schedules it' );
 $mark = new ReflectionMethod( Migrations::class, 'mark_cold_exhausted_revival_once' );
 $mark->setAccessible( true );
-$mark->invoke( null );
+$mark->invoke( null, false );
 cer_check( 'pending' === get_option( IndexQueue::REVIVE_COLD_OPTION ), 'the update schedules the fresh try' );
 
 cer_check( 2 === $queue->revive_cold_exhausted( 2 ) && 'pending' === get_option( IndexQueue::REVIVE_COLD_OPTION ), 'a bounded batch, and more to come' );
@@ -62,8 +62,13 @@ cer_check( IndexQueue::STATUS_DONE === get_post_meta( $done, '_twp_status', true
 
 // Once only: a row that dies the old way again stays dead, and a later update does not schedule another try.
 $queue->charge_cold_retry( $legacy[0], 0 );
-$mark->invoke( null );
+$mark->invoke( null, false );
 cer_check( 'done' === get_option( IndexQueue::REVIVE_COLD_OPTION ) && 0 === $queue->revive_cold_exhausted() && IndexQueue::STATUS_DEAD === get_post_meta( $legacy[0], '_twp_status', true ), 'one fresh try per site, not two' );
+
+// A fresh install has nothing that died under 1.1.x: nothing is scheduled, not even one empty look.
+delete_option( IndexQueue::REVIVE_COLD_OPTION );
+$mark->invoke( null, true );
+cer_check( 'done' === get_option( IndexQueue::REVIVE_COLD_OPTION ), 'a fresh install starts with the fresh try done' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "ColdExhaustedRevivalTest failed with {$failures} assertion(s)\n" );
