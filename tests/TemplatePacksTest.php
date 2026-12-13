@@ -110,6 +110,10 @@ tp_check( '' === ( $state['tlh']['wp_locale'] ?? null ) && ! isset( $state['en']
 
 // Loading: the language's packs replace the two domains, filed under the request's own locale.
 tp_check( TemplatePacks::load( 'de' ) && [ 'default' => [ 'de_DE.mo', 'en_US' ], 'woocommerce' => [ 'woocommerce-de_DE.mo', 'en_US' ] ] === $GLOBALS['tp_loaded'], 'de loads both packs, got ' . wp_json_encode( $GLOBALS['tp_loaded'] ) );
+$script = static fn ( string $file, string $domain ): string => (string) apply_filters( 'load_script_translation_file', $file, 'wc-cart-block', $domain );
+tp_check( '/l/plugins/woocommerce-de_DE-0a1b.json' === $script( '/l/plugins/woocommerce-en_US-0a1b.json', 'woocommerce' ) && '/l/de_DE-9f8e.json' === $script( '/l/en_US-9f8e.json', 'default' ), 'the scripts\' phrases (blocks cart and checkout) come from the same packs' );
+tp_check( '/l/plugins/elementor-en_US-0a1b.json' === $script( '/l/plugins/elementor-en_US-0a1b.json', 'elementor' ), 'other plugins\' script phrases are left alone' );
+tp_check( '/l/plugins/woocommerce-en_US-0a1b.json' === TemplatePacks::script_file( '/l/plugins/woocommerce-en_US-0a1b.json', 'woocommerce', 'en_US', 'lv', [ 'default' => true ] ), 'a domain without a loaded pack keeps its file' );
 $GLOBALS['tp_loaded'] = [];
 tp_check( TemplatePacks::load( 'lv' ) && [ 'woocommerce' ] === array_keys( $GLOBALS['tp_loaded'] ), 'lv loads only the pack it has' );
 $GLOBALS['tp_loaded']   = [];

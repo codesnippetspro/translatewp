@@ -131,17 +131,45 @@ class TemplatePacks {
 		if ( '' === $code || '' === $wp ) {
 			return false;
 		}
-		$loaded = false;
+		$locale = determine_locale();
+		$loaded = [];
 		foreach ( self::files( $wp ) as $domain => $file ) {
 			if ( ! self::installed( $file ) ) {
 				continue;
 			}
 			unload_textdomain( $domain, true );
 			// Filed under the request's own locale: WordPress reads a domain in its current locale, which other plugins' loading resets.
-			$loaded = load_textdomain( $domain, $file, determine_locale() ) || $loaded;
+			if ( load_textdomain( $domain, $file, $locale ) ) {
+				$loaded[ $domain ] = true;
+			}
+		}
+		if ( $loaded ) {
+			add_filter(
+				'load_script_translation_file',
+				static fn ( $file, $handle, $domain ) => self::script_file( (string) $file, (string) $domain, $locale, $wp, $loaded ),
+				10,
+				3
+			);
 		}
 
-		return $loaded;
+		return [] !== $loaded;
+	}
+
+	/**
+	 * The pack's file of a script's phrases (blocks cart and checkout): WordPress
+	 * names it after the current locale, which stays the site's.
+	 *
+	 * @param array<string, bool> $loaded The domains whose packs are loaded.
+	 */
+	public static function script_file( string $file, string $domain, string $locale, string $wp, array $loaded ): string {
+		if ( '' === $file || empty( $loaded[ $domain ] ) ) {
+			return $file;
+		}
+		$from = 'default' === $domain ? $locale . '-' : $domain . '-' . $locale . '-';
+		$to   = 'default' === $domain ? $wp . '-' : $domain . '-' . $wp . '-';
+		$name = basename( $file );
+
+		return 0 === strpos( $name, $from ) ? dirname( $file ) . '/' . $to . substr( $name, strlen( $from ) ) : $file;
 	}
 
 	/**
