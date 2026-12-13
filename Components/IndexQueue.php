@@ -87,6 +87,8 @@ class IndexQueue {
 	private const META_TRANSLATE_ON_READ = '_twp_translate_on_read';
 	// Its value when somebody asked for the re-reading; an automatic one holds its purpose instead.
 	private const TRANSLATE_ON_READ_ASKED = '1';
+	// A page an admin's "Retry failed" sent back to be read: the engine may read it, and it stays ordinary work.
+	public const OPERATOR_READ = 'operator';
 	// The lexicon and localizer versions a finished row was translated under.
 	private const META_LEXICON_VERSION   = '_twp_lexicon_version';
 	private const META_LOCALIZER_VERSION = '_twp_localizer_version';
@@ -2620,6 +2622,9 @@ class IndexQueue {
 			}
 
 			$this->revive_row( $post_id );
+			if ( self::STAGE_EXTRACT === (string) get_post_meta( $post_id, self::META_STAGE, true ) ) {
+				update_post_meta( $post_id, self::META_TRANSLATE_ON_READ, self::OPERATOR_READ );
+			}
 			$revived++;
 		}
 

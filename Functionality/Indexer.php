@@ -353,8 +353,9 @@ class Indexer {
 	 * on, and carries the purpose to every drain that sends it. Work somebody
 	 * asked for carries none.
 	 */
+	/** What the engine reads: its own purposes, and pages an admin sent back to be read. */
 	public static function engine_read_purposes(): array {
-		return FillCursor::on() ? self::ENGINE_READ_PURPOSES : [ self::BACKGROUND_PURPOSE ];
+		return array_merge( FillCursor::on() ? self::ENGINE_READ_PURPOSES : [ self::BACKGROUND_PURPOSE ], [ IndexQueue::OPERATOR_READ ] );
 	}
 
 	public static function automatic_purpose(): string {

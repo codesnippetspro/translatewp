@@ -219,6 +219,20 @@ rp_check( 'background_refresh' === rp_purpose( $row ), 'precondition: the dead p
 ( new Indexer( '', '', $queue, null, false ) )->retry_failed();
 rp_check( '' === rp_purpose( $row ), "an operator's retry of failed pages is ordinary, got '" . rp_purpose( $row ) . "'" );
 
+// A retried page with no text left is read by the engine, with no dashboard open, and stays ordinary work.
+$queue  = rp_site( true );
+$unread = (int) $queue->enqueue_push( rp_row( 7, 'fr', 'background_refresh' ) );
+rp_dead( $queue, $unread );
+wp_update_post( [ 'ID' => $unread, 'post_content' => '' ] );
+( new Indexer( '', '', $queue, null, false ) )->retry_failed();
+rp_check( IndexQueue::STAGE_EXTRACT === (string) get_post_meta( $unread, '_twp_stage', true ) && '' === rp_purpose( $unread ), 'precondition: the retried page goes back to be read, ordinary' );
+rp_check( [ $unread ] === array_map( 'intval', $queue->engine_extracts( Indexer::engine_read_purposes(), IndexQueue::STATUS_PENDING, 5 )->posts ), 'the engine sees the retried page' );
+rp_check( true === DemandReads::admit_rereads( DemandReads::ledger( true ), 5 ) && $unread === (int) ( DemandReads::ledger( true )['entries'][7]['reread_id'] ?? 0 ), 'and takes it into the pages it asks the service to read' );
+$items = json_decode( (string) rp_row()['payload'], true );
+rp_check( true === EngineStep::default_handoff( 7, [ 'reread_id' => $unread ], $items ) && IndexQueue::STAGE_PUSH === (string) get_post_meta( $unread, '_twp_stage', true ), 'the read page is handed on to be translated' );
+rp_check( '' === rp_purpose( $unread ), "and its translation is ordinary work, got '" . rp_purpose( $unread ) . "'" );
+$queue = rp_site( true );
+
 $row = (int) $queue->enqueue_push( rp_row( 8, 'fr', 'background_refresh' ) );
 rp_dead( $queue, $row );
 rp_check( null !== $queue->revive_failed_row( $row ), 'precondition: the dead page is revived' );
