@@ -1,8 +1,6 @@
 <?php
-// Not part of the PHP test chain: needs a local MySQL. `bash tests/mysql/run.sh` runs the real aggregate SQL of IndexQueue::counts()
-// against a disposable database and compares it with the row walk (first meta value per key, as get_post_meta returns).
-// Runs the ACTUAL SQL built by IndexQueue::count_groups_in_database (33d1fa6) against real MySQL,
-// and compares to a reference walk using WordPress get_post_meta first-value semantics + old (8931e7d) counts() loop.
+// Needs MySQL: `bash tests/mysql/run.sh`. IndexQueue::counts() through its SQL must equal counts() through its row walk on the
+// same rows, each meta key read as get_post_meta( ..., true ) reads it: the first stored value.
 declare(strict_types=1);
 use TranslateWP\Components\IndexQueue;
 $repo = dirname( __DIR__, 2 );
@@ -13,12 +11,12 @@ if ( ! defined( 'ARRAY_N' ) ) define( 'ARRAY_N', 'ARRAY_N' );
 wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 't' ],
   'languages' => [ 'list' => [ [ 'locale' => 'en', 'default' => true, 'active' => true ], [ 'locale' => 'de', 'active' => true ], [ 'locale' => 'it', 'active' => true ] ] ] ] );
 
-$pdo = new PDO( 'mysql:host=localhost;dbname=' . getenv( 'TWP_DB' ), 'root', '', [ PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT ] );
-class PdoWpdb { public $posts='wp_posts'; public $postmeta='wp_postmeta'; public $prefix='wp_'; public $last_error=''; public $last_query=''; public $captured=[];
+$pdo = new PDO( 'mysql:host=' . ( getenv( 'TWP_DB_HOST' ) ?: 'localhost' ) . ';dbname=' . getenv( 'TWP_DB' ), 'root', (string) getenv( 'MYSQL_PWD' ), [ PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT ] );
+class PdoWpdb { public $posts='wp_posts'; public $postmeta='wp_postmeta'; public $prefix='wp_'; public $last_error=''; public $last_query=''; public $captured=[]; public $refuse_grouping=false;
   function __construct( public PDO $pdo ) {}
   function prepare( string $q, ...$a ) { if ( 1 === count( $a ) && is_array( $a[0] ) ) $a = $a[0]; $i = 0;
     return preg_replace_callback( '/%[sd]/', function ( $m ) use ( &$i, $a ) { $v = $a[ $i++ ]; return '%d' === $m[0] ? (string) (int) $v : $this->pdo->quote( (string) $v ); }, $q ); }
-  function get_results( string $q, $o = 'OBJECT' ) { $this->captured[] = $q; $this->last_query = $q; $s = $this->pdo->query( $q );
+  function get_results( string $q, $o = 'OBJECT' ) { $this->captured[] = $q; $this->last_query = $q; if ( $this->refuse_grouping && str_contains( $q, 'GROUP BY BINARY' ) ) { $this->last_error = 'refused'; return null; } $s = $this->pdo->query( $q );
     if ( ! $s ) { $this->last_error = implode( ' ', $this->pdo->errorInfo() ); return null; } $this->last_error = '';
     return 'ARRAY_N' === $o ? $s->fetchAll( PDO::FETCH_NUM ) : $s->fetchAll( PDO::FETCH_ASSOC ); } }
 
@@ -51,7 +49,19 @@ $fx['legacy_name_dup_page']  = [ 'private', 'post-123-de', $r( 'de', 'pending', 
 $fx['legacy_name_dup_page2'] = [ 'private', 'twp_row_w', $r( 'de', 'pending', 'push' ) ];
 $fx['trash_row']             = [ 'trash', 'twp_row_x', $r( 'de', 'pending', 'push' ) ];
 $fx['other_type']            = [ 'private', 'x', $r( 'de', 'pending', 'push' ), 'post' ];
+$fx['held_with_reason']      = [ 'private', 'twp_row_y', $r( 'de', 'pending', 'push', [ [ '_twp_held_until', (string) ( time() + 3600 ) ], [ '_twp_hold_reason', 'byok_invalid_key' ] ] ) ];
+$fx['held_reason_dup']       = [ 'private', 'twp_row_z', $r( 'it', 'pending', 'push', [ [ '_twp_held_until', (string) ( time() + 3600 ) ], [ '_twp_hold_reason', 'byok_model_unavailable' ], [ '_twp_hold_reason', 'busy' ] ] ) ];
+$fx['hold_expired']          = [ 'private', 'twp_row_aa', $r( 'de', 'pending', 'push', [ [ '_twp_held_until', (string) ( time() - 60 ) ], [ '_twp_hold_reason', 'busy' ] ] ) ];
+$fx['held_without_reason']   = [ 'private', 'twp_row_ab', $r( 'de', 'pending', 'push', [ [ '_twp_held_until', (string) ( time() + 3600 ) ] ] ) ];
+$fx['purpose_spine']         = [ 'private', 'twp_row_ac', $r( 'it', 'pending', 'push', [ [ '_twp_purpose', 'spine' ] ] ) ];
+$fx['purpose_background']    = [ 'private', 'twp_row_ad', $r( 'it', 'pending', 'push', [ [ '_twp_purpose', 'background_refresh' ] ] ) ];
+$fx['pipe_in_stage']         = [ 'private', 'twp_row_ae', $r( 'de', 'done', 'x|push' ) ]; // with pipe_in_status: one key under a '|' join
+$fx['pipe_in_status']        = [ 'private', 'twp_row_af', $r( 'de', 'done|x', 'push' ) ];
 
+if ( getenv( 'LIST' ) ) {
+  echo implode( "\n", array_filter( array_keys( $fx ), static fn ( string $label ): bool => ! str_starts_with( $label, 'base_' ) ) ) . "\n";
+  exit( 0 );
+}
 $only = getenv( 'ONLY' ); // optional: run single fixture + bases
 $pdo->exec( 'DELETE FROM wp_posts' ); $pdo->exec( 'DELETE FROM wp_postmeta' );
 $ids = [];
@@ -62,38 +72,26 @@ foreach ( $fx as $label => $f ) {
   foreach ( $f[2] as [ $k, $v ] ) $pdo->prepare( 'INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (?,?,?)' )->execute( [ $id, $k, $v ] );
 }
 
-// ---- reference: WP_Query(post_type, post_status=private) + get_post_meta(..., true) first-by-meta_id + maybe_unserialize, then OLD counts() loop.
-function ref_counts( PDO $pdo ): array {
-  $rows = $pdo->query( "SELECT ID FROM wp_posts WHERE post_type='twp_index_item' AND post_status='private' ORDER BY ID" )->fetchAll( PDO::FETCH_COLUMN );
-  $c = [];
-  foreach ( $rows as $id ) {
-    $meta = [];
-    $stmt = $pdo->prepare( 'SELECT meta_key, meta_value FROM wp_postmeta WHERE post_id=? ORDER BY meta_id ASC' );
-    $stmt->execute( [ (int) $id ] );
-    foreach ( $stmt->fetchAll( PDO::FETCH_NUM ) as [ $k, $v ] ) { $meta[ $k ] ??= maybe_unserialize( $v ); }
-    $m = fn ( $k ) => $meta[ $k ] ?? '';
-    $lang = (string) $m( '_twp_language' );
-    if ( ! IndexQueue::is_target_row_language( $lang ) ) continue;
-    $c[ $lang ] ??= [ 'total' => 0, 'done' => 0, 'dead' => 0, 'pending_extract' => 0, 'pending_push' => 0, 'waiting_push' => 0, 'translated' => 0, 'confirming' => 0, 'repairing' => 0, 'retranslating' => 0 ];
-    $c[ $lang ]['total']++;
-    $s = (string) $m( '_twp_status' );
-    if ( 'done' === $s ) { $c[ $lang ]['done']++;
-      if ( (int) $m( '_twp_translated_at' ) > 0 ) $c[ $lang ]['translated']++; elseif ( (int) $m( '_twp_retranslating' ) > 0 ) $c[ $lang ]['retranslating']++; else $c[ $lang ]['confirming']++;
-    } elseif ( 'dead' === $s ) { $c[ $lang ]['dead']++; }
-    else { if ( 'extract' === (string) $m( '_twp_stage' ) ) $c[ $lang ]['pending_extract']++; else $c[ $lang ]['pending_push']++;
-      if ( (int) $m( '_twp_cold_retries' ) > 0 ) $c[ $lang ]['repairing']++; elseif ( (int) $m( '_twp_retranslate' ) > 0 ) $c[ $lang ]['retranslating']++; }
-  }
-  return $c;
+foreach ( $pdo->query( 'SELECT ID, post_type, post_status, post_name FROM wp_posts ORDER BY ID' )->fetchAll( PDO::FETCH_ASSOC ) as $post ) {
+  $meta = [];
+  $stmt = $pdo->prepare( 'SELECT meta_key, meta_value FROM wp_postmeta WHERE post_id=? ORDER BY meta_id ASC' );
+  $stmt->execute( [ (int) $post['ID'] ] );
+  foreach ( $stmt->fetchAll( PDO::FETCH_NUM ) as [ $k, $v ] ) { $meta[ $k ] ??= maybe_unserialize( $v ); }
+  $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][] = [ 'ID' => (int) $post['ID'], 'post_type' => $post['post_type'], 'post_status' => $post['post_status'], 'post_name' => $post['post_name'], 'meta_input' => $meta ];
+  $GLOBALS[ wp_test_blog_store( 'wp_test_posts' ) ][ $post['post_type'] ][] = (int) $post['ID'];
 }
 
 $GLOBALS['wpdb'] = $w = new PdoWpdb( $pdo );
 $q = new IndexQueue();
-$new = $q->counts();               // production code path: count_groups() -> count_groups_in_database() with snapshot null
-$ref = ref_counts( $pdo );
+$new = $q->counts();
+$w->refuse_grouping = true;
+$ref = $q->counts();
 ksort( $new ); ksort( $ref );
 $sql = end( $w->captured );
 file_put_contents( sys_get_temp_dir() . '/twp-counts-generated.sql', $sql . "\n" );
 echo 'fixtures=' . implode( ',', $ids ) . "\n";
 echo 'NEW ' . json_encode( $new ) . "\nREF " . json_encode( $ref ) . "\n";
 echo ( $new === $ref ? 'PARITY' : 'MISMATCH' ) . "\n";
+if ( [] === $ref && [] !== $new ) { echo "the row walk found no rows\n"; exit( 1 ); }
 if ( $new !== $ref ) foreach ( array_unique( array_merge( array_keys( $new ), array_keys( $ref ) ) ) as $l ) foreach ( ( $new[ $l ] ?? $ref[ $l ] ) as $k => $_ ) if ( ( $new[ $l ][ $k ] ?? null ) !== ( $ref[ $l ][ $k ] ?? null ) ) echo "  $l.$k new=" . json_encode( $new[ $l ][ $k ] ?? null ) . ' ref=' . json_encode( $ref[ $l ][ $k ] ?? null ) . "\n";
+exit( $new === $ref ? 0 : 1 );

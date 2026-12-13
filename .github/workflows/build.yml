@@ -76,6 +76,14 @@ jobs:
           yarn build
           composer test:php
 
+      - name: Queue counts and claims on real MySQL
+        env:
+          MYSQL_PWD: root
+          TWP_DB_HOST: 127.0.0.1
+        run: |
+          sudo systemctl start mysql.service
+          bash tests/mysql/run.sh
+
       - name: Install Chromium for layout checks
         run: yarn playwright install --with-deps chromium
 
