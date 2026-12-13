@@ -19,9 +19,21 @@ export type OverviewLanguageStatus = {
     repairing: number;
     retranslating: number;
     heldReasons: string[];
+    /** The earliest end of the language's own-key rate-limit hold, in Unix seconds, and the provider named with it. */
+    keyWait?: { until: number; provider: string };
 };
 
-const PROVIDER_WAIT_REASONS = ['byok_invalid_key', 'byok_model_unavailable'];
+export type ProviderWait = { reason: string; locales: string[]; until?: number; provider?: string };
+
+const PROVIDER_WAIT_REASONS = ['byok_invalid_key', 'byok_model_unavailable', 'byok_rate_limited'];
+
+const rateLimitWait = (wait: ProviderWait, languages: OverviewLanguageStatus[]): ProviderWait =>
+{
+    const keyWaits = languages.filter(language => wait.locales.includes(language.locale) && language.keyWait).map(language => language.keyWait!);
+    if (keyWaits.length === 0) return wait;
+    const providers = new Set(keyWaits.map(keyWait => keyWait.provider));
+    return { ...wait, until: Math.min(...keyWaits.map(keyWait => keyWait.until)), provider: providers.size === 1 ? keyWaits[0].provider : '' };
+};
 
 export type OverviewActionInput = {
     connected: boolean;
@@ -45,7 +57,7 @@ export type OverviewAction =
     | { kind: 'retry' }
     | { kind: 'quota' }
     | { kind: 'hourlyPause' }
-    | { kind: 'providerWait'; waits: { reason: string; locales: string[] }[] }
+    | { kind: 'providerWait'; waits: ProviderWait[] }
     | { kind: 'addLanguage' }
     | { kind: 'read' }
     | { kind: 'repairing'; count: number }
@@ -83,7 +95,8 @@ export function resolveOverviewAction(input: OverviewActionInput): OverviewActio
 
     const waits = PROVIDER_WAIT_REASONS
         .map(reason => ({ reason, locales: input.languages.filter(language => language.heldReasons.includes(reason)).map(language => language.locale) }))
-        .filter(wait => wait.locales.length > 0);
+        .filter(wait => wait.locales.length > 0)
+        .map(wait => (wait.reason === 'byok_rate_limited' ? rateLimitWait(wait, input.languages) : wait));
     if (waits.length > 0) {
         return { kind: 'providerWait', waits };
     }

@@ -79,7 +79,8 @@ class Indexer {
 	private const SLOW_JOB_REASON          = 'deadline_after_job';
 	public const SERVICE_DEFERRAL_CODE     = 'background_deferred';
 	// The service holds work on the site's own provider key while the key cannot be used.
-	public const OWN_KEY_HOLD_CODES        = [ 'byok_invalid_key', 'byok_model_unavailable' ];
+	public const OWN_KEY_HOLD_CODES        = [ 'byok_invalid_key', 'byok_model_unavailable', 'byok_rate_limited' ];
+	public const OWN_KEY_RATE_LIMITED      = 'byok_rate_limited';
 	private const HOLD_MIN_SECONDS         = 60;
 	private const HOLD_MAX_SECONDS         = 90000;
 	private const HOLD_DEFAULT_SECONDS     = 3600;
@@ -937,7 +938,7 @@ class Indexer {
 	 * @param string $reason      Why, in the service's word; empty when it gave none.
 	 * @param array  $pages       Page address => [ seconds, reason ] for each page the service named.
 	 */
-	private function requeue_deferred_job( string $job_id, int $retry_after, string $reason = '', array $pages = [] ): void {
+	private function requeue_deferred_job( string $job_id, int $retry_after, string $reason = '', array $pages = [], string $provider = '' ): void {
 		$held = [];
 		foreach ( $this->queue->remembered_jobs()[ $job_id ] ?? [] as $row_id ) {
 			$row = $this->queue->row_identity( (int) $row_id );
@@ -959,7 +960,7 @@ class Indexer {
 				$this->queue->enqueue_rewarm( [ array_merge( $row, [ 'purpose' => $purpose ] ) ] );
 			}
 			if ( self::holds_one_row( $why ) ) {
-				$this->queue->hold_row( (int) $row_id, time() + $wait, $why, $row['priority'] );
+				$this->queue->hold_row( (int) $row_id, time() + $wait, $why, $row['priority'], $why === $reason ? $provider : '' );
 				continue;
 			}
 			$held[ $purpose ] = [ max( $wait, $held[ $purpose ][0] ?? 0 ), $why ];
@@ -1038,7 +1039,8 @@ class Indexer {
 					$job_id,
 					self::hold_seconds( $failure['retryAfterSeconds'] ?? null ),
 					sanitize_key( (string) ( $own_key ? $failure['code'] : ( $failure['reason'] ?? '' ) ) ),
-					$own_key ? [] : self::held_pages( $failure )
+					$own_key ? [] : self::held_pages( $failure ),
+					self::OWN_KEY_RATE_LIMITED === (string) $failure['code'] ? sanitize_key( (string) ( $failure['reason'] ?? '' ) ) : ''
 				);
 			}
 		}
@@ -1384,7 +1386,7 @@ class Indexer {
 		$job = $this->create_job( $language, $purpose, $this->request_timeout( $deadline ), null === $deadline ? null : $this->retry_seconds( $deadline ) );
 		if ( 'deferred' === $job['reason'] ) {
 			// The service will not take background work now: the rows keep their place, charged nothing, and wait with the rest.
-			$this->hand_back_rows( $language, $language_rows, $result, (int) $job['retry_after'], $purpose, (string) ( $job['cause'] ?? '' ) );
+			$this->hand_back_rows( $language, $language_rows, $result, (int) $job['retry_after'], $purpose, (string) ( $job['cause'] ?? '' ), (string) ( $job['provider'] ?? '' ) );
 			return;
 		}
 		if ( TranslationProRetry::DEADLINE_SPENT === $job['reason'] ) {
@@ -1438,7 +1440,7 @@ class Indexer {
 		$batch_hold = is_wp_error( $pushed ) ? self::service_deferral( $pushed ) : null;
 		if ( null !== $batch_hold ) {
 			SiteRequests::post( '/v1/translation/jobs/' . rawurlencode( $job_id ) . '/cancel', [], self::CANCEL_TIMEOUT_SECONDS );
-			$this->hand_back_rows( $language, $language_rows, $result, $batch_hold, $purpose, self::service_hold_reason( $pushed ) );
+			$this->hand_back_rows( $language, $language_rows, $result, $batch_hold, $purpose, self::service_hold_reason( $pushed ), self::service_hold_provider( $pushed ) );
 			return;
 		}
 
@@ -1512,13 +1514,13 @@ class Indexer {
 	 * service asked: only these rows when the hold is theirs alone, else all
 	 * work of their kind.
 	 */
-	private function hand_back_rows( string $language, array $language_rows, array &$result, int $retry_after, ?string $purpose = null, string $reason = '' ): void {
+	private function hand_back_rows( string $language, array $language_rows, array &$result, int $retry_after, ?string $purpose = null, string $reason = '', string $provider = '' ): void {
 		$own = self::holds_one_row( $reason );
 		foreach ( $language_rows as $language_row ) {
 			$this->release_row_claims( $language, $language_row['items'] );
 			$this->queue->release( (int) $language_row['id'] );
 			if ( $own ) {
-				$this->queue->hold_row( (int) $language_row['id'], time() + $retry_after, $reason, (int) ( $language_row['priority'] ?? self::PRIORITY_DEFAULT ) );
+				$this->queue->hold_row( (int) $language_row['id'], time() + $retry_after, $reason, (int) ( $language_row['priority'] ?? self::PRIORITY_DEFAULT ), $provider );
 			}
 			$result['deferred']++;
 		}
@@ -1876,6 +1878,14 @@ class Indexer {
 				'readyComplete' => $settled,
 			];
 		}
+		$rate_limited = array_filter( $languages, static fn ( array $count ): bool => ( $count['held_reasons'][ self::OWN_KEY_RATE_LIMITED ] ?? 0 ) > 0 );
+		if ( $rate_limited ) {
+			foreach ( $this->queue->held_until_by_language( self::OWN_KEY_RATE_LIMITED ) as $language => $wait ) {
+				if ( isset( $rate_limited[ $language ] ) ) {
+					$languages[ $language ]['key_wait'] = $wait;
+				}
+			}
+		}
 		// The first pass is over once every language with pages has nothing in
 		// flight and at least one of them translated something.
 		$all_settled = $languages_with_pages > 0 && $languages_settled === $languages_with_pages && $any_translated;
@@ -2000,6 +2010,7 @@ class Indexer {
 					'reason'      => 'deferred',
 					'retry_after' => $hold,
 					'cause'       => self::service_hold_reason( $response ),
+					'provider'    => self::service_hold_provider( $response ),
 				];
 			}
 
@@ -2063,6 +2074,13 @@ class Indexer {
 		$code    = (string) ( $payload['code'] ?? '' );
 
 		return sanitize_key( in_array( $code, self::OWN_KEY_HOLD_CODES, true ) ? $code : (string) ( $payload['cause'] ?? '' ) );
+	}
+
+	/** The provider the service named with a rate limit on the site's own key; empty for any other answer. */
+	private static function service_hold_provider( \WP_Error $error ): string {
+		$payload = self::error_payload( $error );
+
+		return self::OWN_KEY_RATE_LIMITED === (string) ( $payload['code'] ?? '' ) ? sanitize_key( (string) ( $payload['provider'] ?? '' ) ) : '';
 	}
 
 	/**

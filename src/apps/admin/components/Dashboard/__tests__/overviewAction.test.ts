@@ -165,6 +165,17 @@ describe('resolveOverviewAction, one next action per state', () =>
         expect(resolveOverviewAction({ ...base, languages: [lang('de', { total: 10, readyTotal: 10, heldReasons: ['busy', 'site_budget'] })] }).kind).not.toBe('providerWait');
     });
 
+    it('a rate limit on the own key waits until the earliest end, naming the provider only when the languages share one', () =>
+    {
+        const limited = (locale: string, until: number, provider: string) => lang(locale, { total: 10, readyTotal: 10, heldReasons: ['byok_rate_limited'], keyWait: { until, provider } });
+        expect(resolveOverviewAction({ ...base, languages: [limited('de', 2000, 'openai'), limited('it', 1500, 'openai')] })).toEqual({ kind: 'providerWait', waits: [
+            { reason: 'byok_rate_limited', locales: ['de', 'it'], until: 1500, provider: 'openai' },
+        ] });
+        expect(resolveOverviewAction({ ...base, languages: [limited('de', 2000, 'openai'), limited('it', 1500, 'anthropic')] })).toEqual({ kind: 'providerWait', waits: [
+            { reason: 'byok_rate_limited', locales: ['de', 'it'], until: 1500, provider: '' },
+        ] });
+    });
+
     it('offers Try again when the status failed to load', () =>
     {
         expect(resolveOverviewAction({ ...base, statusFailed: true, changedPages: 5 }).kind).toBe('retry');

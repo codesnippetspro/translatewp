@@ -70,6 +70,7 @@ class IndexQueue {
 	// A pending push row that is not to be sent before this time, and why; other rows are not held by it.
 	private const META_HELD_UNTIL  = '_twp_held_until';
 	private const META_HOLD_REASON = '_twp_hold_reason';
+	private const META_HOLD_PROVIDER = '_twp_hold_provider';
 	private const DUE_HOLDS_BATCH  = 100;
 	public const RETRY_REASON          = 'retry';
 	public const RETRY_WAIT_SECONDS    = [ 60, 300, 1800 ];
@@ -910,13 +911,64 @@ class IndexQueue {
 	 * Holds one pending row until a time, with the reason the service gave,
 	 * and keeps its place in the line. Other rows are not held by it.
 	 */
-	public function hold_row( int $id, int $until, string $reason, int $priority ): void {
+	public function hold_row( int $id, int $until, string $reason, int $priority, string $provider = '' ): void {
 		if ( self::STATUS_PENDING !== $this->row_status( $id ) ) {
 			return;
 		}
 		update_post_meta( $id, self::META_HELD_UNTIL, $until );
 		update_post_meta( $id, self::META_HOLD_REASON, $reason );
 		update_post_meta( $id, self::META_PRIORITY, $priority );
+		if ( '' === $provider ) {
+			delete_post_meta( $id, self::META_HOLD_PROVIDER );
+		} else {
+			update_post_meta( $id, self::META_HOLD_PROVIDER, $provider );
+		}
+	}
+
+	/**
+	 * Per language, the earliest end of the live holds with this reason and the provider named with it.
+	 *
+	 * @return array<string,array{until:int,provider:string}>
+	 */
+	public function held_until_by_language( string $reason ): array {
+		$ids = array_map(
+			'intval',
+			get_posts(
+				[
+					'post_type'      => self::POST_TYPE,
+					'post_status'    => 'private',
+					'posts_per_page' => -1,
+					'fields'         => 'ids',
+					'no_found_rows'  => true,
+					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded: only rows held for this reason carry it.
+					'meta_query'     => [
+						[
+							'key'   => self::META_HOLD_REASON,
+							'value' => $reason,
+						],
+					],
+				]
+			)
+		);
+		if ( $ids && function_exists( 'update_meta_cache' ) ) {
+			update_meta_cache( 'post', $ids );
+		}
+		$waits = [];
+		foreach ( $ids as $id ) {
+			$until = (int) get_post_meta( $id, self::META_HELD_UNTIL, true );
+			if ( $until <= $this->now() || self::STATUS_PENDING !== $this->row_status( $id ) || $reason !== (string) get_post_meta( $id, self::META_HOLD_REASON, true ) ) {
+				continue;
+			}
+			$language = (string) get_post_meta( $id, self::META_LANGUAGE, true );
+			if ( ! isset( $waits[ $language ] ) || $until < $waits[ $language ]['until'] ) {
+				$waits[ $language ] = [
+					'until'    => $until,
+					'provider' => (string) get_post_meta( $id, self::META_HOLD_PROVIDER, true ),
+				];
+			}
+		}
+
+		return $waits;
 	}
 
 	/** The seconds a push waits after its nth failure. */
@@ -942,6 +994,7 @@ class IndexQueue {
 		if ( '' !== (string) get_post_meta( $id, self::META_HELD_UNTIL, true ) ) {
 			delete_post_meta( $id, self::META_HELD_UNTIL );
 			delete_post_meta( $id, self::META_HOLD_REASON );
+			delete_post_meta( $id, self::META_HOLD_PROVIDER );
 		}
 	}
 
