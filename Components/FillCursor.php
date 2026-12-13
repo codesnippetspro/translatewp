@@ -64,10 +64,43 @@ class FillCursor {
 		if ( null === self::settings() ) {
 			return 'not offered by the service';
 		}
-		$languages = Indexer::target_languages( null );
-		$own       = count( array_filter( $languages, static fn ( $language ): bool => [] !== QuotaHandoff::providers_for( (string) $language ) ) );
+		$own = self::own_key_languages();
+		if ( ! $own || true === apply_filters( 'translatewp_fill_own_key_allowed', false, $own ) ) {
+			return '';
+		}
 
-		return $own > 0 ? sprintf( 'own AI key on %d of %d languages', $own, count( $languages ) ) : '';
+		return sprintf( 'own AI key on %d of %d languages and not switched on', count( $own ), count( Indexer::target_languages( null ) ) );
+	}
+
+	/**
+	 * The target languages translated on an own AI key.
+	 *
+	 * @return string[] Sorted.
+	 */
+	public static function own_key_languages(): array {
+		$own = array_values( array_filter( array_map( 'strval', Indexer::target_languages( null ) ), static fn ( string $language ): bool => [] !== QuotaHandoff::providers_for( $language ) ) );
+		sort( $own );
+
+		return $own;
+	}
+
+	/**
+	 * What switching fill on for the own AI key covers: the published pages, the
+	 * languages on the key and the tokens the provider may bill at most, null when
+	 * the site has no usage to estimate from.
+	 *
+	 * @return array{pages: int, languages: string[], estimate: int|null}
+	 */
+	public static function own_key_figures(): array {
+		$languages = self::own_key_languages();
+		$pages     = Serveability::published_pages();
+		$average   = $languages ? PageLanguageCost::average() : null;
+
+		return [
+			'pages'     => $pages,
+			'languages' => $languages,
+			'estimate'  => null === $average ? null : $pages * count( $languages ) * $average,
+		];
 	}
 
 	public static function holds_completion( IndexQueue $queue, string $language, array $count ): bool {

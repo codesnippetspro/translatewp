@@ -1478,6 +1478,12 @@ function get_posts( array $args = [] ) {
 									}
 									continue;
 								}
+								if ( '>=' === (string) ( $clause['compare'] ?? '=' ) ) {
+									if ( ! array_key_exists( $key, (array) $post['meta_input'] ) || (float) $post['meta_input'][ $key ] < (float) $value ) {
+										return false;
+									}
+									continue;
+								}
 								if ( '' === $key ) {
 									continue;
 								}

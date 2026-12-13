@@ -117,7 +117,9 @@ assert_true( 1 === preg_match( '/Fill: on since \d{4}-\d\d-\d\d \d\d:\d\d UTC\nP
 $GLOBALS['wp_test_filters'] = [];
 $languages = \TranslateWP\Functionality\Indexer::target_languages( null );
 add_filter( 'translatewp_quota_handoff_providers', static fn ( $providers, $language ) => $language === $languages[0] ? [ [ 'provider' => 'openai' ] ] : $providers, 10, 2 );
-assert_true( false !== strpos( DebugInfo::text(), sprintf( "Fill: off: own AI key on 1 of %d languages\n", count( $languages ) ) ), 'fill offered to a site with an own AI key on one language names that reason, got: ' . DebugInfo::text() );
+assert_true( false !== strpos( DebugInfo::text(), sprintf( "Fill: off: own AI key on 1 of %d languages and not switched on\n", count( $languages ) ) ), 'fill offered to a site with an own AI key on one language names that reason, got: ' . DebugInfo::text() );
+add_filter( 'translatewp_fill_own_key_allowed', static fn ( $allowed, $own ) => [ $languages[0] ] === $own, 10, 2 );
+assert_true( 1 === preg_match( '/Fill: on since \d{4}-\d\d-\d\d \d\d:\d\d UTC\n/', DebugInfo::text() ), 'fill switched on for the own key is on, got: ' . DebugInfo::text() );
 $GLOBALS['wp_test_filters'] = [];
 
 // --- a ticket is Pro-only, goes by email with the report attached, and reports when the mailer refused it ---
