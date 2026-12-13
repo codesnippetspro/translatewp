@@ -86,8 +86,9 @@ class FillCursor {
 
 	/**
 	 * What switching fill on for the own AI key covers: the published pages, the
-	 * languages on the key and the tokens the provider may bill at most, null when
-	 * the site has no usage to estimate from.
+	 * languages on the key and an estimate of the tokens the provider bills (pages
+	 * x languages x the site's average; actual use varies), null when the site has
+	 * no usage to estimate from.
 	 *
 	 * @return array{pages: int, languages: string[], estimate: int|null}
 	 */
