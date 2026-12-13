@@ -460,6 +460,29 @@ foreach ( [ 'finished' => '1', 'unfinished' => null ] as $earlier => $flag ) {
 	fc_check( 2 === FillCursor::step( $queue, fc_indexer( $queue ) ) && [] === fc_fill_reads() && [ '52:de' => Indexer::PRIORITY_FILL, '52:fr' => Indexer::PRIORITY_FILL ] === fc_fill_pushes(), "$earlier naming by an earlier version: no second read: " . wp_json_encode( [ fc_fill_reads(), fc_fill_pushes() ] ) );
 }
 
+// --- A row whose rename fails is renamed on the next pass before naming finishes, and its read is used ---
+foreach ( [ 'blank' => '', 'unmatched' => 'twpq-unmatched-' ] as $earlier => $name ) {
+	$queue = fc_site( [ 'fr', 'de' ], [ 53 => '2026-12-01 10:00:00' ], false );
+	$queue->enqueue_read( [ [ 'object_type' => 'page', 'object_id' => 53, 'url' => 'https://example.com/p53/', 'page_title' => 'P', 'priority' => 100 ] ] );
+	$legacy = (int) $queue->read_row_id( 'page', 53 );
+	$queue->claim_rows( [ $legacy ], IndexQueue::STAGE_EXTRACT );
+	$queue->append_extraction( $legacy, [ [ 'groupId' => 'legacy-53', 'markerPayload' => '⟪item_0001⟫Text 53', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ], true );
+	update_post_meta( $legacy, '_twp_updated_at', strtotime( '2026-12-30 00:00:00 UTC' ) );
+	foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] as $index => $post ) {
+		if ( (int) $post['ID'] === $legacy ) {
+			$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ][ $index ]['post_name'] = '' === $name ? '' : $name . $legacy;
+		}
+	}
+	delete_option( IndexQueue::ROW_KEYS_OPTION );
+	FillCursor::observe( FC_SETTINGS );
+	$GLOBALS['wp_test_fail_post_updates'] = [ $legacy ];
+	fc_check( 0 === $queue->name_unnamed_rows( 5 ) && ! IndexQueue::row_keys_complete(), "$earlier name, rename failed: nothing is counted as named and naming is not finished" );
+	fc_check( 0 === FillCursor::step( $queue, fc_indexer( $queue ) ) && [] === fc_fill_reads(), "$earlier name, rename failed: the fill waits" );
+	$queue->name_unnamed_rows( 5 );
+	fc_check( IndexQueue::row_keys_complete() && $legacy === (int) $queue->read_row_id( 'page', 53 ), "$earlier name, rename failed: the next pass renames it and naming finishes" );
+	fc_check( 2 === FillCursor::step( $queue, fc_indexer( $queue ) ) && [] === fc_fill_reads() && [ '53:de' => Indexer::PRIORITY_FILL, '53:fr' => Indexer::PRIORITY_FILL ] === fc_fill_pushes(), "$earlier name, rename failed: its read is used, no second read: " . wp_json_encode( [ fc_fill_reads(), fc_fill_pushes() ] ) );
+}
+
 // --- A step keeps within its query limit when permalinks cost queries, and the walk resumes where it stopped ---
 $queue = fc_site( [ 'fr' ], fc_pages( 120, 500 ) );
 $GLOBALS['wp_test_permalink_cost'] = 3;

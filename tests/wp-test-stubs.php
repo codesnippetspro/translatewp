@@ -242,7 +242,8 @@ class WP_Testwpdb {
 	}
 
 	/** Updates the stored test posts the way a posts-table update by ID does, and a meta entry only while it has the value given. */
-	public function update( string $table, array $data, array $where ): int {
+	public function update( string $table, array $data, array $where ) {
+		$this->last_error = '';
 		if ( $table === $this->postmeta && isset( $where['post_id'], $where['meta_key'], $where['meta_value'] ) ) {
 			$this->meta_write_seam( 'update', (int) $where['post_id'] );
 			$index = $this->find_meta( (int) $where['post_id'], (string) $where['meta_key'], (string) $where['meta_value'] );
@@ -256,12 +257,20 @@ class WP_Testwpdb {
 		if ( $table !== $this->posts || ! isset( $where['ID'] ) ) {
 			return 0;
 		}
+		$failing = array_search( (int) $where['ID'], $GLOBALS['wp_test_fail_post_updates'] ?? [], true );
+		if ( false !== $failing ) {
+			unset( $GLOBALS['wp_test_fail_post_updates'][ $failing ] );
+			$this->last_error = 'Deadlock found when trying to get lock';
+
+			return false;
+		}
 		$key = wp_test_blog_store( 'wp_test_inserted_posts' );
 		foreach ( $GLOBALS[ $key ] ?? [] as $index => $post ) {
 			if ( (int) $post['ID'] === (int) $where['ID'] ) {
+				$changed                     = array_merge( $post, $data ) !== $post;
 				$GLOBALS[ $key ][ $index ] = array_merge( $post, $data );
 
-				return 1;
+				return $changed ? 1 : 0;
 			}
 		}
 
@@ -553,6 +562,7 @@ class WP_Testwpdb {
 	public function get_col( string $query ): array {
 		wp_test_db_call();
 		unset( $query );
+		$this->last_error = '';
 
 		if ( preg_match( '/^SELECT (option_name FROM wp_options|meta_key FROM wp_sitemeta) WHERE/', $this->last_query, $table ) ) {
 			$names = 0 === strpos( $table[1], 'meta_key' ) ? array_keys( $GLOBALS['wp_test_site_options'] ?? [] ) : wp_test_blog_option_names();

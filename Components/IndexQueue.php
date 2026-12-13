@@ -3036,22 +3036,21 @@ class IndexQueue {
 		);
 	}
 
-	private function name_row( int $post_id, string $key ): void {
+	private function name_row( int $post_id, string $key ): bool {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- sets the lookup name without the edit hooks of wp_update_post.
-		$wpdb->update( $wpdb->posts, [ 'post_name' => $key ], [ 'ID' => $post_id ] );
+		if ( false === $wpdb->update( $wpdb->posts, [ 'post_name' => $key ], [ 'ID' => $post_id ] ) ) {
+			return false;
+		}
 		clean_post_cache( $post_id );
+
+		return true;
 	}
 
 	public static function row_keys_complete(): bool {
 		return self::ROW_KEYS_DONE === (string) get_option( self::ROW_KEYS_OPTION, '' );
 	}
 
-	/**
-	 * Names the rows made by an earlier version, and renames those an earlier version
-	 * called unmatched, a batch at a time within a time budget; once none is left, a
-	 * page without a named row is known to have none. Returns how many rows it named.
-	 */
 	public function name_unnamed_rows( int $budget_seconds ): int {
 		if ( self::row_keys_complete() ) {
 			return 0;
@@ -3097,10 +3096,16 @@ class IndexQueue {
 				$key      = '' === $type || ! metadata_exists( 'post', $post_id, self::META_LANGUAGE )
 					? $unmatched . $post_id
 					: self::row_key( $type, (int) get_post_meta( $post_id, self::META_OBJECT_ID, true ), $language );
-				$this->name_row( $post_id, $key );
+				// A row whose name could not be written is the next one walked, so it is named before naming can finish.
+				if ( ! $this->name_row( $post_id, $key ) ) {
+					update_option( self::ROW_KEYS_CURSOR, $after, false );
+
+					return $named;
+				}
+				$after = $post_id;
 				++$named;
 			}
-			update_option( self::ROW_KEYS_CURSOR, max( $ids ), false );
+			update_option( self::ROW_KEYS_CURSOR, $after, false );
 		} while ( microtime( true ) < $deadline );
 
 		return $named;

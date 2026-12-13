@@ -108,6 +108,9 @@ rk_check( IndexQueue::row_keys_complete(), 'with none left the queue is complete
 rk_check( 0 === $queue->name_unnamed_rows( 5 ), 'a complete queue is not walked again' );
 rk_check( IndexQueue::ROW_KEY_PREFIX . 'unmatched-' . $orphan === rk_name( (int) $orphan ), 'a row without its meta keeps its unmatched name' );
 rk_check( false === get_option( IndexQueue::ROW_KEYS_CURSOR, false ), 'and the naming position is cleared once naming is done' );
+update_option( IndexQueue::ROW_KEYS_OPTION, '1' );
+$queue->name_unnamed_rows( 5 );
+rk_check( IndexQueue::row_keys_complete() && IndexQueue::ROW_KEY_PREFIX . 'unmatched-' . $orphan === rk_name( (int) $orphan ), 'a rename that leaves the name as it was changes no row and is not a failure: naming finishes' );
 
 $queue = rk_reset();
 for ( $row = 0; $row <= IndexQueue::NAMING_BATCH_SIZE; $row++ ) {
