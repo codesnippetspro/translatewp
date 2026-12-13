@@ -1426,6 +1426,9 @@ class IndexQueue {
 		$this->clear_hold( $id );
 		update_post_meta( $id, self::META_FAIL_REASON, '' );
 		delete_post_meta( $id, self::META_CLAIMED_AT );
+		if ( self::OPERATOR_READ === (string) get_post_meta( $id, self::META_TRANSLATE_ON_READ, true ) ) {
+			delete_post_meta( $id, self::META_TRANSLATE_ON_READ );
+		}
 
 		return true;
 	}

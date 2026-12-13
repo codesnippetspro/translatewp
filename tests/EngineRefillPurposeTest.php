@@ -231,6 +231,7 @@ rp_check( true === DemandReads::admit_rereads( DemandReads::ledger( true ), 5 ) 
 $items = json_decode( (string) rp_row()['payload'], true );
 rp_check( true === EngineStep::default_handoff( 7, [ 'reread_id' => $unread ], $items ) && IndexQueue::STAGE_PUSH === (string) get_post_meta( $unread, '_twp_stage', true ), 'the read page is handed on to be translated' );
 rp_check( '' === rp_purpose( $unread ), "and its translation is ordinary work, got '" . rp_purpose( $unread ) . "'" );
+rp_check( '' === (string) get_post_meta( $unread, '_twp_translate_on_read', true ), 'and the read mark goes once the page is read' );
 $queue = rp_site( true );
 
 $row = (int) $queue->enqueue_push( rp_row( 8, 'fr', 'background_refresh' ) );
