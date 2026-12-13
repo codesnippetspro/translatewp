@@ -148,17 +148,7 @@ class SEO {
     }
 
     private function current_content_url(): string {
-        if ( RequestedPage::is_listing() ) {
-            return RequestedPage::source_url();
-        }
-
-        $post_id = get_queried_object_id();
-        if ( $post_id > 0 ) {
-            $permalink = get_permalink( $post_id );
-            return is_string( $permalink ) ? LanguageUrl::source( $permalink ) : '';
-        }
-
-        return home_url( '/' );
+        return RequestedPage::source_address();
     }
 
     private function hreflang( string $locale ): string {

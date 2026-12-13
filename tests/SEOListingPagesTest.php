@@ -98,6 +98,7 @@ $GLOBALS['wp_test_is_home']    = true;
 $GLOBALS['wp_test_is_paged']   = true;
 $tags = slp_hreflang( $seo );
 slp_check( 'https://example.com/es/page/3/' === ( $tags['es-ES'] ?? '' ), 'A later page of the blog home is not the home page, got ' . wp_json_encode( $tags ) );
+$GLOBALS['wp']               = (object) [ 'request' => '', 'query_string' => '' ];
 $GLOBALS['wp_test_is_paged'] = false;
 $tags = slp_hreflang( $seo );
 slp_check( 'https://example.com/es/' === ( $tags['es-ES'] ?? '' ), 'The first page of the blog home is the home address, got ' . wp_json_encode( $tags ) );

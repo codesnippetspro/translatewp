@@ -2,14 +2,18 @@
 
 declare(strict_types=1);
 
-// A crawler on a translated listing never gets an empty canonical: the original
-// page it receives points at the listing's own source address, and what visitors
-// reported for that address reaches it.
+// A crawler served the original of a translated address gets that request's own
+// source address as the canonical, whatever kind of page it is, and what visitors
+// reported for a listing's address reaches it.
 
 use TranslateWP\Components\CrawlerDetection;
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\TranslationStore;
 use TranslateWP\Functionality\CrawlerResponse;
+
+function is_404(): bool {
+	return ! empty( $GLOBALS['clc_is_404'] );
+}
 
 require dirname( __DIR__ ) . '/vendor/autoload.php';
 require_once __DIR__ . '/wp-test-stubs.php';
@@ -123,6 +127,52 @@ TranslationStore::resolve_pending( 'https://example.com/journal/', $posts_page, 
 $html = $response->render( CLC_PAGE );
 clc_check( false !== strpos( $html, '<h1>Journal</h1><p>Neueste Beiträge.</p>' ), 'The posts page is served translated from its own store, got: ' . $html );
 $GLOBALS['wp_test_is_home'] = false;
+
+/**
+ * The canonical of the original page a crawler is served for one kind of page.
+ *
+ * @param array{request?:string,query?:string,archive?:bool,singular?:bool,home?:bool,not_found?:bool,queried?:int,permalink?:string} $page
+ */
+function clc_canonical_of( array $page ): string {
+	$response                               = clc_site( $page['request'] ?? '' );
+	$GLOBALS['wp']->query_string            = $page['query'] ?? '';
+	$GLOBALS['wp_test_is_archive']          = $page['archive'] ?? false;
+	$GLOBALS['wp_test_is_singular']         = $page['singular'] ?? false;
+	$GLOBALS['wp_test_is_home']             = $page['home'] ?? false;
+	$GLOBALS['clc_is_404']                  = $page['not_found'] ?? false;
+	$GLOBALS['wp_test_queried_object_id']   = $page['queried'] ?? 0;
+	if ( isset( $page['permalink'] ) ) {
+		$GLOBALS['wp_test_permalinks'][ $page['queried'] ] = $page['permalink'];
+	}
+	$html = $response->render( '<html lang="de"><head><title>T</title><link rel="canonical" href="https://example.com/?page_id=13" /></head><body><p>Text</p></body></html>' );
+	$GLOBALS['clc_is_404']      = false;
+	$GLOBALS['wp_test_is_home'] = false;
+
+	return 1 === preg_match_all( '/<link rel="canonical" href="([^"]*)" \/>/', $html, $found ) ? $found[1][0] : 'not exactly one canonical: ' . $html;
+}
+
+$unrelated = (int) wp_insert_post( [ 'post_type' => 'post', 'post_title' => 'Unrelated', 'post_status' => 'publish' ] );
+$single    = (int) wp_insert_post( [ 'post_type' => 'post', 'post_title' => 'Hello', 'post_status' => 'publish' ] );
+$front     = (int) wp_insert_post( [ 'post_type' => 'page', 'post_title' => 'Home', 'post_status' => 'publish' ] );
+$kinds     = [
+	'single post'                               => [ [ 'request' => 'hello', 'singular' => true, 'queried' => $single, 'permalink' => 'https://example.com/hello/' ], 'https://example.com/hello/' ],
+	'static front page'                         => [ [ 'request' => '', 'singular' => true, 'queried' => $front, 'permalink' => 'https://example.com/' ], 'https://example.com/' ],
+	'latest posts on the front page'            => [ [ 'request' => '', 'home' => true ], 'https://example.com/' ],
+	'a later page of the latest posts'          => [ [ 'request' => 'page/3', 'home' => true ], 'https://example.com/page/3/' ],
+	'custom taxonomy archive'                   => [ [ 'request' => 'docs/topic/getting-started', 'archive' => true, 'queried' => 13 ], 'https://example.com/docs/topic/getting-started/' ],
+	'post type archive'                         => [ [ 'request' => 'docs', 'archive' => true ], 'https://example.com/docs/' ],
+	'author archive'                            => [ [ 'request' => 'author/ann', 'archive' => true, 'queried' => 1 ], 'https://example.com/author/ann/' ],
+	'date archive'                              => [ [ 'request' => '2026/11', 'archive' => true ], 'https://example.com/2026/11/' ],
+	'plugin page without a post'                => [ [ 'request' => 'knowledge-base' ], 'https://example.com/knowledge-base/' ],
+	'plugin page naming an unrelated post'      => [ [ 'request' => 'knowledge-base', 'queried' => $unrelated, 'permalink' => 'https://example.com/an-unrelated-post/' ], 'https://example.com/knowledge-base/' ],
+	'search'                                    => [ [ 'request' => '', 'query' => 's=dance' ], 'https://example.com/?s=dance' ],
+	'plain-permalink term archive'              => [ [ 'request' => '', 'query' => 'cat=7', 'archive' => true, 'queried' => 7 ], 'https://example.com/?cat=7' ],
+	'not found'                                 => [ [ 'request' => 'no-such-page', 'not_found' => true ], 'https://example.com/' . \TranslateWP\Functionality\Indexer::NOT_FOUND_PATH . '/' ],
+];
+foreach ( $kinds as $kind => [ $page, $expected ] ) {
+	$canonical = clc_canonical_of( $page );
+	clc_check( $expected === $canonical, "{$kind}: expected canonical {$expected}, got {$canonical}" );
+}
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "CrawlerListingCanonicalTest failed with {$failures} assertion(s)\n" );

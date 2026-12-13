@@ -103,16 +103,7 @@ class CrawlerResponse {
 		// A listing's queried object is a term or a post type, whose id is no post's.
 		$listing = ! $is_404 && RequestedPage::is_listing();
 		$post_id = $is_404 ? Indexer::NOT_FOUND_OBJECT_ID : ( $listing ? 0 : (int) get_queried_object_id() );
-		if ( $listing ) {
-			$source = RequestedPage::source_url();
-		} else {
-			$source = $post_id > 0
-				? LanguageUrl::source( (string) get_permalink( $post_id ) )
-				: ( $is_404 ? home_url( '/' . Indexer::NOT_FOUND_PATH . '/' ) : home_url( '/' ) );
-		}
-		if ( '' === $source ) {
-			$source = RequestedPage::source_url();
-		}
+		$source  = $is_404 ? home_url( '/' . Indexer::NOT_FOUND_PATH . '/' ) : RequestedPage::source_address();
 
 		// The page's read segments from the service's cache, the site's header
 		// and footer included, whatever of them it holds; what this page's own
