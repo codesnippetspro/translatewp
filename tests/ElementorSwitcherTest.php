@@ -132,6 +132,14 @@ foreach ( [ 'editor' => 'edit', 'preview frame' => 'on' ] as $where => $flag ) {
 \Elementor\Plugin::$instance->preview->on  = false;
 assert_same( '<div class="widget">' . SwitcherSurfaces::PLACEHOLDER . '</div>', $classic_html(), 'On the page the classic widget prints the shared placeholder, as before' );
 
+// --- Where Elementor loads its front-end styles (live pages and the editor frame) both switcher widgets keep their content width ---
+wp_register_style( 'elementor-frontend', 'https://example.com/elementor/frontend.css' );
+assert_same( null, $GLOBALS['wp_test_inline_styles']['elementor-frontend'] ?? null, 'Nothing is added before Elementor loads its styles' );
+do_action( 'elementor/frontend/after_enqueue_styles' );
+$style = (string) ( $GLOBALS['wp_test_inline_styles']['elementor-frontend'] ?? '' );
+assert_same( true, false !== strpos( $style, '.elementor-element.elementor-widget-translatewp-language-switcher' ) && false !== strpos( $style, '.elementor-element.elementor-widget-wp-widget-translatewp_language_switcher' ), 'The rule names the native and the classic widget, above Elementor\'s own element rule' );
+assert_same( 1, preg_match( '/\{--flex-shrink:0\}$/', $style ), 'and sets the shrink Elementor reads to 0, so a widget\'s own Layout setting still wins' );
+
 // --- The editor bundle loads only in the editor frame, with the site's real switcher settings ---
 require_once dirname( __DIR__ ) . '/Entities/Scripts/TranslateWP.php';
 require_once dirname( __DIR__ ) . '/Entities/Scripts/ElementorPreview.php';

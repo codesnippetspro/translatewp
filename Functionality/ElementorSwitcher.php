@@ -12,10 +12,21 @@ use TranslateWP\Functionality\Elementor\LanguageSwitcher;
  */
 class ElementorSwitcher {
 
+	/**
+	 * An Elementor container shrinks its widgets below their content; a switcher keeps its own width, up to the container's.
+	 * A widget's own Layout setting is more specific and still applies.
+	 */
+	public const WIDGET_STYLE = '.elementor-element.elementor-widget-translatewp-language-switcher,.elementor-element.elementor-widget-wp-widget-translatewp_language_switcher{--flex-shrink:0}';
+
 	public function __construct( $plugin_name, $plugin_version ) {
 		unset( $plugin_name, $plugin_version );
 
 		add_action( 'elementor/widgets/register', [ $this, 'register_widget' ] );
+		add_action( 'elementor/frontend/after_enqueue_styles', [ $this, 'add_widget_style' ] );
+	}
+
+	public function add_widget_style(): void {
+		wp_add_inline_style( 'elementor-frontend', self::WIDGET_STYLE );
 	}
 
 	public function register_widget( $widgets_manager ): void {
