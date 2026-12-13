@@ -156,6 +156,7 @@ $single    = (int) wp_insert_post( [ 'post_type' => 'post', 'post_title' => 'Hel
 $front     = (int) wp_insert_post( [ 'post_type' => 'page', 'post_title' => 'Home', 'post_status' => 'publish' ] );
 $kinds     = [
 	'single post'                               => [ [ 'request' => 'hello', 'singular' => true, 'queried' => $single, 'permalink' => 'https://example.com/hello/' ], 'https://example.com/hello/' ],
+	'single post reached at another address'    => [ [ 'request' => 'blog/hello', 'singular' => true, 'queried' => $single, 'permalink' => 'https://example.com/hello/' ], 'https://example.com/hello/' ],
 	'static front page'                         => [ [ 'request' => '', 'singular' => true, 'queried' => $front, 'permalink' => 'https://example.com/' ], 'https://example.com/' ],
 	'latest posts on the front page'            => [ [ 'request' => '', 'home' => true ], 'https://example.com/' ],
 	'a later page of the latest posts'          => [ [ 'request' => 'page/3', 'home' => true ], 'https://example.com/page/3/' ],

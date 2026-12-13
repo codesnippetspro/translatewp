@@ -50,13 +50,25 @@ assert_true( 1 === substr_count( $output, 'rel="canonical"' ), 'A translated pag
 assert_true( false !== strpos( $output, 'href="https://example.com/de/about/"' ), 'The one canonical is the per-language URL, got: ' . $output );
 assert_true( false === strpos( $output, 'core-canonical' ), 'Core canonical must not be printed next to the per-language one' );
 
+// --- A page a plugin draws without a post gets its own per-language canonical ---
+$GLOBALS['wp_test_is_singular']       = false;
+$GLOBALS['wp_test_queried_object_id'] = 0;
+$GLOBALS['wp']                        = (object) [ 'request' => 'knowledge-base', 'query_string' => '' ];
+$output = seo_test_capture( [ $seo, 'add_canonical_tag' ] );
+assert_true( '<link rel="canonical" href="https://example.com/de/knowledge-base/" />' . "\n" === $output, 'A translated plugin page canonicalises to itself, got: ' . $output );
+$GLOBALS['wp_test_queried_object_id'] = 42;
+$GLOBALS['wp_test_is_singular']       = true;
+
 // --- Where the per-language canonical does not apply, core's is printed back ---
 $GLOBALS['wp_test_is_singular'] = false;
+$GLOBALS['wp_test_is_search']   = true;
 $output = seo_test_capture( [ $seo, 'add_canonical_tag' ] );
 assert_true( '<link rel="canonical" href="core-canonical" />' . "\n" === $output, 'A page that is not content prints core canonical back, got: ' . $output );
+$GLOBALS['wp_test_is_search']   = false;
 $GLOBALS['wp_test_is_singular'] = true;
 
 wp_test_reset( [ 'languages' => [ 'list' => [] ] ] );
+seo_test_request_language( '' );
 $output = seo_test_capture( [ $seo, 'add_canonical_tag' ] );
 assert_true( '<link rel="canonical" href="core-canonical" />' . "\n" === $output, 'A site with no languages prints core canonical back, got: ' . $output );
 

@@ -110,11 +110,31 @@ slp_listing( '', true, 'cat=3&paged=2' );
 $tags = slp_hreflang( $seo );
 slp_check( 'https://example.com/es/?cat=3&paged=2' === ( $tags['es-ES'] ?? '' ), 'A plain-permalink listing keeps its query variables, got ' . wp_json_encode( $tags ) );
 
-// Pages that are no listing, and the setting that turns the tags off.
+// A page a plugin draws without a post announces its own address in every language,
+// also when the plugin names an unrelated post as the queried object.
+foreach ( [ 0, 42 ] as $queried ) {
+	$seo = slp_reset();
+	$GLOBALS['wp']                        = (object) [ 'request' => 'knowledge-base', 'query_string' => '' ];
+	$GLOBALS['wp_test_queried_object_id'] = $queried;
+	$GLOBALS['wp_test_permalinks'][42]    = 'https://example.com/an-unrelated-post/';
+	$tags = slp_hreflang( $seo );
+	slp_check(
+		[ 'en-US' => 'https://example.com/knowledge-base/', 'es-ES' => 'https://example.com/es/knowledge-base/', 'x-default' => 'https://example.com/knowledge-base/' ] === $tags,
+		"A plugin page (queried object {$queried}) carries its own alternates, got " . wp_json_encode( $tags )
+	);
+}
+
+// Search results, a missing page, and the setting that turns the tags off.
 $seo = slp_reset();
 $GLOBALS['wp']                        = (object) [ 'request' => 'search/dance', 'query_string' => '' ];
 $GLOBALS['wp_test_queried_object_id'] = 0;
+$GLOBALS['wp_test_is_search']         = true;
 slp_check( [] === slp_hreflang( $seo ), 'A search page carries no hreflang' );
+$seo = slp_reset();
+$GLOBALS['wp']                        = (object) [ 'request' => 'no-such-page', 'query_string' => '' ];
+$GLOBALS['wp_test_is_404']            = true;
+slp_check( [] === slp_hreflang( $seo ), 'A missing page carries no hreflang' );
+$GLOBALS['wp_test_is_404'] = false;
 $seo = slp_reset( [ 'output_hreflang' => false ] );
 slp_listing( 'category/news' );
 slp_check( [] === slp_hreflang( $seo ), 'A listing prints no hreflang when the setting is off' );
