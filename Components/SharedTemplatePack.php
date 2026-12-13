@@ -157,6 +157,17 @@ class SharedTemplatePack {
 		return $written;
 	}
 
+	/** The packs written here go with the plugin. */
+	public static function delete_files(): void {
+		$dir = self::dir();
+		foreach ( array_merge( (array) glob( $dir . '/woocommerce-*.mo' ), (array) glob( $dir . '/default-*.mo' ), (array) glob( $dir . '/woocommerce-*.json' ) ) as $file ) {
+			wp_delete_file( (string) $file );
+		}
+		if ( is_dir( $dir ) && [] === array_diff( (array) scandir( $dir ), [ '.', '..' ] ) ) {
+			rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- the folder only this plugin writes.
+		}
+	}
+
 	/** Where a language's built pack of a domain is kept. */
 	public static function file( string $domain, string $code ): string {
 		return self::dir() . '/' . $domain . '-' . $code . '.mo';

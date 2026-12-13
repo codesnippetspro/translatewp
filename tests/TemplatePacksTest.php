@@ -8,11 +8,11 @@ declare(strict_types=1);
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Functionality\TemplatePacks;
 
-require dirname( __DIR__ ) . '/vendor/autoload.php';
-require_once __DIR__ . '/wp-test-stubs.php';
-
 $lang_dir = sys_get_temp_dir() . '/twp-template-packs-' . getmypid();
 define( 'WP_LANG_DIR', $lang_dir );
+
+require dirname( __DIR__ ) . '/vendor/autoload.php';
+require_once __DIR__ . '/wp-test-stubs.php';
 
 $failures = 0;
 function tp_check( bool $condition, string $message ): void {
