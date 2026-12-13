@@ -25,6 +25,7 @@ class IndexQueue {
 	public const NAMING_BATCH_SIZE  = 500;
 	public const KEY_CHUNK          = 2000;
 	public const POST_TYPE = 'twp_index_item';
+	public const REVIVE_COLD_OPTION = 'translatewp_revive_cold_exhausted';
 
 	public const STAGE_EXTRACT = 'extract';
 	public const STAGE_PUSH    = 'push';
@@ -2586,23 +2587,70 @@ class IndexQueue {
 				continue;
 			}
 
-			$payload      = self::decode_payload( (string) get_post_field( 'post_content', $post_id ) );
-			$has_payload  = '' !== trim( $payload );
-			update_post_meta( $post_id, self::META_STAGE, $has_payload ? self::STAGE_PUSH : self::STAGE_EXTRACT );
-			update_post_meta( $post_id, self::META_STATUS, self::STATUS_PENDING );
-			update_post_meta( $post_id, self::META_ATTEMPTS, 0 );
-			$this->clear_hold( $post_id );
-			update_post_meta( $post_id, self::META_FAIL_REASON, '' );
-			delete_post_meta( $post_id, self::META_CLAIMED_AT );
-			delete_post_meta( $post_id, self::META_STARTED_AT );
-			delete_post_meta( $post_id, self::META_DEAD_RETRIES );
-			delete_post_meta( $post_id, self::META_COLD_RETRIES );
-			delete_post_meta( $post_id, self::META_COLD_EXHAUSTED );
-			$this->forget_purpose( $post_id );
+			$this->revive_row( $post_id );
 			$revived++;
 		}
 
 		return $revived;
+	}
+
+	/**
+	 * Gives rows that died under 1.1.x after the warm-cache retries one fresh
+	 * try, once per site, a batch per call: they wait for "Retry failed"
+	 * otherwise. Returns how many were revived.
+	 */
+	public function revive_cold_exhausted( int $limit = 100 ): int {
+		if ( 'pending' !== get_option( self::REVIVE_COLD_OPTION, '' ) ) {
+			return 0;
+		}
+		$ids = get_posts(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => $limit,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- a once-per-site batch.
+				'meta_query'     => [
+					[
+						'key'   => self::META_STATUS,
+						'value' => self::STATUS_DEAD,
+					],
+					[
+						'key'   => self::META_COLD_EXHAUSTED,
+						'value' => '1',
+					],
+				],
+			]
+		);
+		foreach ( $ids as $id ) {
+			$this->revive_row( (int) $id );
+		}
+		if ( count( $ids ) < $limit ) {
+			update_option( self::REVIVE_COLD_OPTION, 'done', false );
+		}
+
+		return count( $ids );
+	}
+
+	/**
+	 * Puts a dead row back in line with its attempts and reason reset: to the
+	 * push stage when it holds its extracted payload, else to the extract stage.
+	 */
+	private function revive_row( int $post_id ): void {
+		$payload     = self::decode_payload( (string) get_post_field( 'post_content', $post_id ) );
+		$has_payload = '' !== trim( $payload );
+		update_post_meta( $post_id, self::META_STAGE, $has_payload ? self::STAGE_PUSH : self::STAGE_EXTRACT );
+		update_post_meta( $post_id, self::META_STATUS, self::STATUS_PENDING );
+		update_post_meta( $post_id, self::META_ATTEMPTS, 0 );
+		$this->clear_hold( $post_id );
+		update_post_meta( $post_id, self::META_FAIL_REASON, '' );
+		delete_post_meta( $post_id, self::META_CLAIMED_AT );
+		delete_post_meta( $post_id, self::META_STARTED_AT );
+		delete_post_meta( $post_id, self::META_DEAD_RETRIES );
+		delete_post_meta( $post_id, self::META_COLD_RETRIES );
+		delete_post_meta( $post_id, self::META_COLD_EXHAUSTED );
+		$this->forget_purpose( $post_id );
 	}
 
 	public function requeue_cold( array $rows, int $max_attempts, string $purpose = '' ): array {
