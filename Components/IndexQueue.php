@@ -2760,8 +2760,43 @@ class IndexQueue {
 		return $jobs;
 	}
 
+	/**
+	 * The rows still waiting on each of these jobs, in one query.
+	 *
+	 * @param string[] $job_ids The jobs.
+	 * @return array<string, int[]> Job id => row ids; a job no row waits on is left out.
+	 */
+	public function rows_of_jobs( array $job_ids ): array {
+		if ( ! $job_ids ) {
+			return [];
+		}
+		$ids = get_posts(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => -1,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- one query for a batch of jobs.
+				'meta_query'     => [
+					[
+						'key'     => self::META_JOB_ID,
+						'value'   => array_values( $job_ids ),
+						'compare' => 'IN',
+					],
+				],
+			]
+		);
+		$rows = [];
+		foreach ( $ids as $id ) {
+			$rows[ $this->job_id( (int) $id ) ][] = (int) $id;
+		}
+
+		return $rows;
+	}
+
 	public function finish_job( string $job_id, string $outcome ): void {
-		foreach ( $this->remembered_jobs()[ $job_id ] ?? [] as $id ) {
+		foreach ( $this->rows_of_jobs( [ $job_id ] )[ $job_id ] ?? [] as $id ) {
 			update_post_meta( $id, self::META_JOB_OUTCOME, $outcome );
 			delete_post_meta( $id, self::META_JOB_ID, $job_id );
 		}
