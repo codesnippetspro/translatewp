@@ -33,6 +33,8 @@ use TranslateWP\Components\TranslationUrl;
  */
 class Indexer {
 	public const JOB_POLL_CURSOR_OPTION = 'translatewp_job_poll_cursor';
+	// Jobs whose outcome one status call reads.
+	public const JOB_STATUS_BATCH = 200;
 	private const TERMINAL_JOB_OUTCOMES = [ 'done', 'cancelled', 'failed', 'expired', 'unknown', 'deferred' ];
 
 
@@ -1044,7 +1046,51 @@ class Indexer {
 	}
 
 	private function read_job_outcome( string $job_id, float $timeout ): string {
-		$status = SiteRequests::get( '/v1/translation/jobs/' . rawurlencode( $job_id ) . '/status', [], $timeout );
+		return $this->apply_job_status( $job_id, SiteRequests::get( '/v1/translation/jobs/' . rawurlencode( $job_id ) . '/status', [], $timeout ) );
+	}
+
+	/**
+	 * What became of each of these jobs, read in one call: a job the service
+	 * does not list is unknown to it, and a failed call leaves them all unavailable.
+	 *
+	 * @param string[] $job_ids At most JOB_STATUS_BATCH jobs.
+	 * @param float    $timeout Seconds the call may take.
+	 * @return array<string, string> Job id => outcome.
+	 */
+	private function read_job_outcomes( array $job_ids, float $timeout ): array {
+		$answer = SiteRequests::post( '/v1/translation/jobs/status', [ 'jobIds' => array_values( $job_ids ) ], $timeout );
+		$error = is_wp_error( $answer ) ? (array) $answer->get_error_data() : [];
+		if ( 404 === (int) ( $error['status'] ?? 0 ) ) {
+			// A service without the batch read answers one job per call.
+			$first = (string) reset( $job_ids );
+
+			return [ $first => $this->read_job_outcome( $first, $timeout ) ] + array_fill_keys( $job_ids, 'unavailable' );
+		}
+		if ( is_wp_error( $answer ) || ! is_array( $answer['jobs'] ?? null ) ) {
+			return array_fill_keys( $job_ids, 'unavailable' );
+		}
+		$listed = [];
+		foreach ( $answer['jobs'] as $status ) {
+			if ( is_array( $status ) && is_string( $status['jobId'] ?? null ) ) {
+				$listed[ $status['jobId'] ] = $status;
+			}
+		}
+		$outcomes = [];
+		foreach ( $job_ids as $job_id ) {
+			$outcomes[ $job_id ] = $this->apply_job_status( $job_id, $listed[ $job_id ] ?? new \WP_Error( 'job_not_found', '', [ 'status' => 404 ] ) );
+		}
+
+		return $outcomes;
+	}
+
+	/**
+	 * Acts on one job's status as the service gave it: pages it handed back go
+	 * back in line, and a finished job lets go of its rows.
+	 *
+	 * @param string          $job_id The job.
+	 * @param array|\WP_Error $status The status answer, or the error reading it.
+	 */
+	private function apply_job_status( string $job_id, $status ): string {
 		if ( is_wp_error( $status ) ) {
 			$data = (array) $status->get_error_data();
 			$state = in_array( (int) ( $data['status'] ?? 0 ), [ 404, 410 ], true ) ? 'unknown' : 'unavailable';
@@ -1076,25 +1122,31 @@ class Indexer {
 		$groups = $this->queue->remembered_jobs();
 		$pending = get_option( \TranslateWP\Components\Migrations::JOB_CLEANUP_OPTION, false );
 		$ids = array_values( array_unique( array_merge( is_array( $pending ) ? $pending : [], array_keys( $groups ) ) ) );
-		$known = [];
 		$last = array_search( get_option( self::JOB_POLL_CURSOR_OPTION, '' ), $ids, true );
 		$job_count = count( $ids );
 		$start = false === $last ? 0 : ( $last + 1 ) % max( 1, $job_count );
+		$due = [];
 		for ( $offset = 0; $offset < $job_count; ++$offset ) {
 			$id = $ids[ ( $start + $offset ) % $job_count ];
-			if ( ! isset( $groups[ $id ] ) ) {
-				$pending = is_array( $pending ) ? array_values( array_diff( $pending, [ $id ] ) ) : $pending;
-				continue;
+			if ( isset( $groups[ $id ] ) ) {
+				$due[] = $id;
+			} elseif ( is_array( $pending ) ) {
+				$pending = array_values( array_diff( $pending, [ $id ] ) );
 			}
+		}
+		$known = [];
+		foreach ( array_chunk( $due, self::JOB_STATUS_BATCH ) as $batch ) {
 			$timeout = $budget->claim_status_timeout();
 			if ( $timeout <= 0 ) {
 				break;
 			}
-			$known[ $id ] = $this->read_job_outcome( $id, $timeout );
-			update_option( self::JOB_POLL_CURSOR_OPTION, $id, false );
-			if ( 'unavailable' !== $known[ $id ] && is_array( $pending ) ) {
-				$pending = array_values( array_diff( $pending, [ $id ] ) );
+			foreach ( $this->read_job_outcomes( $batch, $timeout ) as $id => $outcome ) {
+				$known[ $id ] = $outcome;
+				if ( 'unavailable' !== $outcome && is_array( $pending ) ) {
+					$pending = array_values( array_diff( $pending, [ $id ] ) );
+				}
 			}
+			update_option( self::JOB_POLL_CURSOR_OPTION, (string) end( $batch ), false );
 		}
 		if ( is_array( $pending ) ) {
 			update_option( \TranslateWP\Components\Migrations::JOB_CLEANUP_OPTION, $pending, false );
