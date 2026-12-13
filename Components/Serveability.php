@@ -39,9 +39,16 @@ class Serveability {
 		);
 	}
 
-	/** Drops the profile of a page read elsewhere, so an older reading never judges it. */
+	/** Drops the profile of a page read elsewhere and the judgements made from it, so an older reading never judges or withdraws it. */
 	public static function forget_profile( int $read_row_id ): void {
 		delete_post_meta( $read_row_id, self::PROFILE_META );
+		$queue = new IndexQueue();
+		$page  = $queue->row_identity( $read_row_id );
+		$keys  = array_map( static fn ( string $locale ): string => IndexQueue::row_key( $page['object_type'], $page['object_id'], $locale ), TranslationProxySettings::target_languages() );
+		foreach ( $queue->rows_by_keys( $keys ) as $push ) {
+			delete_post_meta( (int) $push['id'], self::WITHDRAWN_META );
+			delete_post_meta( (int) $push['id'], self::CHECKED_META );
+		}
 	}
 
 	/** The stored profile of a read row; null when there is none of this version. */
@@ -91,19 +98,24 @@ class Serveability {
 				update_option( self::CURSOR_OPTION, $cursor, false );
 				return $judged;
 			}
-			$cursor  = (int) $row['id'];
-			$profile = self::profile( $cursor );
-			if ( null === $profile || $row['object_id'] <= 0 ) {
-				continue;
-			}
-			$keys   = array_map( static fn ( string $locale ): string => IndexQueue::row_key( $row['object_type'], $row['object_id'], $locale ), $locales );
-			$pushes = $queue->rows_by_keys( $keys );
-			foreach ( $locales as $index => $locale ) {
-				$push = $pushes[ $keys[ $index ] ] ?? null;
-				if ( null !== $push && self::due( $push['id'], $profile, (int) $push['updated_at'] ) ) {
+			$profile = self::profile( (int) $row['id'] );
+			if ( null !== $profile && $row['object_id'] > 0 ) {
+				$keys   = array_map( static fn ( string $locale ): string => IndexQueue::row_key( $row['object_type'], $row['object_id'], $locale ), $locales );
+				$pushes = $queue->rows_by_keys( $keys );
+				foreach ( $locales as $index => $locale ) {
+					$push = $pushes[ $keys[ $index ] ] ?? null;
+					if ( null === $push || ! self::due( $push['id'], $profile, (int) $push['updated_at'] ) ) {
+						continue;
+					}
+					// The page is taken up again next pass; the languages judged so far are not due then.
+					if ( $budget->remaining_seconds() <= 0 ) {
+						update_option( self::CURSOR_OPTION, $cursor, false );
+						return $judged;
+					}
 					$judged += self::judge( $push['id'], $row['object_id'], $locale, $profile, $lookup ) ? 1 : 0;
 				}
 			}
+			$cursor = (int) $row['id'];
 		}
 		update_option( self::CURSOR_OPTION, count( $rows ) < self::PAGES_PER_PASS ? 0 : $cursor, false );
 

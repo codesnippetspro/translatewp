@@ -194,6 +194,44 @@ sv_check( '' === get_post_meta( $push['de'], Serveability::WITHDRAWN_META, true 
 $reconcile->run();
 sv_check( '' !== get_post_meta( $push['de'], Serveability::WITHDRAWN_META, true ), 'the scheduled readiness pass records the verdict of the row it marked translated, before the walk' );
 
+// A browser reading of the page drops its profile and the withdrawals judged from it: the page is listed again
+// and stays listed when its language is translated, until the engine reads it again. A refused submission keeps both.
+[ $page, $read, $push ] = sv_site();
+FillCursor::observe( SV_FILL );
+Serveability::refresh( new ReadinessBudget( 30 ), [], sv_lookup() );
+$objects = [ [ 'page', $page, (string) get_post_field( 'post_modified_gmt', $page ) ] ];
+sv_check( [ $page => [ 'de' ] ] === Serveability::withdrawn( $objects, [ 'fr', 'de' ] ), 'the page starts withdrawn in German' );
+$queue    = new IndexQueue();
+$indexer  = new Indexer( 'translatewp', TRANSLATEWP_VERSION, $queue, null, false );
+$browser  = [ [ 'groupId' => 'browser', 'markerPayload' => '⟪item_0001⟫Fresh browser reading', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ];
+$refused  = $indexer->submit_extraction( $read, $browser, true );
+sv_check( false === $refused && null !== Serveability::profile( $read ), 'a submission for a row not claimed for reading is refused and keeps the profile' );
+sv_check( [ $page => [ 'de' ] ] === Serveability::withdrawn( $objects, [ 'fr', 'de' ] ), 'a refused submission keeps the withdrawal' );
+$queue->reread_rows( [ $read ], '' );
+$queue->claim_rows( [ $read ], IndexQueue::STAGE_EXTRACT );
+sv_check( $indexer->submit_extraction( $read, $browser, true ) && null === Serveability::profile( $read ), 'the browser reading is stored and drops the profile' );
+sv_check( [] === Serveability::withdrawn( $objects, [ 'fr', 'de' ] ), 'the browser reading lists the page again in German' );
+Serveability::refresh( new ReadinessBudget( 30 ), [ $push['de'] ], static fn ( string $locale, array $hashes ): array => array_fill_keys( $hashes, '⟪item_0001⟫Translated' ) );
+sv_check( [] === Serveability::withdrawn( $objects, [ 'fr', 'de' ] ), 'German stays listed when it is translated' );
+
+// A lookup that spends the pass's time ends the pass before the next language; the next pass takes the page up again.
+[ $page, $read, $push ] = sv_site();
+FillCursor::observe( SV_FILL );
+$now    = 0.0;
+$calls  = [];
+$lookup = sv_lookup();
+$timed  = static function ( string $locale, array $hashes ) use ( &$now, &$calls, $lookup ) {
+	$calls[] = $locale;
+	$now    += 2.0;
+	return $lookup( $locale, $hashes );
+};
+Serveability::refresh( new ReadinessBudget( 1.0, static function () use ( &$now ): float { return $now; } ), [], $timed );
+sv_check( 1 === count( $calls ), 'no lookup starts after the pass\'s time is spent, got ' . wp_json_encode( $calls ) );
+sv_check( (int) get_option( Serveability::CURSOR_OPTION, 0 ) < $read, 'the walk stays before the unfinished page' );
+Serveability::refresh( new ReadinessBudget( 30 ), [], $timed );
+sv_check( 2 === count( $calls ) && $calls[0] !== $calls[1], 'the next pass judges only the language left, got ' . wp_json_encode( $calls ) );
+sv_check( [ $page => [ 'de' ] ] === Serveability::withdrawn( [ [ 'page', $page, (string) get_post_field( 'post_modified_gmt', $page ) ] ], [ 'fr', 'de' ] ), 'both languages end up judged' );
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "ServeabilityVerdictTest failed with $failures assertion(s)\n" );
 	exit( 1 );
