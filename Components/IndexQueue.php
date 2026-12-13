@@ -2795,11 +2795,26 @@ class IndexQueue {
 		return $rows;
 	}
 
-	public function finish_job( string $job_id, string $outcome ): void {
-		foreach ( $this->rows_of_jobs( [ $job_id ] )[ $job_id ] ?? [] as $id ) {
-			update_post_meta( $id, self::META_JOB_OUTCOME, $outcome );
-			delete_post_meta( $id, self::META_JOB_ID, $job_id );
+	/**
+	 * Lets the job's rows go with its outcome: only a row that still waits on
+	 * this job at that moment is changed, so a row since given to another job
+	 * stays with it. Returns the rows it let go.
+	 *
+	 * @param string     $job_id  The job.
+	 * @param string     $outcome What became of it.
+	 * @param int[]|null $rows    The job's rows as last looked up, or null to look them up.
+	 * @return int[]
+	 */
+	public function finish_job( string $job_id, string $outcome, ?array $rows = null ): array {
+		$finished = [];
+		foreach ( $rows ?? ( $this->rows_of_jobs( [ $job_id ] )[ $job_id ] ?? [] ) as $id ) {
+			if ( delete_post_meta( (int) $id, self::META_JOB_ID, $job_id ) ) {
+				update_post_meta( (int) $id, self::META_JOB_OUTCOME, $outcome );
+				$finished[] = (int) $id;
+			}
 		}
+
+		return $finished;
 	}
 
 	public function job_outcome( int $id ): string {

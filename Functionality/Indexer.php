@@ -1094,14 +1094,17 @@ class Indexer {
 	 * Acts on one job's status as the service gave it: pages it handed back go
 	 * back in line, and a finished job lets go of its rows.
 	 *
-	 * A job's rows are acted on once: an answer for a job no row waits on any
-	 * more (another pass applied it) changes nothing.
+	 * A job's rows are acted on once: only the rows this answer lets go of the
+	 * job are put back in line, so an answer another pass already applied, or
+	 * a row since given to another job, changes nothing.
 	 *
 	 * @param string          $job_id The job.
 	 * @param array|\WP_Error $status The status answer, or the error reading it.
 	 * @param int[]           $rows   The rows still waiting on the job.
 	 */
 	private function apply_job_status( string $job_id, $status, array $rows ): string {
+		$failure = [];
+		$own_key = false;
 		if ( is_wp_error( $status ) ) {
 			$data = (array) $status->get_error_data();
 			$state = in_array( (int) ( $data['status'] ?? 0 ), [ 404, 410 ], true ) ? 'unknown' : 'unavailable';
@@ -1115,18 +1118,16 @@ class Indexer {
 				// Groups the service held back past the life of the job are not translated and not failed: their pages go back in line.
 				$state = 'deferred';
 			}
-			if ( 'deferred' === $state && $rows ) {
-				$this->requeue_deferred_job(
-					$rows,
-					self::hold_seconds( $failure['retryAfterSeconds'] ?? null ),
-					sanitize_key( (string) ( $own_key ? $failure['code'] : ( $failure['reason'] ?? '' ) ) ),
-					$own_key ? [] : self::held_pages( $failure ),
-					self::OWN_KEY_RATE_LIMITED === (string) $failure['code'] ? sanitize_key( (string) ( $failure['reason'] ?? '' ) ) : ''
-				);
-			}
 		}
-		if ( $rows && in_array( $state, self::TERMINAL_JOB_OUTCOMES, true ) ) {
-			$this->queue->finish_job( $job_id, $state );
+		$finished = $rows && in_array( $state, self::TERMINAL_JOB_OUTCOMES, true ) ? $this->queue->finish_job( $job_id, $state, $rows ) : [];
+		if ( 'deferred' === $state && $finished ) {
+			$this->requeue_deferred_job(
+				$finished,
+				self::hold_seconds( $failure['retryAfterSeconds'] ?? null ),
+				sanitize_key( (string) ( $own_key ? $failure['code'] : ( $failure['reason'] ?? '' ) ) ),
+				$own_key ? [] : self::held_pages( $failure ),
+				self::OWN_KEY_RATE_LIMITED === (string) $failure['code'] ? sanitize_key( (string) ( $failure['reason'] ?? '' ) ) : ''
+			);
 		}
 		return $state;
 	}
