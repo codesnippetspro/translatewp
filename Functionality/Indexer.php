@@ -79,7 +79,7 @@ class Indexer {
 	private const SLOW_JOB_REASON          = 'deadline_after_job';
 	public const SERVICE_DEFERRAL_CODE     = 'background_deferred';
 	// The service holds work on the site's own provider key while the key cannot be used.
-	public const OWN_KEY_HOLD_CODES        = [ 'byok_invalid_key', 'byok_model_unavailable', 'byok_rate_limited' ];
+	public const OWN_KEY_HOLD_CODES        = [ 'byok_invalid_key', 'byok_model_unavailable', 'byok_rate_limited', 'byok_daily_limit' ];
 	public const OWN_KEY_RATE_LIMITED      = 'byok_rate_limited';
 	private const HOLD_MIN_SECONDS         = 60;
 	private const HOLD_MAX_SECONDS         = 90000;

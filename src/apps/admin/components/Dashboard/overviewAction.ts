@@ -25,7 +25,7 @@ export type OverviewLanguageStatus = {
 
 export type ProviderWait = { reason: string; locales: string[]; until?: number; provider?: string };
 
-const PROVIDER_WAIT_REASONS = ['byok_invalid_key', 'byok_model_unavailable', 'byok_rate_limited'];
+const PROVIDER_WAIT_REASONS = ['byok_invalid_key', 'byok_model_unavailable', 'byok_rate_limited', 'byok_daily_limit'];
 
 const rateLimitWait = (wait: ProviderWait, languages: OverviewLanguageStatus[]): ProviderWait =>
 {

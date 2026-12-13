@@ -39,7 +39,7 @@ class Migrations {
 		$stored = (string) get_option( self::VERSION_OPTION, '' );
 
 		self::seed_job_cleanup_once();
-		self::mark_cold_exhausted_revival_once();
+		self::mark_cold_exhausted_revival_once( '' === $stored );
 		self::backfill_translated_marks();
 		if ( '' === $stored ) {
 			update_option( self::LEXICON_PRIVATE_CACHE_PURGED_OPTION, time(), true );
@@ -68,10 +68,10 @@ class Migrations {
 		update_option( self::JOB_CLEANUP_OPTION, array_keys( ( new IndexQueue() )->remembered_jobs() ), false );
 	}
 
-	/** Schedules the one fresh try for rows that died under 1.1.x after the warm-cache retries; the readiness pass does it. */
-	private static function mark_cold_exhausted_revival_once(): void {
+	/** Schedules the one fresh try for rows that died under 1.1.x after the warm-cache retries; the readiness pass does it. A fresh install has none. */
+	private static function mark_cold_exhausted_revival_once( bool $fresh_install ): void {
 		if ( false === get_option( IndexQueue::REVIVE_COLD_OPTION, false ) ) {
-			update_option( IndexQueue::REVIVE_COLD_OPTION, 'pending', false );
+			update_option( IndexQueue::REVIVE_COLD_OPTION, $fresh_install ? 'done' : 'pending', false );
 		}
 	}
 

@@ -320,7 +320,7 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                                 <span className="text-sm text-translatewp-muted">
                                     {wait.reason === 'byok_rate_limited'
                                         ? rateLimitSentence(wait)
-                                        : wait.reason === 'byok_model_unavailable'
+                                        : wait.reason === 'byok_model_unavailable' || wait.reason === 'byok_daily_limit'
                                             ? indexFailureReason(wait.reason)
                                             : __('Your provider rejected the API key. Check the key; the waiting pages continue on their own.', 'translate')}
                                 </span>

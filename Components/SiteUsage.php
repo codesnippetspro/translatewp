@@ -110,6 +110,7 @@ class SiteUsage {
 		return [
 			'available'         => true,
 			'tokensToday'       => $tokens_today,
+			'ownKeyTokensToday' => max( 0, (int) ( $response['ownKeyTokensToday'] ?? 0 ) ),
 			'tokensThisMonth'   => $tokens_month,
 			'storedSegments'    => max( 0, (int) ( $response['storedSegments'] ?? 0 ) ),
 			'translationItemsThisMonth' => max( 0, (int) ( $response['translationItemsThisMonth'] ?? 0 ) ),
@@ -125,6 +126,7 @@ class SiteUsage {
 		return [
 			'available'         => false,
 			'tokensToday'       => 0,
+			'ownKeyTokensToday' => 0,
 			'tokensThisMonth'   => 0,
 			'storedSegments'    => 0,
 			'translationItemsThisMonth' => 0,

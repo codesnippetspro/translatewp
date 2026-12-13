@@ -176,6 +176,13 @@ describe('resolveOverviewAction, one next action per state', () =>
         ] });
     });
 
+    it('the daily limit on the own key is a wait for the provider too', () =>
+    {
+        expect(resolveOverviewAction({ ...base, languages: [lang('de', { total: 10, readyTotal: 10, heldReasons: ['byok_daily_limit'] })] })).toEqual({ kind: 'providerWait', waits: [
+            { reason: 'byok_daily_limit', locales: ['de'] },
+        ] });
+    });
+
     it('offers Try again when the status failed to load', () =>
     {
         expect(resolveOverviewAction({ ...base, statusFailed: true, changedPages: 5 }).kind).toBe('retry');

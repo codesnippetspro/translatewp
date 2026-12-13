@@ -447,6 +447,13 @@ bd_check( ! isset( ( new Indexer( '', '', $queue, null, false ) )->status()['lan
 $queue->hold_row( $held[0], time() + 900, 'byok_invalid_key', 10 );
 bd_check( [ '' ] === bd_providers( [ $held[0] ] ), 'a later hold of another kind leaves no provider behind' );
 
+// --- The site's own daily limit reached: the rows wait uncharged until the time the service named (00:00 UTC) ---
+$queue = bd_site();
+$ids   = bd_rows( $queue, 2, 'background_refresh', 470 );
+$GLOBALS['wp_test_translation_job_responses'] = [ bd_own_key_hold( 'byok_daily_limit', 5400 ) ];
+$result = ( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
+bd_check( 0 === $result['failed'] && 0 === bd_attempts( $ids ) && array_fill( 0, 2, 'byok_daily_limit@later' ) === bd_holds( $ids ), 'the daily limit on the own key holds the rows uncharged until it resets: ' . wp_json_encode( bd_holds( $ids ) ) );
+
 $queue = bd_site();
 $pair  = bd_rows( $queue, 2, 'background_refresh', 465 );
 $queue->hold_row( $pair[0], time() - 10, 'byok_rate_limited', 10, 'openai' );
