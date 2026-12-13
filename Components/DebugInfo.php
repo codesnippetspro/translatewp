@@ -93,7 +93,7 @@ class DebugInfo {
 
 	private static function listing(): array {
 		$section = [
-			'Fill'                 => FillCursor::on() ? 'on since ' . gmdate( 'Y-m-d H:i', FillCursor::on_since() ) . ' UTC' : 'off',
+			'Fill'                 => FillCursor::on() ? 'on since ' . gmdate( 'Y-m-d H:i', FillCursor::on_since() ) . ' UTC' : 'off: ' . FillCursor::off_reason(),
 			'Pro filters sitemaps' => (bool) apply_filters( 'translatewp_sitemaps_follow_listing', false ),
 		];
 		$counts  = Serveability::counts();

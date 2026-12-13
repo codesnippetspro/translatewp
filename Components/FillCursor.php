@@ -56,16 +56,18 @@ class FillCursor {
 	}
 
 	public static function on(): bool {
-		if ( null === self::settings() ) {
-			return false;
-		}
-		foreach ( Indexer::target_languages( null ) as $language ) {
-			if ( QuotaHandoff::providers_for( (string) $language ) ) {
-				return false;
-			}
-		}
+		return '' === self::off_reason();
+	}
 
-		return true;
+	/** Why fill is off, in the admin's words; empty while it is on. */
+	public static function off_reason(): string {
+		if ( null === self::settings() ) {
+			return 'not offered by the service';
+		}
+		$languages = Indexer::target_languages( null );
+		$own       = count( array_filter( $languages, static fn ( $language ): bool => [] !== QuotaHandoff::providers_for( (string) $language ) ) );
+
+		return $own > 0 ? sprintf( 'own AI key on %d of %d languages', $own, count( $languages ) ) : '';
 	}
 
 	public static function holds_completion( IndexQueue $queue, string $language, array $count ): bool {
