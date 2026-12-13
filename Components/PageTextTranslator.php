@@ -47,6 +47,79 @@ class PageTextTranslator {
 	 * @return array{html: string, translated: int, missing: int, missing_texts: string[], characters: int, missing_characters: int, heading_missing: bool}
 	 */
 	public static function translate( string $html, array $map, array $attributes = self::TRANSLATED_ATTRIBUTES, array $meta = self::TRANSLATED_META ): array {
+		$walk = self::walk( $html, self::normalize( $map ), $attributes, $meta );
+
+		return [ 'html' => $walk['html'] ] + self::coverage( $walk['profile'], $map );
+	}
+
+	/**
+	 * The text of a page as the counts read it, without the text itself: one entry
+	 * per counted text in page order, a key, its length and whether it is in the
+	 * main heading; the <title> keeps its text, which is looked up in parts.
+	 *
+	 * @return array<int,array{k?:string,l?:int,h?:bool,t?:string}>
+	 */
+	public static function profile( string $html ): array {
+		return array_map( static fn ( array $entry ): array => array_diff_key( $entry, [ 'x' => true ] ), self::walk( $html, null, [], [] )['profile'] );
+	}
+
+	/**
+	 * What a page's text covers with a map, counted from its profile exactly as
+	 * translate() counts it.
+	 *
+	 * @param array $profile The page's profile; an entry may also carry its text as `x`.
+	 * @param array $map     Source text => translated text.
+	 * @return array{translated: int, missing: int, missing_texts: string[], characters: int, missing_characters: int, heading_missing: bool}
+	 */
+	public static function coverage( array $profile, array $map ): array {
+		$normalized = self::normalize( $map );
+		$known      = [];
+		foreach ( array_keys( $normalized ) as $source ) {
+			$known[ md5( (string) $source ) ] = true;
+		}
+		self::$site_name = PlainText::site_name();
+		$translated      = 0;
+		$missing         = 0;
+		$unknown         = [];
+		$characters      = 0;
+		$gap_chars       = 0;
+		$heading         = false;
+
+		foreach ( $profile as $entry ) {
+			if ( isset( $entry['t'] ) ) {
+				$translated += null === self::title_translation( (string) $entry['t'], $normalized ) ? 0 : 1;
+				continue;
+			}
+			$length      = (int) ( $entry['l'] ?? 0 );
+			$characters += $length;
+			if ( isset( $known[ (string) ( $entry['k'] ?? '' ) ] ) ) {
+				++$translated;
+				continue;
+			}
+			++$missing;
+			$gap_chars += $length;
+			$heading    = $heading || ! empty( $entry['h'] );
+			if ( isset( $entry['x'] ) ) {
+				$unknown[] = (string) $entry['x'];
+			}
+		}
+
+		return [
+			'translated'         => $translated,
+			'missing'            => $missing,
+			// The texts with no translation, for a site owner asking why a
+			// crawler was not served the translation.
+			'missing_texts'      => array_values( array_unique( $unknown ) ),
+			// The text of the page in characters, what part of it has no
+			// translation, and whether the main heading is among it.
+			'characters'         => $characters,
+			'missing_characters' => $gap_chars,
+			'heading_missing'    => $heading,
+		];
+	}
+
+	/** Source text => translation, keyed as the page text is looked up. */
+	private static function normalize( array $map ): array {
 		$normalized = [];
 		foreach ( $map as $source => $translation ) {
 			if ( PlainText::has_letters( (string) $source ) ) {
@@ -54,20 +127,25 @@ class PageTextTranslator {
 			}
 		}
 
+		return $normalized;
+	}
+
+	/**
+	 * Reads the page once: with a map it swaps in the translations it knows; with
+	 * none it leaves the page as it is. Either way it lists the counted text.
+	 *
+	 * @return array{html: string, profile: array<int,array<string,mixed>>}
+	 */
+	private static function walk( string $html, ?array $normalized, array $attributes, array $meta ): array {
 		self::$site_name = PlainText::site_name();
-		$tokens     = preg_split( self::TOKEN, $html, -1, PREG_SPLIT_DELIM_CAPTURE );
-		$tokens     = is_array( $tokens ) ? $tokens : [ $html ];
-		$output     = '';
-		$translated = 0;
-		$missing    = 0;
-		$unknown    = [];
-		$characters = 0;
-		$gap_chars  = 0;
-		$heading    = false;
-		$open       = [];
-		$skip_from  = null;
-		$hide_from  = null;
-		$in_title   = false;
+		$tokens    = preg_split( self::TOKEN, $html, -1, PREG_SPLIT_DELIM_CAPTURE );
+		$tokens    = is_array( $tokens ) ? $tokens : [ $html ];
+		$output    = '';
+		$profile   = [];
+		$open      = [];
+		$skip_from = null;
+		$hide_from = null;
+		$in_title  = false;
 
 		foreach ( $tokens as $index => $token ) {
 			// Odd positions are the captured tags and comments.
@@ -75,7 +153,7 @@ class PageTextTranslator {
 				$opted_out = null !== $skip_from;
 				self::track( $token, $open, $skip_from, $hide_from, $in_title );
 				// An element that opts out covers its own attributes too.
-				$output .= ( $opted_out || ( null !== $skip_from && self::opts_out( $token ) ) )
+				$output .= ( null === $normalized || $opted_out || ( null !== $skip_from && self::opts_out( $token ) ) )
 					? $token
 					: self::translate_meta_content( self::translate_attributes( $token, $normalized, $attributes ), $normalized, $meta );
 				continue;
@@ -86,42 +164,29 @@ class PageTextTranslator {
 				continue;
 			}
 
-			$replacement = $in_title ? self::translate_title( $token, $normalized ) : self::translate_text( $token, $normalized );
+			$replacement = null === $normalized ? null : ( $in_title ? self::translate_title( $token, $normalized ) : self::translate_text( $token, $normalized ) );
+			$output     .= $replacement ?? $token;
 			if ( null !== $hide_from ) {
-				$output .= $replacement ?? $token;
 				continue;
 			}
 
-			$length = mb_strlen( PlainText::collapse( html_entity_decode( $token, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
-			if ( null === $replacement ) {
-				$output .= $token;
-				if ( ! $in_title ) {
-					++$missing;
-					$unknown[]   = PlainText::collapse( $token );
-					$characters += $length;
-					$gap_chars  += $length;
-					$heading     = $heading || in_array( 'h1', $open, true );
-				}
+			$decoded = html_entity_decode( $token, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			if ( $in_title ) {
+				$profile[] = [ 't' => $decoded ];
 				continue;
 			}
-
-			$output .= $replacement;
-			++$translated;
-			$characters += $in_title ? 0 : $length;
+			$key       = PlainText::collapse( $decoded );
+			$profile[] = [
+				'k' => md5( $key ),
+				'l' => mb_strlen( $key ),
+				'h' => in_array( 'h1', $open, true ),
+				'x' => PlainText::collapse( $token ),
+			];
 		}
 
 		return [
-			'html'       => $output,
-			'translated' => $translated,
-			'missing'    => $missing,
-			// The texts with no translation, for a site owner asking why a
-			// crawler was not served the translation.
-			'missing_texts' => array_values( array_unique( $unknown ) ),
-			// The text of the page in characters, what part of it has no
-			// translation, and whether the main heading is among it.
-			'characters'         => $characters,
-			'missing_characters' => $gap_chars,
-			'heading_missing'    => $heading,
+			'html'    => $output,
+			'profile' => $profile,
 		];
 	}
 

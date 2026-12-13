@@ -12,6 +12,7 @@ use TranslateWP\Components\EngineLock;
 use TranslateWP\Components\EngineStep;
 use TranslateWP\Components\EngineSwitch;
 use TranslateWP\Components\IndexQueue;
+use TranslateWP\Components\Serveability;
 
 require dirname( __DIR__ ) . '/vendor/autoload.php';
 require_once __DIR__ . '/wp-test-stubs.php';
@@ -787,6 +788,30 @@ check( count( $creates ) <= IndexQueue::MAX_ATTEMPTS * ( 1 + \TranslateWP\Functi
 check( max( array_count_values( $same_time ) ) <= 2, 'and never twice in a row at the same time: each failed try is followed by a wait' );
 $report[] = sprintf( 'no purpose echo (real hand-off and push): %d steps, %d batches sent, last answer %s', count( $states ), count( $batches ), end( $states ) );
 unset( $GLOBALS['wp_test_job_purpose_not_echoed'] );
+
+// --- A page the engine reads keeps the profile of its text on its read row; a refused hand-off keeps none; a browser reading drops it ---
+$w = new World( 30 );
+DemandReads::$queue = new IndexQueue();
+$page = static fn( int $id ): array => [ 'pages' => [ [ 'url' => 'https://example.com/p' . $id . '/', 'html' => '<html><head><title>Page ' . $id . '</title></head><body><h1>Heading of page ' . $id . '</h1><p>Some words of page ' . $id . '.</p></body></html>' ] ] ];
+DemandReads::note( 9 );
+EngineStep::run( [], null, static fn( bool $count = false ): array => [ 0, 0 ] );
+EngineStep::run( $page( 9 ), null, static fn( bool $count = false ): array => [ 0, 0 ] );
+$row     = (int) ( new IndexQueue() )->read_row_id( 'post', 9 );
+$profile = $row > 0 ? Serveability::profile( $row ) : null;
+check( null !== $profile && 3 === count( $profile['entries'] ) && [ 't' => 'Page 9' ] === $profile['entries'][0] && true === $profile['entries'][1]['h'] && 32 === strlen( $profile['entries'][2]['k'] ) && is_string( $profile['modified'] ) && $profile['read_at'] > 0, 'a page the engine read keeps its profile on its read row: ' . wp_json_encode( $profile ) );
+DemandReads::note( 10 );
+EngineStep::run( [], null, static fn( bool $count = false ): array => [ 0, 0 ] );
+EngineStep::run( $page( 10 ), static fn(): bool => false, static fn( bool $count = false ): array => [ 0, 0 ] );
+$refused = ( new IndexQueue() )->read_row_id( 'post', 10 );
+check( null === $refused || null === Serveability::profile( $refused ), 'a hand-off that was refused keeps no profile' );
+$queue = new IndexQueue();
+$queue->reread_rows( [ $row ], '' );
+check( null !== Serveability::profile( $row ), 'a page queued to be read again keeps its profile until the new reading lands' );
+$queue->claim_rows( [ $row ], IndexQueue::STAGE_EXTRACT );
+( new \TranslateWP\Functionality\Indexer( '', '', $queue, null, false ) )->submit_extraction( $row, [ [ 'groupId' => 'b9', 'markerPayload' => '⟪item_0001⟫Read in a browser', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ], true );
+check( null === Serveability::profile( $row ), 'a page then read in a browser has no profile, so an older reading never judges it' );
+update_post_meta( $row, Serveability::PROFILE_META, [ 'v' => 0, 'read_at' => 1, 'modified' => '', 'entries' => [] ] );
+check( null === Serveability::profile( $row ), 'a profile of another format is not read' );
 
 echo implode( "\n", $report ), "\n";
 if ( $failures > 0 ) {

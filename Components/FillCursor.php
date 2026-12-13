@@ -22,6 +22,7 @@ class FillCursor {
 			if ( null !== $state['settings'] ) {
 				$state['settings'] = null;
 				self::save( $state );
+				ActionLog::record( 'Search listing: fill is off, so every translated page is listed again.' );
 				self::forget_reads();
 			}
 			return;
@@ -36,9 +37,18 @@ class FillCursor {
 			'finished_counts_failed' => true === ( $fill['finishedCountsFailed'] ?? true ),
 		];
 		if ( $settings !== $state['settings'] ) {
+			if ( null === $state['settings'] ) {
+				$state['on_since'] = time();
+				ActionLog::record( 'Search listing: fill is on, so sitemaps and hreflang list a page in a language only once a crawler is served it translated.' );
+			}
 			$state['settings'] = $settings;
 			self::save( $state );
 		}
+	}
+
+	/** When fill last went on, in Unix seconds; 0 when it never has. */
+	public static function on_since(): int {
+		return self::state()['on_since'];
 	}
 
 	public static function settings(): ?array {
@@ -315,6 +325,7 @@ class FillCursor {
 		return [
 			'settings' => is_array( $state['settings'] ?? null ) ? $state['settings'] : null,
 			'pass'     => is_array( $state['pass'] ?? null ) ? $state['pass'] : null,
+			'on_since' => (int) ( $state['on_since'] ?? 0 ),
 		];
 	}
 

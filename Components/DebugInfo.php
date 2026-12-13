@@ -78,6 +78,7 @@ class DebugInfo {
 				'WP_DEBUG'         => defined( 'WP_DEBUG' ) && WP_DEBUG,
 				'Timezone'         => wp_timezone_string(),
 			],
+			'Search listing' => self::listing(),
 			'Server'      => [
 				'PHP'              => PHP_VERSION,
 				'Database'         => isset( $wpdb ) && method_exists( $wpdb, 'db_version' ) ? (string) $wpdb->db_version() : '',
@@ -88,6 +89,23 @@ class DebugInfo {
 				'Loopback'         => self::loopback_state(),
 			],
 		];
+	}
+
+	private static function listing(): array {
+		$section = [
+			'Fill'                 => FillCursor::on() ? 'on since ' . gmdate( 'Y-m-d H:i', FillCursor::on_since() ) . ' UTC' : 'off',
+			'Pro filters sitemaps' => (bool) apply_filters( 'translatewp_sitemaps_follow_listing', false ),
+		];
+		$counts  = Serveability::counts();
+		if ( null === $counts ) {
+			return $section;
+		}
+		$section['Counted'] = sprintf( '%s UTC, %d published pages', gmdate( 'Y-m-d H:i', $counts['at'] ), $counts['pages'] );
+		foreach ( $counts['languages'] as $locale => $language ) {
+			$section[ (string) $locale ] = sprintf( 'listed %d, withdrawn %d, not yet judged %d', $language['listed'], $language['withdrawn'], $language['unknown'] );
+		}
+
+		return $section;
 	}
 
 	private static function active_plugins(): array {

@@ -23,6 +23,7 @@ class IndexQueue {
 	public const ROW_KEYS_DONE      = '2';
 	public const ROW_KEYS_CURSOR    = 'translatewp_queue_keys_cursor';
 	public const NAMING_BATCH_SIZE  = 500;
+	public const KEY_CHUNK          = 2000;
 	public const POST_TYPE = 'twp_index_item';
 
 	public const STAGE_EXTRACT = 'extract';
@@ -1641,6 +1642,66 @@ class IndexQueue {
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * One meta value of the rows named by $keys, read in chunks so the IN list stays bounded.
+	 *
+	 * @param string[] $keys     Row keys (see row_key()).
+	 * @param string   $meta_key The meta to read.
+	 * @return array<string,string> Row key => value, for the rows that carry the meta.
+	 */
+	public function meta_by_keys( array $keys, string $meta_key ): array {
+		global $wpdb;
+
+		$values = [];
+		foreach ( array_chunk( array_values( array_unique( array_map( 'strval', $keys ) ) ), self::KEY_CHUNK ) as $chunk ) {
+			$in = implode( ', ', array_fill( 0, count( $chunk ), '%s' ) );
+			// The clause holds only placeholders.
+			// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+			$found = (array) $wpdb->get_results( $wpdb->prepare( "SELECT p.post_name, m.meta_value FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = %s WHERE p.post_type = %s AND p.post_name IN ( {$in} )", array_merge( [ $meta_key, self::POST_TYPE ], $chunk ) ), ARRAY_A );
+			foreach ( $found as $row ) {
+				$values[ (string) $row['post_name'] ] = (string) $row['meta_value'];
+			}
+		}
+
+		return $values;
+	}
+
+	/**
+	 * Per language, how many published page-languages were judged and how many of
+	 * those are withdrawn for the page as it is now, recorded at or after $since.
+	 *
+	 * @param string $judged_meta    Meta present on every judged row.
+	 * @param string $withdrawn_meta Meta present on withdrawn rows, "modified|at|rule".
+	 * @param int    $since          Earliest withdrawal that counts.
+	 * @return array<string, array{judged: int, withdrawn: int}>
+	 */
+	public function judged_by_language( string $judged_meta, string $withdrawn_meta, int $since ): array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$found = (array) $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT l.meta_value AS language, COUNT(*) AS judged, SUM( w.meta_value IS NOT NULL AND SUBSTRING_INDEX( w.meta_value, '|', 1 ) = src.post_modified_gmt AND CAST( SUBSTRING_INDEX( SUBSTRING_INDEX( w.meta_value, '|', 2 ), '|', -1 ) AS UNSIGNED ) >= %d ) AS withdrawn FROM {$wpdb->posts} p JOIN {$wpdb->postmeta} c ON c.post_id = p.ID AND c.meta_key = %s JOIN {$wpdb->postmeta} l ON l.post_id = p.ID AND l.meta_key = %s JOIN {$wpdb->postmeta} o ON o.post_id = p.ID AND o.meta_key = %s JOIN {$wpdb->posts} src ON src.ID = o.meta_value AND src.post_status = 'publish' LEFT JOIN {$wpdb->postmeta} w ON w.post_id = p.ID AND w.meta_key = %s WHERE p.post_type = %s GROUP BY l.meta_value",
+				$since,
+				$judged_meta,
+				self::META_LANGUAGE,
+				self::META_OBJECT_ID,
+				$withdrawn_meta,
+				self::POST_TYPE
+			),
+			ARRAY_A
+		);
+		$counts = [];
+		foreach ( $found as $row ) {
+			$counts[ (string) $row['language'] ] = [
+				'judged'    => (int) $row['judged'],
+				'withdrawn' => (int) $row['withdrawn'],
+			];
+		}
+
+		return $counts;
 	}
 
 	public function insert_rows( array $rows ): int {

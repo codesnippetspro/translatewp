@@ -220,6 +220,10 @@ class EngineStep {
 		if ( $want ) {
 			$response['want'] = $want;
 		}
+		$listing = Serveability::active() ? Serveability::counts() : null;
+		if ( null !== $listing ) {
+			$response['listing'] = array_map( static fn ( array $counts ): array => array_map( 'intval', $counts ), $listing['languages'] );
+		}
 
 		$next = self::next_due( $ledger, $now );
 		if ( $claims->posts ) {
@@ -308,6 +312,7 @@ class EngineStep {
 		}
 
 		$handed++;
+		Serveability::record_profile( $id, $html );
 		$entry['state']      = DemandReads::READ;
 		$entry['wanted_at']  = 0;
 		$entry['not_before'] = 0;

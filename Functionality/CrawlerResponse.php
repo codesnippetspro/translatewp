@@ -105,25 +105,7 @@ class CrawlerResponse {
 		$post_id = $is_404 ? Indexer::NOT_FOUND_OBJECT_ID : ( $listing ? 0 : (int) get_queried_object_id() );
 		$source  = $is_404 ? home_url( '/' . Indexer::NOT_FOUND_PATH . '/' ) : RequestedPage::source_address();
 
-		// The page's read segments from the service's cache, the site's header
-		// and footer included, whatever of them it holds; what this page's own
-		// store holds fills in what is left.
-		$own = $listing ? CrawlerTranslation::NO_PAGE_MAP : CrawlerTranslation::lookup( $post_id, $locale );
-		$map = $own['map'];
-		if ( ! $own['complete'] ) {
-			TranslationStore::resolve_pending( $source, $post_id, $locale );
-			if ( 0 === TranslationStore::pending_count( $source, $locale, $post_id ) ) {
-				$map += TranslationStore::for_url( $source, $locale, $post_id );
-			}
-		} else {
-			// The head the SEO plugin prints now (title, description) can differ
-			// from the one last read; what visitors reported since is in the store.
-			$map += TranslationStore::for_url( $source, $locale, $post_id );
-		}
-
-		// What the site's other pages already have translated (header, footer, menus).
-		$map += CrawlerTranslation::shared_map( $locale );
-
+		$map = self::page_map( $post_id, $source, $locale, $listing );
 		if ( $map ) {
 			// Alt text and the description tags are Pro translations; a Terrestrial crawler page keeps them as written.
 			$pro        = ProEligibility::unlocks_pro_features();
@@ -148,6 +130,29 @@ class CrawlerResponse {
 		}
 
 		return $this->original_page( $html, $source );
+	}
+
+	/**
+	 * Every translation a page in a language can be served with: the page's read
+	 * segments from the service's cache, the site's header and footer included,
+	 * whatever of them it holds; what the page's own store holds fills in what is
+	 * left; then what the site's other pages already have translated.
+	 */
+	public static function page_map( int $post_id, string $source, string $locale, bool $listing, ?callable $lookup = null ): array {
+		$own = $listing ? CrawlerTranslation::NO_PAGE_MAP : CrawlerTranslation::lookup( $post_id, $locale, $lookup );
+		$map = $own['map'];
+		if ( ! $own['complete'] ) {
+			TranslationStore::resolve_pending( $source, $post_id, $locale );
+			if ( 0 === TranslationStore::pending_count( $source, $locale, $post_id ) ) {
+				$map += TranslationStore::for_url( $source, $locale, $post_id );
+			}
+		} else {
+			// The head the SEO plugin prints now (title, description) can differ
+			// from the one last read; what visitors reported since is in the store.
+			$map += TranslationStore::for_url( $source, $locale, $post_id );
+		}
+
+		return $map + CrawlerTranslation::shared_map( $locale );
 	}
 
 	/**
