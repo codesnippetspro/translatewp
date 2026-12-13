@@ -13,7 +13,7 @@ if ( ! defined( 'TRANSLATEWP_VERSION' ) ) {
 }
 wp_test_reset( [ 'site' => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 't' ] ] );
 
-$pdo = new PDO( 'mysql:host=localhost;dbname=' . getenv( 'TWP_DB' ), 'root', '', [ PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT ] );
+$pdo = new PDO( 'mysql:host=' . ( getenv( 'TWP_DB_HOST' ) ?: 'localhost' ) . ';dbname=' . getenv( 'TWP_DB' ), 'root', (string) getenv( 'MYSQL_PWD' ), [ PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT ] );
 
 class PdoClaimWpdb {
 	public $posts = 'wp_posts';
