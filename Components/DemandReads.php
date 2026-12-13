@@ -115,7 +115,7 @@ class DemandReads {
 		}
 
 		$queue = self::queue();
-		$ids   = $queue->engine_extracts( Indexer::BACKGROUND_PURPOSE, IndexQueue::STATUS_PENDING, $limit, array_keys( $open ) )->posts;
+		$ids   = $queue->engine_extracts( [ IndexQueue::OPERATOR_READ, Indexer::BACKGROUND_PURPOSE ], IndexQueue::STATUS_PENDING, $limit, array_keys( $open ) )->posts;
 		if ( count( $ids ) < $limit && FillCursor::on() ) {
 			$ids = array_merge( $ids, $queue->engine_extracts( Indexer::FILL_PURPOSE, IndexQueue::STATUS_PENDING, $limit - count( $ids ), array_keys( $open ) )->posts );
 		}

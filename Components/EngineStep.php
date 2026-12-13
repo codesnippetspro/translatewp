@@ -69,7 +69,7 @@ class EngineStep {
 		$want   = [];
 
 		$queue = DemandReads::queue();
-		$queue->reclaim_stale( Indexer::ENGINE_READ_PURPOSES );
+		$queue->reclaim_stale( [ ...Indexer::ENGINE_READ_PURPOSES, IndexQueue::OPERATOR_READ ] );
 		$rewarm_due = DebouncedTask::run_due( KeepWarm::REWARM_DEBOUNCE_HOOK, $now );
 		$queue->adopt_asked_rereads( Indexer::BACKGROUND_PURPOSE, $now - IndexQueue::STALE_CLAIM_SECONDS, self::MAX_WANT );
 		$due_before     = self::due( $ledger, $now );
@@ -488,7 +488,7 @@ class EngineStep {
 	}
 
 	private static function extract_ids( int $object_id, string $status ): array {
-		return array_map( 'intval', DemandReads::queue()->engine_extracts( Indexer::ENGINE_READ_PURPOSES, $status, -1, [], $object_id )->posts );
+		return array_map( 'intval', DemandReads::queue()->engine_extracts( [ ...Indexer::ENGINE_READ_PURPOSES, IndexQueue::OPERATOR_READ ], $status, -1, [], $object_id )->posts );
 	}
 
 	private static function submit_engine_extracts( int $object_id, array $items ): ?bool {
