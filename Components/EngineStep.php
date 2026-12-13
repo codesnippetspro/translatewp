@@ -308,6 +308,7 @@ class EngineStep {
 		}
 
 		$handed++;
+		Serveability::record_profile( $id, $html );
 		$entry['state']      = DemandReads::READ;
 		$entry['wanted_at']  = 0;
 		$entry['not_before'] = 0;

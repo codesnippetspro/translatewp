@@ -756,6 +756,9 @@ class Indexer {
 		// empty final submission is a finished, translation-free page, not a
 		// failure.
 		$stored = $this->queue->append_extraction( $id, $items, $is_final );
+		if ( $stored && $is_final ) {
+			\TranslateWP\Components\Serveability::forget_profile( $id );
+		}
 
 		if ( $stored && $is_final && $items ) {
 			self::schedule_drain();
