@@ -138,8 +138,8 @@ class CrawlerResponse {
 	 * whatever of them it holds; what the page's own store holds fills in what is
 	 * left; then what the site's other pages already have translated.
 	 */
-	public static function page_map( int $post_id, string $source, string $locale, bool $listing ): array {
-		$own = $listing ? CrawlerTranslation::NO_PAGE_MAP : CrawlerTranslation::lookup( $post_id, $locale );
+	public static function page_map( int $post_id, string $source, string $locale, bool $listing, ?callable $lookup = null ): array {
+		$own = $listing ? CrawlerTranslation::NO_PAGE_MAP : CrawlerTranslation::lookup( $post_id, $locale, $lookup );
 		$map = $own['map'];
 		if ( ! $own['complete'] ) {
 			TranslationStore::resolve_pending( $source, $post_id, $locale );

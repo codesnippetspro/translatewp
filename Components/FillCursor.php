@@ -36,9 +36,17 @@ class FillCursor {
 			'finished_counts_failed' => true === ( $fill['finishedCountsFailed'] ?? true ),
 		];
 		if ( $settings !== $state['settings'] ) {
+			if ( null === $state['settings'] ) {
+				$state['on_since'] = time();
+			}
 			$state['settings'] = $settings;
 			self::save( $state );
 		}
+	}
+
+	/** When fill last went on, in Unix seconds; 0 when it never has. */
+	public static function on_since(): int {
+		return self::state()['on_since'];
 	}
 
 	public static function settings(): ?array {
@@ -315,6 +323,7 @@ class FillCursor {
 		return [
 			'settings' => is_array( $state['settings'] ?? null ) ? $state['settings'] : null,
 			'pass'     => is_array( $state['pass'] ?? null ) ? $state['pass'] : null,
+			'on_since' => (int) ( $state['on_since'] ?? 0 ),
 		];
 	}
 

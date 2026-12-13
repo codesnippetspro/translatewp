@@ -2,6 +2,8 @@
 
 namespace TranslateWP\Components;
 
+use TranslateWP\Functionality\CrawlerResponse;
+
 /**
  * Whether a page in a language is served translated, judged by the crawler's
  * own rule from the text the engine last read of the page.
@@ -10,6 +12,11 @@ class Serveability {
 
 	public const PROFILE_META     = '_twp_coverage_profile';
 	public const PROFILE_VERSION  = 1;
+	public const WITHDRAWN_META   = '_twp_withdrawn';
+	public const CHECKED_META     = '_twp_serveable_checked';
+	public const CURSOR_OPTION    = 'translatewp_serveable_cursor';
+	public const PAGES_PER_PASS   = 20;
+	public const RECHECK_SECONDS  = 86400;
 
 	/** Keeps the profile of a page the engine read, on the page's read row. */
 	public static function record_profile( int $post_id, string $html ): void {
@@ -39,5 +46,96 @@ class Serveability {
 		$profile = get_post_meta( $read_row_id, self::PROFILE_META, true );
 
 		return is_array( $profile ) && self::PROFILE_VERSION === ( $profile['v'] ?? null ) && is_array( $profile['entries'] ?? null ) ? $profile : null;
+	}
+
+	/**
+	 * Judges pages from their profiles with the crawler's rule while fill is on:
+	 * first the pages whose push rows were just translated, then the next pages of
+	 * the walk. A withdrawn page-language is recorded on its push row; a served one
+	 * has no record. A judgement whose lookup failed is not recorded.
+	 *
+	 * @param ReadinessBudget $budget     The pass's time.
+	 * @param int[]           $translated Push rows marked translated in this pass.
+	 * @param callable|null   $lookup     fn( string $locale, string[] $hashes ): array|\WP_Error, the service's cache by default.
+	 */
+	public static function refresh( ReadinessBudget $budget, array $translated = [], ?callable $lookup = null ): int {
+		if ( ! FillCursor::on() ) {
+			return 0;
+		}
+		$queue   = new IndexQueue();
+		$locales = TranslationProxySettings::target_languages();
+		$judged  = 0;
+		foreach ( $translated as $push_id ) {
+			if ( $budget->remaining_seconds() <= 0 ) {
+				return $judged;
+			}
+			$push = $queue->row_identity( (int) $push_id );
+			$read = $queue->read_row_id( $push['object_type'], $push['object_id'] );
+			$profile = null === $read ? null : self::profile( $read );
+			if ( null !== $profile && in_array( $push['language'], $locales, true ) ) {
+				$judged += self::judge( (int) $push_id, $push['object_id'], $push['language'], $profile, $lookup ) ? 1 : 0;
+			}
+		}
+
+		$cursor = (int) get_option( self::CURSOR_OPTION, 0 );
+		$rows   = $queue->read_rows_with_meta_after( self::PROFILE_META, $cursor, self::PAGES_PER_PASS );
+		foreach ( $rows as $row ) {
+			if ( $budget->remaining_seconds() <= 0 ) {
+				update_option( self::CURSOR_OPTION, $cursor, false );
+				return $judged;
+			}
+			$cursor  = (int) $row['id'];
+			$profile = self::profile( $cursor );
+			if ( null === $profile || $row['object_id'] <= 0 ) {
+				continue;
+			}
+			$keys   = array_map( static fn ( string $locale ): string => IndexQueue::row_key( $row['object_type'], $row['object_id'], $locale ), $locales );
+			$pushes = $queue->rows_by_keys( $keys );
+			foreach ( $locales as $index => $locale ) {
+				$push = $pushes[ $keys[ $index ] ] ?? null;
+				if ( null !== $push && self::due( $push['id'], $profile, (int) $push['updated_at'] ) ) {
+					$judged += self::judge( $push['id'], $row['object_id'], $locale, $profile, $lookup ) ? 1 : 0;
+				}
+			}
+		}
+		update_option( self::CURSOR_OPTION, count( $rows ) < self::PAGES_PER_PASS ? 0 : $cursor, false );
+
+		return $judged;
+	}
+
+	/** A page-language is judged again once its page was read or its row changed since, or after a day. */
+	private static function due( int $push_id, array $profile, int $updated_at ): bool {
+		$checked = (int) get_post_meta( $push_id, self::CHECKED_META, true );
+
+		return $checked < (int) $profile['read_at'] || $checked < $updated_at || time() - $checked >= self::RECHECK_SECONDS;
+	}
+
+	/** Records whether the page-language is withdrawn; false when the answer could not be trusted. */
+	private static function judge( int $push_id, int $post_id, string $locale, array $profile, ?callable $lookup ): bool {
+		$asked  = false;
+		$failed = false;
+		$tracked = static function ( string $language, array $hashes ) use ( $lookup, &$asked, &$failed ) {
+			$asked  = true;
+			$answer = call_user_func( $lookup ?? [ TranslationStore::class, 'remote_lookup_result' ], $language, $hashes );
+			$failed = $failed || ! is_array( $answer );
+			return $answer;
+		};
+		CrawlerTranslation::forget( $post_id, $locale );
+		$source = LanguageUrl::source( (string) get_permalink( $post_id ) );
+		$rule   = CrawlerResponse::coverage_rule(
+			PageTextTranslator::coverage( $profile['entries'], CrawlerResponse::page_map( $post_id, $source, $locale, false, $tracked ) )
+		);
+		$served = in_array( $rule, [ CrawlerResponse::RULE_COMPLETE, CrawlerResponse::RULE_TOLERATED ], true );
+		if ( ! $served && ( ! $asked || $failed ) ) {
+			return false;
+		}
+		if ( $served ) {
+			delete_post_meta( $push_id, self::WITHDRAWN_META );
+		} else {
+			update_post_meta( $push_id, self::WITHDRAWN_META, $profile['modified'] . '|' . time() . '|' . $rule );
+		}
+		update_post_meta( $push_id, self::CHECKED_META, time() );
+
+		return true;
 	}
 }

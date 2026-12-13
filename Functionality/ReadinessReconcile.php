@@ -28,6 +28,12 @@ class ReadinessReconcile {
 	private Indexer $indexer;
 	private $lookup;
 	private $clock;
+	/**
+	 * Push rows the last pass marked translated.
+	 *
+	 * @var int[]
+	 */
+	private array $translated = [];
 
 	public function __construct( $plugin_name = '', $plugin_version = '', ?Indexer $indexer = null, ?callable $lookup = null, ?callable $clock = null, bool $register_hooks = true ) {
 		unset( $plugin_name, $plugin_version );
@@ -70,7 +76,9 @@ class ReadinessReconcile {
 		add_filter( 'translatewp_readiness_batches_per_pass', $per_pass );
 		add_filter( 'translatewp_readiness_pass_seconds', $seconds );
 		try {
-			$result = $this->reconcile( (int) get_option( self::CURSOR_OPTION, 0 ), new ReadinessBudget( self::PASS_SECONDS ) );
+				$budget = new ReadinessBudget( self::PASS_SECONDS );
+			$result = $this->reconcile( (int) get_option( self::CURSOR_OPTION, 0 ), $budget );
+			\TranslateWP\Components\Serveability::refresh( $budget, $this->translated, $this->lookup );
 		} finally {
 			remove_filter( 'translatewp_readiness_batches_per_pass', $per_pass );
 			remove_filter( 'translatewp_readiness_pass_seconds', $seconds );
@@ -115,6 +123,7 @@ class ReadinessReconcile {
 			}
 		}
 		$this->indexer->mark_translated( $translated );
+		$this->translated = $translated;
 		foreach ( $ids as $id ) {
 			$row = $by_id[ (int) $id ] ?? null;
 			if ( ! is_array( $row ) || (int) $row['updated'] > $now - self::GRACE_SECONDS ) {
