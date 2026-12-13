@@ -941,6 +941,9 @@ function wp_test_reset( array $options ): void {
 	$GLOBALS['wp_test_job_missing']          = [];
 	$GLOBALS['wp_test_job_states']           = [];
 	$GLOBALS['wp_test_job_status_requests']  = [];
+	$GLOBALS['wp_test_job_status_calls']     = [];
+	$GLOBALS['wp_test_job_status_args']      = [];
+	unset( $GLOBALS['wp_test_job_status_response'] );
 	$GLOBALS['wp_test_remote_get_args'] = [];
 	$GLOBALS['wp_test_transient_set_fail']   = false;
 	$GLOBALS['wp_test_multisite']            = false;
@@ -1998,6 +2001,31 @@ function wp_remote_request( string $url, array $args = [] ) {
 
 	if ( '/v1/translation/telemetry/served' === $path ) {
 		return apply_filters( 'pre_http_request', false, $args, $url );
+	}
+
+	if ( 'POST' === $method && '/v1/translation/jobs/status' === $path ) {
+		$ids = is_array( $body['jobIds'] ?? null ) ? $body['jobIds'] : [];
+		$GLOBALS['wp_test_job_status_calls'][] = $ids;
+		$GLOBALS['wp_test_job_status_args'][]  = $args;
+		if ( isset( $GLOBALS['wp_test_job_status_response'] ) ) {
+			return $GLOBALS['wp_test_job_status_response'];
+		}
+		$jobs = [];
+		foreach ( $ids as $id ) {
+			$GLOBALS['wp_test_job_status_requests'][] = $id;
+			if ( in_array( $id, $GLOBALS['wp_test_job_missing'] ?? [], true ) ) {
+				continue;
+			}
+			$jobs[] = [
+				'jobId'     => $id,
+				'state'     => $GLOBALS['wp_test_job_states'][ $id ] ?? 'open',
+				'createdAt' => '2026-08-15T00:00:00Z',
+			] + ( isset( $GLOBALS['wp_test_job_failures'][ $id ] ) ? [ 'failure' => $GLOBALS['wp_test_job_failures'][ $id ] ] : [] );
+		}
+		return [
+			'response' => [ 'code' => 200 ],
+			'body'     => wp_json_encode( [ 'jobs' => $jobs ] ),
+		];
 	}
 
 	if ( 'PUT' === $method && '/v1/site/languages' === $path ) {
