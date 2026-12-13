@@ -56,7 +56,10 @@ class TemplatePacks {
 			$code = (string) $code;
 			$wp   = self::wp_locale( $code, $available );
 			if ( '' === $wp ) {
-				$state[ $code ] = [ 'wp_locale' => '', 'at' => time() ];
+				$state[ $code ] = [
+					'wp_locale' => '',
+					'at' => time(),
+				];
 				continue;
 			}
 			// A download that fails keeps the pack already installed: what a language has is what is on disk.
@@ -77,6 +80,7 @@ class TemplatePacks {
 	 * The WordPress.org locale for a translation language: the exact region,
 	 * then the language's own (de_DE, lv), then the only one there is (he_IL).
 	 *
+	 * @param string               $code      The translation language.
 	 * @param array<string, mixed> $available WordPress.org locales, keyed.
 	 */
 	public static function wp_locale( string $code, array $available ): string {
@@ -159,6 +163,10 @@ class TemplatePacks {
 	 * The pack's file of a script's phrases (blocks cart and checkout): WordPress
 	 * names it after the current locale, which stays the site's.
 	 *
+	 * @param string              $file   The file WordPress looks for.
+	 * @param string              $domain The script's text domain.
+	 * @param string              $locale The request's own locale.
+	 * @param string              $wp     The pack's locale.
 	 * @param array<string, bool> $loaded The domains whose packs are loaded.
 	 */
 	public static function script_file( string $file, string $domain, string $locale, string $wp, array $loaded ): string {
@@ -196,15 +204,21 @@ class TemplatePacks {
 
 		return [
 			'available'   => static fn (): array => (array) wp_get_available_translations(),
-			'core'        => static fn ( string $wp ): bool => $wp === wp_download_language_pack( $wp ),
+			'core'        => static fn ( string $wp ): bool => wp_download_language_pack( $wp ) === $wp,
 			'woocommerce' => static function ( string $wp, string $version ): bool {
 				static $packs = null;
 				if ( null === $packs ) {
-					$api   = translations_api( 'plugins', [ 'slug' => 'woocommerce', 'version' => $version ] );
+					$api   = translations_api(
+                        'plugins',
+                        [
+							'slug' => 'woocommerce',
+							'version' => $version,
+						]
+                    );
 					$packs = is_wp_error( $api ) ? [] : (array) ( $api['translations'] ?? [] );
 				}
 				foreach ( $packs as $pack ) {
-					if ( $wp !== ( $pack['language'] ?? '' ) ) {
+					if ( ( $pack['language'] ?? '' ) !== $wp ) {
 						continue;
 					}
 					$result = ( new \Language_Pack_Upgrader( new \Automatic_Upgrader_Skin() ) )->bulk_upgrade(
