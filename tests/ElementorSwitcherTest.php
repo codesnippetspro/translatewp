@@ -112,6 +112,26 @@ foreach ( [ 'editor' => 'edit', 'preview frame' => 'on' ] as $where => $flag ) {
 	assert_same( 1, substr_count( $html, 'data-twp-elementor-preview' ), "In the $where it carries one host for the editor bundle to draw the switcher into" );
 }
 
+// --- The classic TranslateWP widget prints the same switcher as the Elementor widget: the placeholder on the page, the stand-in in the editor ---
+$classic      = new \TranslateWP\Functionality\SwitcherWidget();
+$classic_html = static function () use ( $classic ): string {
+	ob_start();
+	$classic->widget( [ 'before_widget' => '<div class="widget">', 'after_widget' => '</div>' ], [] );
+	return (string) ob_get_clean();
+};
+foreach ( [ 'editor' => 'edit', 'preview frame' => 'on' ] as $where => $flag ) {
+	\Elementor\Plugin::$instance->editor->edit = 'edit' === $flag;
+	\Elementor\Plugin::$instance->preview->on  = 'on' === $flag;
+	$native = $widget->output();
+	$html   = $classic_html();
+	assert_same( '<div class="twp-elementor-switcher">' . substr( $html, strlen( '<div class="widget">' ), -strlen( '</div>' ) ) . '</div>', $native, "In the $where the classic widget prints exactly the native widget's stand-in" );
+	assert_same( 1, substr_count( $html, 'data-twp-elementor-preview' ), "In the $where it carries one host for the editor bundle" );
+	assert_same( 0, substr_count( $html, 'data-twp-switcher' ), "In the $where it carries no empty placeholder" );
+}
+\Elementor\Plugin::$instance->editor->edit = false;
+\Elementor\Plugin::$instance->preview->on  = false;
+assert_same( '<div class="widget">' . SwitcherSurfaces::PLACEHOLDER . '</div>', $classic_html(), 'On the page the classic widget prints the shared placeholder, as before' );
+
 // --- The editor bundle loads only in the editor frame, with the site's real switcher settings ---
 require_once dirname( __DIR__ ) . '/Entities/Scripts/TranslateWP.php';
 require_once dirname( __DIR__ ) . '/Entities/Scripts/ElementorPreview.php';
