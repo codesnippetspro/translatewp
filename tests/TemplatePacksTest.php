@@ -8,11 +8,14 @@ declare(strict_types=1);
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Functionality\TemplatePacks;
 
-require dirname( __DIR__ ) . '/vendor/autoload.php';
-require_once __DIR__ . '/wp-test-stubs.php';
-
+if ( ! defined( 'TRANSLATEWP_VERSION' ) ) {
+	define( 'TRANSLATEWP_VERSION', '1.2.0' );
+}
 $lang_dir = sys_get_temp_dir() . '/twp-template-packs-' . getmypid();
 define( 'WP_LANG_DIR', $lang_dir );
+
+require dirname( __DIR__ ) . '/vendor/autoload.php';
+require_once __DIR__ . '/wp-test-stubs.php';
 
 $failures = 0;
 function tp_check( bool $condition, string $message ): void {
@@ -45,6 +48,48 @@ function unload_textdomain( string $domain, bool $reloadable = false ): bool {
 function load_textdomain( string $domain, string $mofile, ?string $locale = null ): bool {
 	$GLOBALS['tp_loaded'][ $domain ] = [ basename( $mofile ), $locale ];
 	return true;
+}
+
+// WordPress's pot reader and MO writer, as far as the packs use them.
+class PO {
+	public $entries = [];
+	public function import_from_file( string $file ): bool {
+		foreach ( (array) json_decode( (string) file_get_contents( $file ), true ) as $entry ) {
+			$this->entries[] = (object) ( $entry + [ 'context' => null, 'plural' => null, 'references' => [] ] );
+		}
+		return true;
+	}
+}
+class Translation_Entry {
+	public $args;
+	public function __construct( array $args ) {
+		$this->args = $args;
+	}
+}
+class MO {
+	public $headers = [];
+	public $entries = [];
+	public function set_headers( array $headers ): void {
+		$this->headers = $headers;
+	}
+	public function add_entry( Translation_Entry $entry ): void {
+		$this->entries[] = $entry->args;
+	}
+	public function export_to_file( string $file ): bool {
+		return false !== file_put_contents( $file, (string) json_encode( [ 'headers' => $this->headers, 'entries' => $this->entries ] ) );
+	}
+}
+function _x( string $text, string $context ): string {
+	return 'pack:' . $context . ':' . $text;
+}
+function wp_localize_script( string $handle, string $name, array $data ): bool {
+	$GLOBALS['tp_localized'][ $handle ][ $name ] = $data;
+	return true;
+}
+if ( ! function_exists( 'wp_mkdir_p' ) ) {
+	function wp_mkdir_p( string $dir ): bool {
+		return is_dir( $dir ) || mkdir( $dir, 0777, true );
+	}
 }
 
 function tp_site(): void {
@@ -82,6 +127,8 @@ touch( $lang_dir . '/plugins/woocommerce-de_DE.mo' );
 $asked     = [];
 $installer = [
 	'available'   => static fn (): array => $available,
+	'pot'         => static fn (): string => '',
+	'shared'      => static function (): ?array { throw new RuntimeException( 'no shared pack is asked for without a pot' ); },
 	'core'        => static function ( string $wp ) use ( &$asked, $lang_dir ): bool {
 		$asked[] = 'core:' . $wp;
 		if ( 'de_DE' !== $wp ) {
@@ -113,7 +160,10 @@ tp_check( TemplatePacks::load( 'de' ) && [ 'default' => [ 'de_DE.mo', 'en_US' ],
 $script = static fn ( string $file, string $domain ): string => (string) apply_filters( 'load_script_translation_file', $file, 'wc-cart-block', $domain );
 tp_check( '/l/plugins/woocommerce-de_DE-0a1b.json' === $script( '/l/plugins/woocommerce-en_US-0a1b.json', 'woocommerce' ) && '/l/de_DE-9f8e.json' === $script( '/l/en_US-9f8e.json', 'default' ), 'the scripts\' phrases (blocks cart and checkout) come from the same packs' );
 tp_check( '/l/plugins/elementor-en_US-0a1b.json' === $script( '/l/plugins/elementor-en_US-0a1b.json', 'elementor' ), 'other plugins\' script phrases are left alone' );
-tp_check( '/l/plugins/woocommerce-en_US-0a1b.json' === TemplatePacks::script_file( '/l/plugins/woocommerce-en_US-0a1b.json', 'woocommerce', 'en_US', 'lv', [ 'default' => true ] ), 'a domain without a loaded pack keeps its file' );
+tp_check( '/l/plugins/woocommerce-en_US-0a1b.json' === TemplatePacks::script_file( '/l/plugins/woocommerce-en_US-0a1b.json', 'woocommerce', 'en_US', [ 'default' => [ 'lv', '' ] ] ), 'a domain without a loaded pack keeps its file' );
+$GLOBALS['tp_localized'] = [];
+do_action( 'wp_enqueue_scripts' );
+tp_check( 'pack:password strength:Very weak' === ( $GLOBALS['tp_localized']['password-strength-meter']['pwsL10n']['short'] ?? null ) && 'pack:password mismatch:Mismatch' === ( $GLOBALS['tp_localized']['password-strength-meter']['pwsL10n']['mismatch'] ?? null ), 'the password meter, localized before the pack loaded, is given the pack\'s words, got ' . wp_json_encode( $GLOBALS['tp_localized'] ) );
 $GLOBALS['tp_loaded'] = [];
 tp_check( TemplatePacks::load( 'lv' ) && [ 'woocommerce' ] === array_keys( $GLOBALS['tp_loaded'] ), 'lv loads only the pack it has' );
 $GLOBALS['tp_loaded']   = [];
@@ -147,9 +197,74 @@ $_SERVER['HTTP_REFERER']                    = 'https://example.com/de/checkout/'
 $_COOKIE[ LanguageUrl::CHOICE_COOKIE ] = 'de';
 tp_check( 'lv' === LanguageUrl::visitor_locale(), 'the address\'s own folder wins over the referring page and the last choice' );
 
+// An install or an update brings the packs in at once; afterwards a run a day.
+tp_site();
+$GLOBALS['wp_test_scheduled'] = [];
+update_option( \TranslateWP\Components\Migrations::VERSION_OPTION, '1.1.2' );
+\TranslateWP\Components\Migrations::maybe_run();
+tp_check( abs( (int) wp_next_scheduled( TemplatePacks::HOOK ) - time() ) <= 5, 'an update runs the packs at once, got ' . wp_json_encode( wp_next_scheduled( TemplatePacks::HOOK ) ) );
+$GLOBALS['wp_test_scheduled'] = [];
+\TranslateWP\Components\Migrations::maybe_run();
+tp_check( false === wp_next_scheduled( TemplatePacks::HOOK ), 'the same version does not again' );
+
 tp_check( in_array( TemplatePacks::OPTION, \TranslateWP\Components\CleanupInventory::INFRASTRUCTURE_OPTIONS, true ), 'uninstall removes what each language has' );
 
-array_map( 'unlink', array_merge( glob( $lang_dir . '/plugins/*' ), glob( $lang_dir . '/*.*' ) ) );
+// A language WordPress.org has no WooCommerce pack for: the shared pack the service builds, from the personal pages' phrases.
+tp_site();
+unset( $GLOBALS['tp_state'] );
+$pot = $lang_dir . '/woocommerce.pot.json';
+file_put_contents( $pot, (string) json_encode( [
+	[ 'singular' => 'Hello %1$s', 'references' => [ 'templates/myaccount/dashboard.php:30' ] ],
+	[ 'singular' => '%d item', 'plural' => '%d items', 'references' => [ 'includes/wc-cart-functions.php:12' ] ],
+	[ 'singular' => 'Proceed to Checkout', 'references' => [ 'assets/client/blocks/cart.js:1', 'templates/cart/proceed-to-checkout-button.php:20' ] ],
+	[ 'singular' => 'Order', 'context' => 'admin screen', 'references' => [ 'includes/admin/class-wc-admin.php:5' ] ],
+	[ 'singular' => 'Add to cart', 'references' => [ 'assets/client/blocks/product-button.js:1' ] ],
+] ) );
+$asks    = [];
+$answer  = [ 'state' => 'building', 'retryAfterSeconds' => 3600 ];
+$shared  = [
+	'available'   => static fn (): array => $available,
+	'core'        => static fn (): bool => false,
+	'woocommerce' => static fn (): bool => false,
+	'pot'         => static fn (): string => $pot,
+	'shared'      => static function ( string $code, array $entries ) use ( &$asks, &$answer ): ?array {
+		$asks[] = [ $code, $entries ];
+		return $answer;
+	},
+];
+TemplatePacks::install( $shared );
+$sent = array_column( $asks[0][1] ?? [], 'id' );
+tp_check( [ 'tlh' ] === array_column( $asks, 0 ), 'only the language without a WooCommerce pack is asked for, got ' . wp_json_encode( array_column( $asks, 0 ) ) );
+tp_check( [ 'Hello %1$s', '%d item', 'Proceed to Checkout', 'Password strength unknown', 'Very weak', 'Weak', 'Medium', 'Strong', 'Mismatch' ] === $sent, 'the personal pages\' phrases and the password meter\'s are sent, nothing else, got ' . wp_json_encode( $sent ) );
+tp_check( ! isset( $asks[0][1][0]['scripts'] ) && '%d items' === ( $asks[0][1][1]['plural'] ?? '' ), 'as the service takes them: text, plural and context only' );
+tp_check( ! isset( get_option( TemplatePacks::OPTION )['tlh']['shared'] ) && ! TemplatePacks::load( 'tlh' ), 'while it is built the phrases stay as they are' );
+
+$asks   = [];
+$answer = [
+	'state'        => 'ready',
+	'potHash'      => str_repeat( 'a', 64 ),
+	'pluralForms'  => 'nplurals=2; plural=(n != 1);',
+	'translations' => [ 'Hello %1$s' => [ "nuqneH %1\$s" ], '%d item' => [ '%d Doch', '%d Dochmey' ], 'Proceed to Checkout' => [ 'yIje\'' ], "password strength\4Weak" => [ 'puj' ] ],
+];
+TemplatePacks::install( $shared );
+$woo = json_decode( (string) file_get_contents( $lang_dir . '/translatewp/woocommerce-tlh.mo' ), true );
+$core = json_decode( (string) file_get_contents( $lang_dir . '/translatewp/default-tlh.mo' ), true );
+$cart = json_decode( (string) file_get_contents( $lang_dir . '/translatewp/woocommerce-tlh-' . md5( 'assets/client/blocks/cart.js' ) . '.json' ), true );
+tp_check( [ 'Hello %1$s', '%d item', 'Proceed to Checkout' ] === array_column( $woo['entries'] ?? [], 'singular' ) && 'nplurals=2; plural=(n != 1);' === ( $woo['headers']['Plural-Forms'] ?? '' ), 'the WooCommerce phrases are written as a pack, got ' . wp_json_encode( $woo ) );
+tp_check( [ [ 'context' => 'password strength', 'singular' => 'Weak', 'translations' => [ 'puj' ] ] ] === ( $core['entries'] ?? null ), 'the password meter\'s phrase goes to the core pack, got ' . wp_json_encode( $core ) );
+tp_check( [ "yIje'" ] === ( $cart['locale_data']['messages']['Proceed to Checkout'] ?? null ) && 1 === count( $cart['locale_data']['messages'] ) - 1, 'the cart script gets its own phrases, as WordPress names the file, got ' . wp_json_encode( $cart ) );
+tp_check( TemplatePacks::load( 'tlh' ) && [ 'default' => [ 'default-tlh.mo', 'en_US' ], 'woocommerce' => [ 'woocommerce-tlh.mo', 'en_US' ] ] === $GLOBALS['tp_loaded'], 'the shared pack is loaded like an official one, got ' . wp_json_encode( $GLOBALS['tp_loaded'] ) );
+tp_check( $lang_dir . '/translatewp/woocommerce-tlh-0a1b.json' === $script( '/l/plugins/woocommerce-en_US-0a1b.json', 'woocommerce' ), 'and its script phrases come from its folder' );
+
+$asks = [];
+TemplatePacks::install( $shared );
+tp_check( [] === $asks, 'a ready pack is not asked for again while WooCommerce\'s phrases stay the same' );
+file_put_contents( $pot, (string) file_get_contents( $pot ) . ' ' );
+TemplatePacks::install( $shared );
+tp_check( [ 'tlh' ] === array_column( $asks, 0 ), 'a WooCommerce update asks again' );
+
+array_map( 'unlink', array_merge( glob( $lang_dir . '/translatewp/*' ), glob( $lang_dir . '/plugins/*' ), glob( $lang_dir . '/*.*' ) ) );
+rmdir( $lang_dir . '/translatewp' );
 rmdir( $lang_dir . '/plugins' );
 rmdir( $lang_dir );
 

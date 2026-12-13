@@ -177,7 +177,18 @@ foreach ( $scheduled as $hook ) {
 
 // --- setting on, Pro not installed: no plugin row and no plugin event is left ---
 seed_site( true );
+$packs = WP_LANG_DIR . '/translatewp';
+if ( ! is_dir( $packs ) ) {
+	mkdir( $packs, 0777, true );
+}
+foreach ( [ 'woocommerce-tlh.mo', 'default-tlh.mo', 'woocommerce-tlh-' . md5( 'assets/client/blocks/cart.js' ) . '.json' ] as $pack ) {
+	file_put_contents( $packs . '/' . $pack, 'x' );
+}
+file_put_contents( WP_LANG_DIR . '/de_DE.mo', 'x' );
 Lyfecycle::uninstall();
+assert_true( ! is_dir( $packs ) && is_file( WP_LANG_DIR . '/de_DE.mo' ), 'the delete removes the language packs the plugin wrote, and only those' );
+unlink( WP_LANG_DIR . '/de_DE.mo' );
+rmdir( WP_LANG_DIR );
 $left = plugin_rows( $GLOBALS['uninstall_test_options'] );
 assert_true( [] === $left, 'a delete with the setting on left plugin rows: ' . implode( ', ', $left ) );
 foreach ( OTHER_ROWS as $name => $value ) {

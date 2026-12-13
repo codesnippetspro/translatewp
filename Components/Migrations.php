@@ -58,6 +58,7 @@ class Migrations {
 		}
 
 		update_option( self::VERSION_OPTION, TRANSLATEWP_VERSION );
+		\TranslateWP\Functionality\TemplatePacks::schedule_install();
 		ActionLog::record( '' === $stored ? 'Plugin installed at ' . TRANSLATEWP_VERSION : 'Plugin updated from ' . $stored . ' to ' . TRANSLATEWP_VERSION );
 	}
 

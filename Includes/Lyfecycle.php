@@ -5,6 +5,7 @@ namespace TranslateWP\Includes;
 use TranslateWP\Components\CleanupInventory;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\SettingsScope;
+use TranslateWP\Components\SharedTemplatePack;
 use TranslateWP\Functionality\TranslatedEmails;
 
 class Lyfecycle {
@@ -80,6 +81,7 @@ class Lyfecycle {
 			if ( $wipe ) {
 				CleanupInventory::wipe_user_meta();
 			}
+			SharedTemplatePack::delete_files();
 			do_action( 'TranslateWP/cleanup' );
 			return;
 		}
@@ -102,6 +104,7 @@ class Lyfecycle {
 			CleanupInventory::wipe_network_options_by_prefix( $keep_pro_addon_rows );
 			CleanupInventory::wipe_user_meta();
 		}
+		SharedTemplatePack::delete_files();
 
         do_action( 'TranslateWP/cleanup' );
     }

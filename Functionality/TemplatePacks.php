@@ -4,6 +4,9 @@ namespace TranslateWP\Functionality;
 
 use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\PersonalRequest;
+use TranslateWP\Components\SharedTemplatePack;
+use TranslateWP\Components\SiteConnection;
+use TranslateWP\Components\SiteRequests;
 
 /**
  * The template phrases of personal shop pages (account, cart, checkout, orders)
@@ -17,6 +20,15 @@ class TemplatePacks {
 	public const HOOK    = 'translatewp_template_packs';
 	public const OPTION  = 'translatewp_template_packs';
 	private const STORE  = '/wc/store';
+	// WordPress's password meter phrases, as script-loader.php localizes them before a personal request loads its pack.
+	public const PASSWORD_METER = [
+		'unknown'  => [ 'Password strength unknown', 'password strength' ],
+		'short'    => [ 'Very weak', 'password strength' ],
+		'bad'      => [ 'Weak', 'password strength' ],
+		'good'     => [ 'Medium', 'password strength' ],
+		'strong'   => [ 'Strong', 'password strength' ],
+		'mismatch' => [ 'Mismatch', 'password mismatch' ],
+	];
 
 	public function __construct( $plugin_name = '', $plugin_version = '' ) {
 		unset( $plugin_name, $plugin_version );
@@ -42,7 +54,9 @@ class TemplatePacks {
 	 * Installs or updates the core and WooCommerce packs of every translation
 	 * language that WordPress.org translates, and records what each language has.
 	 *
-	 * @param array|null $installer Test seam: callables available(), core(string), woocommerce(string, string).
+	 * A language without a WooCommerce pack there gets the shared one the service builds.
+	 *
+	 * @param array|null $installer Test seam: callables available(), core(string), woocommerce(string, string), shared(string, array), pot().
 	 */
 	public static function install( ?array $installer = null ): void {
 		if ( ! function_exists( 'WC' ) ) {
@@ -51,26 +65,38 @@ class TemplatePacks {
 		$installer = $installer ?? self::wordpress_installer();
 		$available = (array) call_user_func( $installer['available'] );
 		$version   = (string) WC()->version;
+		$before    = get_option( self::OPTION, [] );
+		$before    = is_array( $before ) ? $before : [];
 		$state     = [];
+		$pot       = (string) call_user_func( $installer['pot'] );
+		$pot_sum   = SharedTemplatePack::signature( $pot );
+		$entries   = null;
 		foreach ( Indexer::target_languages( null ) as $code ) {
 			$code = (string) $code;
 			$wp   = self::wp_locale( $code, $available );
-			if ( '' === $wp ) {
-				$state[ $code ] = [
-					'wp_locale' => '',
-					'at' => time(),
-				];
-				continue;
+			if ( '' !== $wp ) {
+				// A download that fails keeps the pack already installed: what a language has is what is on disk.
+				call_user_func( $installer['core'], $wp );
+				call_user_func( $installer['woocommerce'], $wp, $version );
 			}
-			// A download that fails keeps the pack already installed: what a language has is what is on disk.
-			call_user_func( $installer['core'], $wp );
-			call_user_func( $installer['woocommerce'], $wp, $version );
 			$state[ $code ] = [
 				'wp_locale'   => $wp,
-				'core'        => self::installed( self::files( $wp )['default'] ),
-				'woocommerce' => self::installed( self::files( $wp )['woocommerce'] ),
+				'core'        => '' !== $wp && self::installed( self::files( $wp )['default'] ),
+				'woocommerce' => '' !== $wp && self::installed( self::files( $wp )['woocommerce'] ),
 				'at'          => time(),
 			];
+			if ( $state[ $code ]['woocommerce'] || '' === $pot_sum ) {
+				continue;
+			}
+			$shared_sum = (string) ( $before[ $code ]['shared'] ?? '' );
+			if ( $shared_sum !== $pot_sum || ! is_readable( SharedTemplatePack::file( 'woocommerce', $code ) ) ) {
+				$entries    = $entries ?? SharedTemplatePack::entries( $pot );
+				$answer     = $entries ? call_user_func( $installer['shared'], $code, SharedTemplatePack::request_entries( $entries ) ) : null;
+				$shared_sum = is_array( $answer ) && 'ready' === ( $answer['state'] ?? '' ) && SharedTemplatePack::write( $code, $answer, $entries ) ? $pot_sum : '';
+			}
+			if ( '' !== $shared_sum ) {
+				$state[ $code ]['shared'] = $shared_sum;
+			}
 		}
 		update_option( self::OPTION, $state, false );
 		self::schedule_next();
@@ -128,56 +154,80 @@ class TemplatePacks {
 		return $result;
 	}
 
-	/** Swaps the woocommerce and default text domains to the language's installed pack, for this request. */
+	/**
+	 * Swaps the woocommerce and default text domains to the language's pack, for
+	 * this request: WordPress.org's when installed, else the shared one.
+	 */
 	public static function load( string $code ): bool {
 		$state = get_option( self::OPTION, [] );
-		$wp    = is_array( $state ) ? (string) ( $state[ $code ]['wp_locale'] ?? '' ) : '';
-		if ( '' === $code || '' === $wp ) {
+		$state = is_array( $state ) && '' !== $code && is_array( $state[ $code ] ?? null ) ? $state[ $code ] : null;
+		if ( null === $state ) {
 			return false;
 		}
-		$locale = determine_locale();
-		$loaded = [];
-		foreach ( self::files( $wp ) as $domain => $file ) {
-			if ( ! self::installed( $file ) ) {
+		$wp      = (string) ( $state['wp_locale'] ?? '' );
+		$shared  = '' !== (string) ( $state['shared'] ?? '' );
+		$locale  = determine_locale();
+		$scripts = [];
+		foreach ( [ 'default', 'woocommerce' ] as $domain ) {
+			$file = '' !== $wp && self::installed( self::files( $wp )[ $domain ] ) ? self::files( $wp )[ $domain ] : '';
+			$dir  = '';
+			$tag  = $wp;
+			if ( '' === $file && $shared && is_readable( SharedTemplatePack::file( $domain, $code ) ) ) {
+				$file = SharedTemplatePack::file( $domain, $code );
+				$dir  = SharedTemplatePack::dir();
+				$tag  = $code;
+			}
+			if ( '' === $file ) {
 				continue;
 			}
 			unload_textdomain( $domain, true );
 			// Filed under the request's own locale: WordPress reads a domain in its current locale, which other plugins' loading resets.
 			if ( load_textdomain( $domain, $file, $locale ) ) {
-				$loaded[ $domain ] = true;
+				$scripts[ $domain ] = [ $tag, $dir ];
 			}
 		}
-		if ( $loaded ) {
+		if ( isset( $scripts['default'] ) ) {
+			add_action( 'wp_enqueue_scripts', [ self::class, 'localize_password_meter' ], 100 );
+		}
+		if ( $scripts ) {
 			add_filter(
 				'load_script_translation_file',
-				static fn ( $file, $handle, $domain ) => self::script_file( (string) $file, (string) $domain, $locale, $wp, $loaded ),
+				static fn ( $file, $handle, $domain ) => self::script_file( (string) $file, (string) $domain, $locale, $scripts ),
 				10,
 				3
 			);
 		}
 
-		return [] !== $loaded;
+		return [] !== $scripts;
+	}
+
+	public static function localize_password_meter(): void {
+		wp_localize_script(
+			'password-strength-meter',
+			'pwsL10n',
+			array_map( static fn ( array $phrase ): string => _x( $phrase[0], $phrase[1] ), self::PASSWORD_METER ) // phpcs:ignore WordPress.WP.I18n -- WordPress's own phrases, looked up as it looks them up.
+		);
 	}
 
 	/**
 	 * The pack's file of a script's phrases (blocks cart and checkout): WordPress
 	 * names it after the current locale, which stays the site's.
 	 *
-	 * @param string              $file   The file WordPress looks for.
-	 * @param string              $domain The script's text domain.
-	 * @param string              $locale The request's own locale.
-	 * @param string              $wp     The pack's locale.
-	 * @param array<string, bool> $loaded The domains whose packs are loaded.
+	 * @param string                                     $file    The file WordPress looks for.
+	 * @param string                                     $domain  The script's text domain.
+	 * @param string                                     $locale  The request's own locale.
+	 * @param array<string, array{0: string, 1: string}> $scripts Per loaded domain: the pack's locale in file names, and its folder ('' for WordPress's own).
 	 */
-	public static function script_file( string $file, string $domain, string $locale, string $wp, array $loaded ): string {
-		if ( '' === $file || empty( $loaded[ $domain ] ) ) {
+	public static function script_file( string $file, string $domain, string $locale, array $scripts ): string {
+		if ( '' === $file || ! isset( $scripts[ $domain ] ) ) {
 			return $file;
 		}
-		$from = 'default' === $domain ? $locale . '-' : $domain . '-' . $locale . '-';
-		$to   = 'default' === $domain ? $wp . '-' : $domain . '-' . $wp . '-';
-		$name = basename( $file );
+		[ $tag, $dir ] = $scripts[ $domain ];
+		$from          = 'default' === $domain ? $locale . '-' : $domain . '-' . $locale . '-';
+		$to            = 'default' === $domain ? $tag . '-' : $domain . '-' . $tag . '-';
+		$name          = basename( $file );
 
-		return 0 === strpos( $name, $from ) ? dirname( $file ) . '/' . $to . substr( $name, strlen( $from ) ) : $file;
+		return 0 === strpos( $name, $from ) ? ( '' !== $dir ? $dir : dirname( $file ) ) . '/' . $to . substr( $name, strlen( $from ) ) : $file;
 	}
 
 	/**
@@ -204,6 +254,23 @@ class TemplatePacks {
 
 		return [
 			'available'   => static fn (): array => (array) wp_get_available_translations(),
+			'pot'         => static fn (): string => defined( 'WC_ABSPATH' ) ? WC_ABSPATH . 'i18n/languages/woocommerce.pot' : '',
+			'shared'      => static function ( string $code, array $entries ): ?array {
+				if ( ! SiteConnection::is_connected() ) {
+					return null;
+				}
+				$answer = SiteRequests::post(
+                    '/v1/site/template-packs',
+                    [
+						'domain' => 'woocommerce',
+						'language' => $code,
+						'entries' => $entries,
+					],
+                    30
+                );
+
+				return is_array( $answer ) ? $answer : null;
+			},
 			'core'        => static fn ( string $wp ): bool => wp_download_language_pack( $wp ) === $wp,
 			'woocommerce' => static function ( string $wp, string $version ): bool {
 				static $packs = null;
