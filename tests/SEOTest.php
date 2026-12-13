@@ -91,11 +91,13 @@ reset_seo_test( $languages, [ 'output_hreflang' => false, 'include_x_default' =>
 $output = seo_test_capture( [ $seo, 'add_hreflang_tags' ] );
 assert_true( '' === $output, 'No hreflang may print when output_hreflang is off, got: ' . $output );
 
-// --- Only content pages carry the tags ---
+// --- Search results carry no tags ---
 reset_seo_test( $languages );
 $GLOBALS['wp_test_is_singular'] = false;
+$GLOBALS['wp_test_is_search']   = true;
 $output = seo_test_capture( [ $seo, 'add_hreflang_tags' ] );
-assert_true( '' === $output, 'An archive or search page must not carry hreflang, got: ' . $output );
+assert_true( '' === $output, 'A search page must not carry hreflang, got: ' . $output );
+$GLOBALS['wp_test_is_search'] = false;
 
 // --- The front page falls back to the home URL ---
 $GLOBALS['wp_test_is_front_page']     = true;

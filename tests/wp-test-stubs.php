@@ -863,6 +863,7 @@ function wp_test_reset( array $options ): void {
 	$GLOBALS['wp_test_subscription_response'] = null;
 	$GLOBALS['wp_test_queried_object_id']    = 0;
 	$GLOBALS['wp_test_is_singular']          = false;
+	$GLOBALS['wp_test_is_search']            = false;
 	$GLOBALS['wp_test_is_preview']           = false;
 	$GLOBALS['wp_test_is_archive']           = false;
 	$GLOBALS['wp_test_is_paged']             = false;
@@ -2629,6 +2630,16 @@ function is_singular( $post_types = '' ): bool {
 
 function is_home(): bool {
 	return ! empty( $GLOBALS['wp_test_is_home'] );
+}
+
+if ( ! function_exists( 'is_404' ) ) {
+	function is_404(): bool {
+		return ! empty( $GLOBALS['wp_test_is_404'] );
+	}
+}
+
+function is_search(): bool {
+	return ! empty( $GLOBALS['wp_test_is_search'] );
 }
 
 function is_front_page(): bool {

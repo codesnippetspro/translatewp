@@ -144,7 +144,7 @@ class SEO {
             return false;
         }
 
-        return is_singular() || is_front_page() || is_home() || RequestedPage::is_listing();
+        return ! is_404() && ! is_search();
     }
 
     private function current_content_url(): string {
