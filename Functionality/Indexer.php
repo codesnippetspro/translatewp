@@ -33,6 +33,8 @@ use TranslateWP\Components\TranslationUrl;
  */
 class Indexer {
 	public const JOB_POLL_CURSOR_OPTION = 'translatewp_job_poll_cursor';
+	// Jobs whose outcome one status call reads.
+	public const JOB_STATUS_BATCH = 200;
 	private const TERMINAL_JOB_OUTCOMES = [ 'done', 'cancelled', 'failed', 'expired', 'unknown', 'deferred' ];
 
 
@@ -955,14 +957,14 @@ class Indexer {
 	 *
 	 * A wait that belongs to one page holds only that page's row.
 	 *
-	 * @param string $job_id      The finished job.
+	 * @param int[]  $rows        The finished job's rows.
 	 * @param int    $retry_after Seconds the job as a whole waits.
 	 * @param string $reason      Why, in the service's word; empty when it gave none.
 	 * @param array  $pages       Page address => [ seconds, reason ] for each page the service named.
 	 */
-	private function requeue_deferred_job( string $job_id, int $retry_after, string $reason = '', array $pages = [], string $provider = '' ): void {
+	private function requeue_deferred_job( array $rows, int $retry_after, string $reason = '', array $pages = [], string $provider = '' ): void {
 		$held = [];
-		foreach ( $this->queue->remembered_jobs()[ $job_id ] ?? [] as $row_id ) {
+		foreach ( $rows as $row_id ) {
 			$row = $this->queue->row_identity( (int) $row_id );
 			if ( '' === $row['language'] || self::MISS_OBJECT_TYPE === $row['object_type'] ) {
 				continue;
@@ -1044,7 +1046,65 @@ class Indexer {
 	}
 
 	private function read_job_outcome( string $job_id, float $timeout ): string {
-		$status = SiteRequests::get( '/v1/translation/jobs/' . rawurlencode( $job_id ) . '/status', [], $timeout );
+		return $this->apply_job_status( $job_id, SiteRequests::get( '/v1/translation/jobs/' . rawurlencode( $job_id ) . '/status', [], $timeout ), $this->queue->rows_of_jobs( [ $job_id ] )[ $job_id ] ?? [] );
+	}
+
+	/**
+	 * What became of these jobs, in order, read in one call and applied while
+	 * the pass has time: the jobs read, each with its outcome. A failed call
+	 * reads them all as unavailable; a service without the batch read answers
+	 * the first job alone; a job the service does not list is unknown to it.
+	 *
+	 * @param string[]                                $job_ids At most JOB_STATUS_BATCH jobs.
+	 * @param float                                   $timeout Seconds the call may take.
+	 * @param \TranslateWP\Components\ReadinessBudget $budget  The pass's time, checked before each further call and each job applied.
+	 * @return array<string, string> Job id => outcome, for the jobs read.
+	 */
+	private function read_job_outcomes( array $job_ids, float $timeout, \TranslateWP\Components\ReadinessBudget $budget ): array {
+		$answer = SiteRequests::post( '/v1/translation/jobs/status', [ 'jobIds' => array_values( $job_ids ) ], $timeout );
+		$error  = is_wp_error( $answer ) ? (array) $answer->get_error_data() : [];
+		if ( 404 === (int) ( $error['status'] ?? 0 ) ) {
+			$first = (string) reset( $job_ids );
+			$left  = min( $timeout, $budget->remaining_seconds() );
+
+			return $left > 0 ? [ $first => $this->read_job_outcome( $first, $left ) ] : [];
+		}
+		if ( is_wp_error( $answer ) || ! is_array( $answer['jobs'] ?? null ) ) {
+			return array_fill_keys( $job_ids, 'unavailable' );
+		}
+		$listed = [];
+		foreach ( $answer['jobs'] as $status ) {
+			if ( is_array( $status ) && is_string( $status['jobId'] ?? null ) ) {
+				$listed[ $status['jobId'] ] = $status;
+			}
+		}
+		$rows     = $this->queue->rows_of_jobs( $job_ids );
+		$outcomes = [];
+		foreach ( $job_ids as $job_id ) {
+			if ( $budget->remaining_seconds() <= 0 ) {
+				break;
+			}
+			$outcomes[ $job_id ] = $this->apply_job_status( $job_id, $listed[ $job_id ] ?? new \WP_Error( 'job_not_found', '', [ 'status' => 404 ] ), $rows[ $job_id ] ?? [] );
+		}
+
+		return $outcomes;
+	}
+
+	/**
+	 * Acts on one job's status as the service gave it: pages it handed back go
+	 * back in line, and a finished job lets go of its rows.
+	 *
+	 * A job's rows are acted on once: only the rows this answer lets go of the
+	 * job are put back in line, so an answer another pass already applied, or
+	 * a row since given to another job, changes nothing.
+	 *
+	 * @param string          $job_id The job.
+	 * @param array|\WP_Error $status The status answer, or the error reading it.
+	 * @param int[]           $rows   The rows still waiting on the job.
+	 */
+	private function apply_job_status( string $job_id, $status, array $rows ): string {
+		$failure = [];
+		$own_key = false;
 		if ( is_wp_error( $status ) ) {
 			$data = (array) $status->get_error_data();
 			$state = in_array( (int) ( $data['status'] ?? 0 ), [ 404, 410 ], true ) ? 'unknown' : 'unavailable';
@@ -1057,17 +1117,17 @@ class Indexer {
 			if ( 'done' === $state && ( $own_key || self::SERVICE_DEFERRAL_CODE === (string) ( $failure['code'] ?? '' ) ) ) {
 				// Groups the service held back past the life of the job are not translated and not failed: their pages go back in line.
 				$state = 'deferred';
-				$this->requeue_deferred_job(
-					$job_id,
-					self::hold_seconds( $failure['retryAfterSeconds'] ?? null ),
-					sanitize_key( (string) ( $own_key ? $failure['code'] : ( $failure['reason'] ?? '' ) ) ),
-					$own_key ? [] : self::held_pages( $failure ),
-					self::OWN_KEY_RATE_LIMITED === (string) $failure['code'] ? sanitize_key( (string) ( $failure['reason'] ?? '' ) ) : ''
-				);
 			}
 		}
-		if ( in_array( $state, self::TERMINAL_JOB_OUTCOMES, true ) ) {
-			$this->queue->finish_job( $job_id, $state );
+		$finished = $rows && in_array( $state, self::TERMINAL_JOB_OUTCOMES, true ) ? $this->queue->finish_job( $job_id, $state, $rows ) : [];
+		if ( 'deferred' === $state && $finished ) {
+			$this->requeue_deferred_job(
+				$finished,
+				self::hold_seconds( $failure['retryAfterSeconds'] ?? null ),
+				sanitize_key( (string) ( $own_key ? $failure['code'] : ( $failure['reason'] ?? '' ) ) ),
+				$own_key ? [] : self::held_pages( $failure ),
+				self::OWN_KEY_RATE_LIMITED === (string) $failure['code'] ? sanitize_key( (string) ( $failure['reason'] ?? '' ) ) : ''
+			);
 		}
 		return $state;
 	}
@@ -1076,25 +1136,38 @@ class Indexer {
 		$groups = $this->queue->remembered_jobs();
 		$pending = get_option( \TranslateWP\Components\Migrations::JOB_CLEANUP_OPTION, false );
 		$ids = array_values( array_unique( array_merge( is_array( $pending ) ? $pending : [], array_keys( $groups ) ) ) );
-		$known = [];
 		$last = array_search( get_option( self::JOB_POLL_CURSOR_OPTION, '' ), $ids, true );
 		$job_count = count( $ids );
 		$start = false === $last ? 0 : ( $last + 1 ) % max( 1, $job_count );
+		$due = [];
 		for ( $offset = 0; $offset < $job_count; ++$offset ) {
 			$id = $ids[ ( $start + $offset ) % $job_count ];
-			if ( ! isset( $groups[ $id ] ) ) {
-				$pending = is_array( $pending ) ? array_values( array_diff( $pending, [ $id ] ) ) : $pending;
-				continue;
+			if ( isset( $groups[ $id ] ) ) {
+				$due[] = $id;
+			} elseif ( is_array( $pending ) ) {
+				$pending = array_values( array_diff( $pending, [ $id ] ) );
 			}
+		}
+		$known = [];
+		$next  = 0;
+		$total = count( $due );
+		while ( $next < $total ) {
 			$timeout = $budget->claim_status_timeout();
 			if ( $timeout <= 0 ) {
 				break;
 			}
-			$known[ $id ] = $this->read_job_outcome( $id, $timeout );
-			update_option( self::JOB_POLL_CURSOR_OPTION, $id, false );
-			if ( 'unavailable' !== $known[ $id ] && is_array( $pending ) ) {
-				$pending = array_values( array_diff( $pending, [ $id ] ) );
+			$read = $this->read_job_outcomes( array_slice( $due, $next, self::JOB_STATUS_BATCH ), $timeout, $budget );
+			if ( ! $read ) {
+				break;
 			}
+			foreach ( $read as $id => $outcome ) {
+				$known[ $id ] = $outcome;
+				if ( 'unavailable' !== $outcome && is_array( $pending ) ) {
+					$pending = array_values( array_diff( $pending, [ $id ] ) );
+				}
+			}
+			$next += count( $read );
+			update_option( self::JOB_POLL_CURSOR_OPTION, $due[ $next - 1 ], false );
 		}
 		if ( is_array( $pending ) ) {
 			update_option( \TranslateWP\Components\Migrations::JOB_CLEANUP_OPTION, $pending, false );

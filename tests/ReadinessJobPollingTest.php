@@ -53,37 +53,65 @@ foreach ( [ 'done', 'failed', 'cancelled', 'expired', 'unknown', 'finished', 'co
 	polling_check( 'unknown' === $queue->job_outcome( $first ), 'A replacement job clears the previous completion evidence' );
 }
 
+// One status call reads a batch of jobs; a pass makes at most three calls and a later pass goes on where the last one stopped.
 [ $queue, $indexer ] = polling_reset();
-for ( $i = 1; $i <= 5; ++$i ) {
-	polling_row( $queue, $i, 'open-' . $i );
-}
-$indexer->poll_remembered_jobs( new ReadinessBudget() );
-polling_check( [ 'open-1', 'open-2', 'open-3' ] === $GLOBALS['wp_test_job_status_requests'], 'A request makes at most three status calls' );
-$indexer->poll_remembered_jobs( new ReadinessBudget() );
-polling_check( [ 'open-4', 'open-5', 'open-1' ] === array_slice( $GLOBALS['wp_test_job_status_requests'], 3 ), 'Open jobs cannot starve later job IDs' );
-polling_check( 5 === count( $queue->remembered_jobs() ), 'Open jobs keep all their references' );
-
-[ $queue, $indexer ] = polling_reset();
-for ( $i = 1; $i <= 4; ++$i ) {
-	polling_row( $queue, $i, 'slow-' . $i );
+$count = 2 * Indexer::JOB_STATUS_BATCH + 1;
+for ( $i = 1; $i <= $count; ++$i ) {
+	polling_row( $queue, $i, 'job-' . $i );
 }
 $now = 100.0;
-$budget = new ReadinessBudget( 3.0, static function () use ( &$now ): float { return $now; } );
+$clock = static function () use ( &$now ): float { return $now; };
 wp_test_set_filter( 'translatewp_site_request_headers', static function ( $headers ) use ( &$now ) { $now += 1.6; return $headers; } );
+$budget = new ReadinessBudget( 3.0, $clock );
 $indexer->poll_remembered_jobs( $budget );
-polling_check( 2 === count( $GLOBALS['wp_test_job_status_requests'] ), 'Elapsed time stops the request before a third slow call' );
-$timeouts = array_column( $GLOBALS['wp_test_remote_get_args'], 'timeout' );
+polling_check( 2 === count( $GLOBALS['wp_test_job_status_calls'] ), 'Elapsed time stops the request before a third slow call' );
+$timeouts = array_column( $GLOBALS['wp_test_job_status_args'], 'timeout' );
 polling_check( 3.0 === $timeouts[0] && abs( 1.4 - $timeouts[1] ) < 0.00001, 'Each HTTP timeout is bounded by the remaining shared budget' );
 polling_check( 0.0 === $budget->remaining_seconds(), 'The exhausted budget cannot admit further remote work' );
+polling_check( [ Indexer::JOB_STATUS_BATCH, Indexer::JOB_STATUS_BATCH ] === array_map( 'count', $GLOBALS['wp_test_job_status_calls'] ) && 'job-1' === $GLOBALS['wp_test_job_status_calls'][0][0], 'Each call reads a batch of jobs, in order' );
+wp_test_set_filter( 'translatewp_site_request_headers', static fn ( $headers ) => $headers );
+$indexer->poll_remembered_jobs( new ReadinessBudget() );
+$later = array_slice( $GLOBALS['wp_test_job_status_calls'], 2 );
+polling_check( 'job-' . ( Indexer::JOB_STATUS_BATCH + 1 ) === ( $later[0][0] ?? '' ), 'Answers that arrive after the deadline are not applied; the next pass reads those jobs again' );
+polling_check( [ 'job-' . $count, 'job-1' ] === [ $later[1][0] ?? '', $later[1][1] ?? '' ] && count( $later ) <= 3, 'Open jobs cannot starve later job IDs, and a request makes at most three status calls' );
+polling_check( $count === count( $queue->remembered_jobs() ), 'Open jobs keep all their references' );
+
+// The real case: a fill job translated 1 of the page's 21 groups and handed 20 back for pace; the bulk read puts the page back in line.
+[ $queue, $indexer ] = polling_reset();
+$queue->enqueue( [ [ 'object_type' => 'post', 'object_id' => 1749, 'language' => 'it', 'url' => 'https://example.com/aktualitates/block-quotes/', 'priority' => 1000 ] ] );
+$rows  = $queue->list_rows();
+$quote = (int) end( $rows )['id'];
+update_post_meta( $quote, '_twp_status', IndexQueue::STATUS_DONE );
+$queue->remember_job( $quote, '580bc006-c039-4460-9945-ca5d93bc7b9f' );
+$GLOBALS['wp_test_job_states']['580bc006-c039-4460-9945-ca5d93bc7b9f']   = 'done';
+$GLOBALS['wp_test_job_failures']['580bc006-c039-4460-9945-ca5d93bc7b9f'] = [
+	'code'              => 'background_deferred',
+	'reason'            => 'pace',
+	'retryAfterSeconds' => 0,
+	'pages'             => [ [ 'pageUrl' => 'https://example.com/aktualitates/block-quotes', 'reason' => 'pace', 'retryAfterSeconds' => 0 ] ],
+];
+$known = $indexer->poll_remembered_jobs( new ReadinessBudget() );
+polling_check( [ '580bc006-c039-4460-9945-ca5d93bc7b9f' => 'deferred' ] === $known, 'the handed-back job is read as deferred, got ' . wp_json_encode( $known ) );
+$again = array_values( array_filter( $queue->list_rows(), static fn ( array $row ): bool => 1749 === (int) $row['object_id'] && 'it' === $row['language'] && IndexQueue::STATUS_PENDING === ( $row['status'] ?? '' ) ) );
+polling_check( 1 === count( $again ), 'and the page is back in line to be translated, got ' . wp_json_encode( array_map( static fn ( array $row ): array => [ $row['status'] ?? '', $row['stage'] ?? '' ], $queue->list_rows() ) ) );
+
+// A service without the batch read: one job per call, as before.
+[ $queue, $indexer ] = polling_reset();
+polling_row( $queue, 1, 'single-1' );
+polling_row( $queue, 2, 'single-2' );
+$GLOBALS['wp_test_job_states']['single-1'] = 'done';
+$GLOBALS['wp_test_job_status_response']    = [ 'response' => [ 'code' => 404 ], 'body' => '{"error":"not found"}' ];
+$known = $indexer->poll_remembered_jobs( new ReadinessBudget() );
+polling_check( 'done' === ( $known['single-1'] ?? '' ) && [ 'single-2' ] === array_keys( $queue->remembered_jobs() ), 'without the batch read each call still reads one job, got ' . wp_json_encode( $known ) );
 
 [ $queue, $indexer ] = polling_reset();
 $id = polling_row( $queue, 1, 'retry' );
-$GLOBALS['wp_test_remote_get_response'] = [ 'response' => [ 'code' => 503 ], 'body' => '{}' ];
+$GLOBALS['wp_test_job_status_response'] = [ 'response' => [ 'code' => 503 ], 'body' => '{}' ];
 update_option( Migrations::JOB_CLEANUP_OPTION, [ 'retry' ] );
 $indexer->poll_remembered_jobs( new ReadinessBudget() );
 polling_check( 'retry' === $queue->job_id( $id ), 'A service failure keeps its polling reference' );
 polling_check( [ 'retry' ] === get_option( Migrations::JOB_CLEANUP_OPTION ), 'An inconclusive cleanup retries on a later request' );
-$GLOBALS['wp_test_remote_get_response'] = [ 'response' => [ 'code' => 200 ], 'body' => '{}' ];
+$GLOBALS['wp_test_job_status_response'] = [ 'response' => [ 'code' => 200 ], 'body' => '{}' ];
 $indexer->poll_remembered_jobs( new ReadinessBudget() );
 polling_check( 'retry' === $queue->job_id( $id ) && [ 'retry' ] === get_option( Migrations::JOB_CLEANUP_OPTION ), 'A malformed status response is inconclusive, not a completed cleanup' );
 
@@ -97,9 +125,9 @@ Migrations::maybe_run();
 polling_check( 8 === count( get_option( Migrations::JOB_CLEANUP_OPTION ) ), 'The one-time cleanup records old references even on a prior release candidate' );
 polling_check( [] === $GLOBALS['wp_test_job_status_requests'], 'Migration never polls the service during page rendering' );
 for ( $pass = 0; $pass < 3; ++$pass ) {
-	$before = count( $GLOBALS['wp_test_job_status_requests'] );
+	$before = count( $GLOBALS['wp_test_job_status_calls'] );
 	$indexer->poll_remembered_jobs( new ReadinessBudget() );
-	polling_check( count( $GLOBALS['wp_test_job_status_requests'] ) - $before <= 3, 'Cleanup shares the per-request call cap' );
+	polling_check( count( $GLOBALS['wp_test_job_status_calls'] ) - $before <= 3, 'Cleanup shares the per-request call cap' );
 }
 polling_check( [] === $queue->remembered_jobs() && [] === get_option( Migrations::JOB_CLEANUP_OPTION ), 'Bounded passes empty the historical done-job list' );
 polling_row( $queue, 9, 'new-open' );

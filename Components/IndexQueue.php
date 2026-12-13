@@ -2760,11 +2760,75 @@ class IndexQueue {
 		return $jobs;
 	}
 
-	public function finish_job( string $job_id, string $outcome ): void {
-		foreach ( $this->remembered_jobs()[ $job_id ] ?? [] as $id ) {
-			update_post_meta( $id, self::META_JOB_OUTCOME, $outcome );
-			delete_post_meta( $id, self::META_JOB_ID, $job_id );
+	/**
+	 * The rows still waiting on each of these jobs, in one query.
+	 *
+	 * @param string[] $job_ids The jobs.
+	 * @return array<string, int[]> Job id => row ids; a job no row waits on is left out.
+	 */
+	public function rows_of_jobs( array $job_ids ): array {
+		if ( ! $job_ids ) {
+			return [];
 		}
+		$ids = get_posts(
+			[
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => 'private',
+				'posts_per_page' => -1,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- one query for a batch of jobs.
+				'meta_query'     => [
+					[
+						'key'     => self::META_JOB_ID,
+						'value'   => array_values( $job_ids ),
+						'compare' => 'IN',
+					],
+				],
+			]
+		);
+		$rows = [];
+		foreach ( $ids as $id ) {
+			$rows[ $this->job_id( (int) $id ) ][] = (int) $id;
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * Lets the job's rows go with its outcome: only a row that still waits on
+	 * this job at that moment is changed, so a row since given to another job
+	 * stays with it. Returns the rows it let go.
+	 *
+	 * @param string     $job_id  The job.
+	 * @param string     $outcome What became of it.
+	 * @param int[]|null $rows    The job's rows as last looked up, or null to look them up.
+	 * @return int[]
+	 */
+	public function finish_job( string $job_id, string $outcome, ?array $rows = null ): array {
+		global $wpdb;
+
+		$finished = [];
+		foreach ( $rows ?? ( $this->rows_of_jobs( [ $job_id ] )[ $job_id ] ?? [] ) as $id ) {
+			// One statement keyed on this job: delete_post_meta() selects then deletes, and a row given to another job in between would lose that job.
+			$released = $wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->postmeta,
+				[
+					'post_id'    => (int) $id,
+					'meta_key'   => self::META_JOB_ID, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					'meta_value' => $job_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+				],
+				[ '%d', '%s', '%s' ]
+			);
+			if ( 1 !== $released ) {
+				continue;
+			}
+			wp_cache_delete( (int) $id, 'post_meta' );
+			update_post_meta( (int) $id, self::META_JOB_OUTCOME, $outcome );
+			$finished[] = (int) $id;
+		}
+
+		return $finished;
 	}
 
 	public function job_outcome( int $id ): string {
