@@ -66,6 +66,7 @@ class CleanupInventory {
 		LexiconRefresh::OPTION,
 		LexiconRefresh::RUN_OPTION,
 		QuotaHandoff::OPTION,
+		\TranslateWP\Functionality\TemplatePacks::OPTION,
 		'translatewp_alt_text_notice',
 		'translatewp_translation_managers',
 		Access::ROLE_MAP_OPTION,

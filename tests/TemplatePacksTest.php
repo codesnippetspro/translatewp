@@ -147,6 +147,8 @@ $_SERVER['HTTP_REFERER']                    = 'https://example.com/de/checkout/'
 $_COOKIE[ LanguageUrl::CHOICE_COOKIE ] = 'de';
 tp_check( 'lv' === LanguageUrl::visitor_locale(), 'the address\'s own folder wins over the referring page and the last choice' );
 
+tp_check( in_array( TemplatePacks::OPTION, \TranslateWP\Components\CleanupInventory::INFRASTRUCTURE_OPTIONS, true ), 'uninstall removes what each language has' );
+
 array_map( 'unlink', array_merge( glob( $lang_dir . '/plugins/*' ), glob( $lang_dir . '/*.*' ) ) );
 rmdir( $lang_dir . '/plugins' );
 rmdir( $lang_dir );
