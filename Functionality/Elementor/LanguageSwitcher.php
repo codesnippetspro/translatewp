@@ -2,9 +2,7 @@
 
 namespace TranslateWP\Functionality\Elementor;
 
-use TranslateWP\Components\Options;
 use TranslateWP\Functionality\ElementorSwitcher;
-use TranslateWP\Functionality\SwitcherSurfaces;
 
 /**
  * The Elementor "Language Switcher" widget. On the page it is the shared
@@ -83,23 +81,7 @@ class LanguageSwitcher extends \Elementor\Widget_Base {
 
 	protected function render() {
 		echo '<div class="twp-elementor-switcher">';
-		echo ElementorSwitcher::in_editor() ? '<span data-twp-elementor-preview class="translatewp-no-translate">' . $this->stand_in() . '</span>' : SwitcherSurfaces::PLACEHOLDER; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- both are built from escaped parts.
+		echo ElementorSwitcher::markup(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts.
 		echo '</div>';
-	}
-
-	/** What the editor shows in place of the live switcher: a labelled box with the site's languages. The editor bundle draws the real switcher over it. */
-	private function stand_in(): string {
-		$codes = [];
-		foreach ( (array) Options::get( 'languages.list', [] ) as $language ) {
-			if ( is_array( $language ) && ! empty( $language['active'] ) && ! empty( $language['locale'] ) ) {
-				$codes[] = esc_html( strtoupper( (string) $language['locale'] ) );
-			}
-		}
-
-		return '<span class="twp-elementor-standin translatewp-no-translate" style="display:inline-flex;align-items:center;gap:.6em;padding:.5em .9em;border:1px dashed #8c8f94;border-radius:6px;background:#f6f7f7;color:#1d2327;font:14px/1.4 sans-serif">'
-			. '<strong>' . esc_html__( 'Language switcher', 'translate' ) . '</strong>'
-			. '<span>' . ( [] === $codes ? esc_html__( 'No languages yet', 'translate' ) : implode( ' · ', $codes ) ) . '</span>'
-			. '<em style="opacity:.7">' . esc_html__( 'Preview: visitors see the live switcher here.', 'translate' ) . '</em>'
-			. '</span>';
 	}
 }
