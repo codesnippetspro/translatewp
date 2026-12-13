@@ -31,7 +31,8 @@ class SettingsScope {
 			'ai_crawlers'           => self::group( __( 'AI crawler policy', 'translate' ), self::TIER_NETWORK_DELEGABLE, [ self::part( 'translatewp_languages', 'seo', [ 'ai_crawlers' ] ) ] ),
 			'switcher_appearance'   => self::group( __( 'Switcher appearance', 'translate' ), self::TIER_NETWORK_DEFAULT, [ self::part( 'translatewp_languages', 'switcher', null, self::PLACEMENT_KEYS ) ] ),
 			'seo_technical'         => self::group( __( 'Technical SEO', 'translate' ), self::TIER_NETWORK_DEFAULT, [ self::part( 'translatewp_languages', 'seo', null, array_merge( [ 'ai_crawlers' ], self::VISITOR_SEO_KEYS ) ) ] ),
-			'translation_behaviour' => self::group( __( 'Translation behaviour', 'translate' ), self::TIER_NETWORK_DEFAULT, [ self::part( 'translatewp_translations', 'settings', null, array_merge( self::CONTENT_KEYS, self::AREA_KEYS, self::AUDIENCE_KEYS, [ 'auto_translate' ] ) ) ] ),
+			'translation_behaviour' => self::group( __( 'Translation behaviour', 'translate' ), self::TIER_NETWORK_DEFAULT, [ self::part( 'translatewp_translations', 'settings', null, array_merge( self::CONTENT_KEYS, self::AREA_KEYS, self::AUDIENCE_KEYS, [ 'auto_translate', QuotaHandoff::SETTING_KEY ] ) ) ] ),
+			'own_key_routing'       => self::group( __( 'TranslateWP model first, then your provider', 'translate' ), self::TIER_NETWORK_ONLY, [ self::part( 'translatewp_translations', 'settings', [ QuotaHandoff::SETTING_KEY ] ) ] ),
 			'content_areas'         => self::group( __( 'Page areas', 'translate' ), self::TIER_NETWORK_DEFAULT, [ self::part( 'translatewp_translations', 'settings', self::AREA_KEYS ) ] ),
 			'role_permissions'      => self::group( __( 'Who can manage translations', 'translate' ), self::TIER_NETWORK_DEFAULT, [ self::part( Access::ROLE_MAP_OPTION, null ) ] ),
 			'visitor_language'      => self::group(

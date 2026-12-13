@@ -118,6 +118,7 @@ $expected_groups = [
 	[ 'translatewp_translations', 'settings', 'categories', 'content_selection' ],
 	[ 'translatewp_translations', 'settings', 'translate_all_content', 'content_selection' ],
 	[ 'translatewp_translations', 'settings', 'preserve_html_attributes', 'translation_behaviour' ],
+	[ 'translatewp_translations', 'settings', 'own_providers_after_quota', 'own_key_routing' ],
 	[ 'translatewp_translations', 'settings', 'translate_comments', 'content_areas' ],
 	[ 'translatewp_translations', 'settings', 'translate_menus', 'content_areas' ],
 	[ 'translatewp_translations', 'settings', 'translate_widgets', 'content_areas' ],
@@ -134,6 +135,7 @@ foreach ( $expected_groups as [ $option, $path, $key, $group_id ] ) {
 $expected_tiers = [
 	'account'               => 'network_only',
 	'uninstall'             => 'network_only',
+	'own_key_routing'       => 'network_only',
 	'ai_crawlers'           => 'network_delegable',
 	'switcher_appearance'   => 'network_default',
 	'seo_technical'         => 'network_default',

@@ -10,7 +10,8 @@ namespace TranslateWP\Components;
 class QuotaHandoff {
 
 	public const OPTION       = 'translatewp_quota_handoff';
-	public const SETTING_PATH = 'translations.settings.own_providers_after_quota';
+	public const SETTING_KEY  = 'own_providers_after_quota';
+	public const SETTING_PATH = 'translations.settings.' . self::SETTING_KEY;
 	// A pin outlives any job the service still runs; a job the site never closed is forgotten after this.
 	public const PIN_MAX_AGE_SECONDS = 7 * DAY_IN_SECONDS;
 	// Each pin is its own option row, written and deleted on its own, so two

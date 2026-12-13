@@ -111,6 +111,14 @@ assert_true( is_locked_refusal( save( 'advanced', [ 'delete_on_uninstall' => tru
 subsite_admin( true );
 assert_true( ! ( save( 'advanced', [ 'delete_on_uninstall' => true ] ) instanceof WP_Error ), 'a super admin sets the uninstall rule on a subsite' );
 
+// --- "TranslateWP model first, then your provider" routes spend on the network's key: the network admin's only ---
+subsite_admin();
+network_values( [ 'translatewp_languages' => [ 'switcher' => [ 'text_color' => '#111111' ] ] ] );
+assert_true( is_locked_refusal( save( 'translations.settings', [ 'own_providers_after_quota' => true ] ), 'own_key_routing' ), 'a subsite admin cannot switch the own key to second place' );
+assert_true( ! ( save( 'translations.settings', [ 'translate_menus' => false ] ) instanceof WP_Error ), 'other translation settings stay the subsite\'s to change' );
+subsite_admin( true );
+assert_true( ! ( save( 'translations.settings', [ 'own_providers_after_quota' => true ] ) instanceof WP_Error ), 'the network admin can' );
+
 // --- the uninstall rule reads from the network ---
 subsite_admin();
 network_values( [ 'translatewp_advanced' => [ 'delete_on_uninstall' => true ] ] );
