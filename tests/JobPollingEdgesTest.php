@@ -8,7 +8,8 @@ require dirname(__DIR__).'/vendor/autoload.php';
 require_once __DIR__.'/wp-test-stubs.php';
 
 // The job status poll under load and against an older service: a pass reads each job once, stops at its
-// deadline, carries the rest to the next pass, and applies a job's outcome once even when passes overlap.
+// deadline, carries the rest to the next pass, and applies a job's outcome once, to rows still waiting on that
+// job, even when passes overlap.
 
 final class PollingEdgesQueue extends IndexQueue {
     public ?array $fixtureJobs = null;
@@ -17,14 +18,27 @@ final class PollingEdgesQueue extends IndexQueue {
     public int $scans = 0;
     public float $clock = 100.0;
     public float $finishSeconds = 0.0;
+    public int $rowLookups = 0;
+    public $afterRowLookup = null;
+    public function rows_of_jobs(array $job_ids): array {
+        $this->rowLookups++;
+        $rows=parent::rows_of_jobs($job_ids);
+        if($this->afterRowLookup){
+            $callback=$this->afterRowLookup;
+            $this->afterRowLookup=null;
+            $callback();
+        }
+        return $rows;
+    }
     public function remembered_jobs(): array {
         $this->scans++;
         return $this->fixtureJobs ?? parent::remembered_jobs();
     }
-    public function finish_job(string $job_id, string $outcome): void {
-        if (isset($this->remembered_jobs()[$job_id])) $this->effectiveFinishes++;
-        parent::finish_job($job_id,$outcome);
+    public function finish_job(string $job_id, string $outcome, ?array $rows = null): array {
+        $finished = parent::finish_job($job_id, $outcome, $rows);
+        if ($finished) $this->effectiveFinishes++;
         $this->clock += $this->finishSeconds;
+        return $finished;
     }
     public function hold_background(int $until): void {
         $this->holds++;
@@ -107,6 +121,28 @@ $cases['terminal work deadline']=static function(){
     $indexer->poll_remembered_jobs($budget);
     echo json_encode(['finished'=>$q->effectiveFinishes,'queueScans'=>$q->scans,'elapsed'=>$q->clock-100.0,'remainingJobs'=>count($q->remembered_jobs())]).PHP_EOL;
     demand($q->clock<=101.0051,'terminal outcomes continue applying after the shared deadline');
+};
+$cases['overlap after lookup']=static function(){
+    [$q,$outer]=fixture(); $id=seed($q,1)['job-1'];
+    $inner=new Indexer('', '', $q, null, false);
+    $GLOBALS['wp_test_job_states']['job-1']='done';
+    $GLOBALS['wp_test_job_failures']['job-1']=['code'=>'background_deferred','reason'=>'service_restarted','retryAfterSeconds'=>60];
+    $q->afterRowLookup=static function()use($inner,$q,$id){
+        $inner->poll_remembered_jobs(new ReadinessBudget());
+        update_post_meta($id,'_twp_status',IndexQueue::STATUS_DONE);
+        $q->remember_job($id,'replacement');
+    };
+    $outer->poll_remembered_jobs(new ReadinessBudget());
+    $row=$q->list_rows()[0];
+    echo json_encode(['status'=>$row['status'],'job'=>$q->job_id($id),'holds'=>$q->holds]).PHP_EOL;
+    demand($row['status']===IndexQueue::STATUS_DONE && $q->job_id($id)==='replacement' && $q->holds===1,'old snapshot reapplies the hand-back to a row now waiting on a replacement job');
+};
+$cases['terminal batch uses one row lookup']=static function(){
+    [$q,$indexer]=fixture(); $jobs=seed($q,10);
+    foreach(array_keys($jobs) as $job) $GLOBALS['wp_test_job_states'][$job]='done';
+    $indexer->poll_remembered_jobs(new ReadinessBudget());
+    echo json_encode(['jobs'=>count($jobs),'jobRowLookups'=>$q->rowLookups]).PHP_EOL;
+    demand($q->rowLookups===1,'finish_job repeats the meta query for each terminal outcome');
 };
 $failed=0;
 foreach($cases as $name=>$case){
