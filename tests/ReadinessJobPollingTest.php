@@ -72,7 +72,8 @@ polling_check( [ Indexer::JOB_STATUS_BATCH, Indexer::JOB_STATUS_BATCH ] === arra
 wp_test_set_filter( 'translatewp_site_request_headers', static fn ( $headers ) => $headers );
 $indexer->poll_remembered_jobs( new ReadinessBudget() );
 $later = array_slice( $GLOBALS['wp_test_job_status_calls'], 2 );
-polling_check( [ [ 'job-' . $count, 'job-1' ] ] === array_map( static fn ( array $ids ): array => [ $ids[0], $ids[1] ?? '' ], array_slice( $later, 0, 1 ) ) && count( $later ) <= 3, 'Open jobs cannot starve later job IDs, and a request makes at most three status calls' );
+polling_check( 'job-' . ( Indexer::JOB_STATUS_BATCH + 1 ) === ( $later[0][0] ?? '' ), 'Answers that arrive after the deadline are not applied; the next pass reads those jobs again' );
+polling_check( [ 'job-' . $count, 'job-1' ] === [ $later[1][0] ?? '', $later[1][1] ?? '' ] && count( $later ) <= 3, 'Open jobs cannot starve later job IDs, and a request makes at most three status calls' );
 polling_check( $count === count( $queue->remembered_jobs() ), 'Open jobs keep all their references' );
 
 // The real case: a fill job translated 1 of the page's 21 groups and handed 20 back for pace; the bulk read puts the page back in line.
