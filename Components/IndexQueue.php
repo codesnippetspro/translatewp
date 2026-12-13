@@ -1342,6 +1342,38 @@ class IndexQueue {
 		return self::PAYLOAD_PREFIX . base64_encode( $payload );
 	}
 
+	/** The page-languages translated since a time: push rows done and last updated after it. */
+	public function done_push_rows_since( int $since ): int {
+		return count(
+			get_posts(
+				[
+					'post_type'      => self::POST_TYPE,
+					'post_status'    => 'private',
+					'posts_per_page' => -1,
+					'fields'         => 'ids',
+					'no_found_rows'  => true,
+					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- the dashboard's cost estimate, read on demand.
+					'meta_query'     => [
+						[
+							'key'   => self::META_STATUS,
+							'value' => self::STATUS_DONE,
+						],
+						[
+							'key'   => self::META_STAGE,
+							'value' => self::STAGE_PUSH,
+						],
+						[
+							'key'     => self::META_UPDATED_AT,
+							'value'   => $since,
+							'compare' => '>=',
+							'type'    => 'NUMERIC',
+						],
+					],
+				]
+			)
+		);
+	}
+
 	/**
 	 * Reads a stored payload; a row written before the encoding holds plain
 	 * JSON and is returned as it is.

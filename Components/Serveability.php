@@ -206,11 +206,17 @@ class Serveability {
 		return is_array( $counts ) && isset( $counts['at'], $counts['pages'], $counts['languages'] ) ? $counts : null;
 	}
 
-	private static function count(): void {
+	public static function published_pages(): int {
 		$pages = 0;
 		foreach ( Indexer::indexable_post_types() as $type ) {
 			$pages += (int) ( wp_count_posts( $type )->publish ?? 0 );
 		}
+
+		return $pages;
+	}
+
+	private static function count(): void {
+		$pages     = self::published_pages();
 		$judged    = ( new IndexQueue() )->judged_by_language( self::CHECKED_META, self::WITHDRAWN_META, FillCursor::on_since() );
 		$languages = [];
 		foreach ( TranslationProxySettings::target_languages() as $locale ) {
