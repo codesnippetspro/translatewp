@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\Migrations;
+use TranslateWP\Functionality\Indexer;
+use TranslateWP\Functionality\ReadinessReconcile;
 
 require dirname( __DIR__ ) . '/vendor/autoload.php';
 require_once __DIR__ . '/wp-test-stubs.php';
@@ -59,6 +61,21 @@ foreach ( $legacy as $id ) {
 }
 cer_check( IndexQueue::STATUS_DEAD === get_post_meta( $current, '_twp_status', true ) && 'byok_invalid_key' === get_post_meta( $current, '_twp_fail_reason', true ), 'a row dead for a current reason is left for Retry failed' );
 cer_check( IndexQueue::STATUS_DONE === get_post_meta( $done, '_twp_status', true ), 'a finished row is untouched' );
+
+// Under the engine the revived pages are background work, so the engine reads the ones that still need reading.
+update_option( IndexQueue::REVIVE_COLD_OPTION, 'pending' );
+$unread = $row( 6, IndexQueue::STATUS_DEAD, [ '_twp_cold_exhausted' => 1 ] );
+wp_update_post( [ 'ID' => $unread, 'post_content' => '' ] );
+cer_check( 1 === $queue->revive_cold_exhausted( 100, 'background_refresh' ) && IndexQueue::STAGE_EXTRACT === get_post_meta( $unread, '_twp_stage', true ), 'a page revived without its text goes back to be read' );
+cer_check( 'background_refresh' === get_post_meta( $unread, '_twp_purpose', true ) && 1 === (int) $queue->engine_extracts( [ 'background_refresh', 'fill' ], IndexQueue::STATUS_PENDING, 1, [], null, true )->found_posts, 'and the engine sees it as background work, got purpose ' . wp_json_encode( get_post_meta( $unread, '_twp_purpose', true ) ) );
+
+// The scheduled pass revives them as background work when the engine runs.
+define( 'TRANSLATEWP_DEMAND_READS', true );
+update_option( IndexQueue::REVIVE_COLD_OPTION, 'pending' );
+$scheduled = $row( 7, IndexQueue::STATUS_DEAD, [ '_twp_cold_exhausted' => 1 ] );
+wp_update_post( [ 'ID' => $scheduled, 'post_content' => '' ] );
+( new ReadinessReconcile( 'translatewp', TRANSLATEWP_VERSION, new Indexer( 'translatewp', TRANSLATEWP_VERSION, $queue ), static fn ( string $language, array $hashes ): array => [], static fn (): int => time(), false ) )->run();
+cer_check( IndexQueue::STATUS_PENDING === get_post_meta( $scheduled, '_twp_status', true ) && 'background_refresh' === get_post_meta( $scheduled, '_twp_purpose', true ), 'the scheduled pass revives it for the engine, got purpose ' . wp_json_encode( get_post_meta( $scheduled, '_twp_purpose', true ) ) );
 
 // Once only: a row that dies the old way again stays dead, and a later update does not schedule another try.
 $queue->charge_cold_retry( $legacy[0], 0 );

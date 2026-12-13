@@ -2629,9 +2629,10 @@ class IndexQueue {
 	/**
 	 * Gives rows that died under 1.1.x after the warm-cache retries one fresh
 	 * try, once per site, a batch per call: they wait for "Retry failed"
-	 * otherwise. Returns how many were revived.
+	 * otherwise. Returns how many were revived. The purpose is the one pages
+	 * revived on their own carry (Indexer::automatic_purpose()).
 	 */
-	public function revive_cold_exhausted( int $limit = 100 ): int {
+	public function revive_cold_exhausted( int $limit = 100, string $purpose = '' ): int {
 		if ( 'pending' !== get_option( self::REVIVE_COLD_OPTION, '' ) ) {
 			return 0;
 		}
@@ -2656,7 +2657,7 @@ class IndexQueue {
 			]
 		);
 		foreach ( $ids as $id ) {
-			$this->revive_row( (int) $id );
+			$this->revive_row( (int) $id, $purpose );
 		}
 		if ( count( $ids ) < $limit ) {
 			update_option( self::REVIVE_COLD_OPTION, 'done', false );
@@ -2669,7 +2670,7 @@ class IndexQueue {
 	 * Puts a dead row back in line with its attempts and reason reset: to the
 	 * push stage when it holds its extracted payload, else to the extract stage.
 	 */
-	private function revive_row( int $post_id ): void {
+	private function revive_row( int $post_id, string $purpose = '' ): void {
 		$payload     = self::decode_payload( (string) get_post_field( 'post_content', $post_id ) );
 		$has_payload = '' !== trim( $payload );
 		update_post_meta( $post_id, self::META_STAGE, $has_payload ? self::STAGE_PUSH : self::STAGE_EXTRACT );
@@ -2682,7 +2683,7 @@ class IndexQueue {
 		delete_post_meta( $post_id, self::META_DEAD_RETRIES );
 		delete_post_meta( $post_id, self::META_COLD_RETRIES );
 		delete_post_meta( $post_id, self::META_COLD_EXHAUSTED );
-		$this->forget_purpose( $post_id );
+		$this->mark_purpose( $post_id, $purpose );
 	}
 
 	public function requeue_cold( array $rows, int $max_attempts, string $purpose = '' ): array {
