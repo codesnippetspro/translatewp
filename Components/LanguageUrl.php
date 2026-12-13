@@ -10,11 +10,30 @@ namespace TranslateWP\Components;
  */
 class LanguageUrl {
 
+	public const CHOICE_COOKIE = 'translatewp_last_choice';
+
 	private static string $requested_locale = '';
 
 	/** The translation language the current request asked for, '' for the default language. */
 	public static function requested_locale(): string {
 		return self::$requested_locale;
+	}
+
+	/**
+	 * The translation language of the visitor behind this request: the address's
+	 * folder, the folder of the page that made the call (a checkout's own calls
+	 * carry none), or the language they last chose. '' for the site's language.
+	 */
+	public static function visitor_locale(): string {
+		$locale = self::requested_locale();
+		if ( '' === $locale && isset( $_SERVER['HTTP_REFERER'] ) ) {
+			$locale = self::split_path( (string) wp_parse_url( esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ), PHP_URL_PATH ) )['locale'];
+		}
+		if ( '' === $locale && isset( $_COOKIE[ self::CHOICE_COOKIE ] ) ) {
+			$locale = sanitize_text_field( wp_unslash( $_COOKIE[ self::CHOICE_COOKIE ] ) );
+		}
+
+		return $locale;
 	}
 
 	public static function set_requested_locale( string $locale ): void {

@@ -124,6 +124,7 @@ class CleanupInventory {
 		TranslationStoreSync::BACKFILL_HOOK,
 		TranslatedEmails::PREWARM_HOOK,
 		TranslatedEmails::DELIVER_HOOK,
+		\TranslateWP\Functionality\TemplatePacks::HOOK,
 	];
 
 	public static function option_names(): array {
