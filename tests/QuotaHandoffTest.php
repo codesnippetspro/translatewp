@@ -179,6 +179,21 @@ assert_handoff( 'rate_limited' === \TranslateWP\Components\TranslationProviderFa
 // --- 9. Uninstall inventory knows the option ---
 assert_handoff( in_array( QuotaHandoff::OPTION, \TranslateWP\Components\CleanupInventory::INFRASTRUCTURE_OPTIONS, true ), '9. the option is cleaned up on uninstall' );
 
+// --- The own key's terms ride on every request that spends it, whoever attached it; never on a hosted one ---
+$reset();
+QuotaHandoff::set_enabled( true );
+add_filter( 'translatewp_own_key_request_body', static fn ( array $body ): array => $body + [ 'byokDailyLimit' => 50000 ], 10, 2 );
+$GLOBALS['wp_test_translation_job_responses'] = [ $quota_answer( '2026-11-01T00:00:00Z' ), $job_answer( 'job-own-9' ) ];
+TranslationProRetry::post( '/v1/translation/jobs', [ 'sourceLang' => 'en', 'targetLang' => 'de' ], 5 );
+$posts = $GLOBALS['wp_test_remote_posts'];
+assert_handoff( ! isset( $posts[0]['body']['byokDailyLimit'] ) && 50000 === ( $posts[1]['body']['byokDailyLimit'] ?? null ), 'the hosted first try carries no limit; the own-key retry carries it' );
+$GLOBALS['wp_test_remote_posts'] = [];
+TranslationProRetry::post( '/v1/translation/jobs/job-own-9/batches', [ 'batchId' => 'b9', 'items' => [ [ 'groupId' => 'g' ] ] ], 5, 'de' );
+assert_handoff( 50000 === ( $GLOBALS['wp_test_remote_posts'][0]['body']['byokDailyLimit'] ?? null ), 'a batch of the pinned own-key job carries the limit' );
+$GLOBALS['wp_test_remote_posts'] = [];
+\TranslateWP\Components\SiteRequests::post( '/v1/translation/jobs', [ 'sourceLang' => 'en', 'targetLang' => 'fr' ], 5 );
+assert_handoff( ! isset( $GLOBALS['wp_test_remote_posts'][0]['body']['byokDailyLimit'] ), 'hosted work never carries it' );
+
 if ( $failures > 0 ) {
 	fwrite( STDERR, "QuotaHandoffTest: {$failures} assertion(s) failed\n" );
 	exit( 1 );
