@@ -158,6 +158,8 @@ export function indexFailureReason(code: string | null | undefined): string
             return __('The provider does not offer this model to your key. Pick another model.', 'translate');
         case 'byok_model_unsupported':
             return __('The provider does not offer this model. Pick another model, then retranslate.', 'translate');
+        case 'byok_rate_limited':
+            return __('Your AI provider key is rate limited. Translation continues on its own when the provider allows it.', 'translate');
         case 'byok_provider_error':
             return __('The provider returned an error. Try again in a few minutes.', 'translate');
         case 'job_create_failed':

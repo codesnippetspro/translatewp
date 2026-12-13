@@ -366,8 +366,8 @@ bd_check( 2 === count( $jobs ) && 2 === count( array_filter( $jobs, static fn( a
 bd_check( 2 === count( $batches ) && 2 === count( array_filter( $batches, static fn( array $r ): bool => isset( $r['body']['byok'] ) ) ), 'and both batches carry it' );
 
 // --- The own key cannot be used: that language's rows wait, uncharged, with the code and the time the service named ---
-function bd_own_key_hold( string $code, int $seconds ): array {
-	return [ 'response' => [ 'code' => 409 ], 'body' => wp_json_encode( [ 'error' => 'Your AI provider refused the key.', 'code' => $code, 'retryAfterSeconds' => $seconds ] ) ];
+function bd_own_key_hold( string $code, int $seconds, string $provider = '' ): array {
+	return [ 'response' => [ 'code' => 409 ], 'body' => wp_json_encode( [ 'error' => 'Your AI provider refused the key.', 'code' => $code, 'retryAfterSeconds' => $seconds ] + ( '' === $provider ? [] : [ 'provider' => $provider ] ) ) ];
 }
 function bd_holds( array $ids ): array {
 	return array_map( static fn( int $id ): string => (string) get_post_meta( $id, '_twp_hold_reason', true ) . '@' . ( (int) get_post_meta( $id, '_twp_held_until', true ) > time() + 800 ? 'later' : 'soon' ), $ids );
@@ -418,6 +418,61 @@ $ids   = bd_rows( $queue, 1, 'background_refresh', 440 );
 $GLOBALS['wp_test_translation_job_responses'] = [ [ 'response' => [ 'code' => 409 ], 'body' => wp_json_encode( [ 'error' => 'Conflict.', 'code' => 'something_else' ] ) ] ];
 ( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
 bd_check( 1 === bd_attempts( $ids ), 'any other 409 is still charged' );
+
+// --- A rate limit on the site's own key: the rows wait for the time the service named, with the provider it named ---
+function bd_providers( array $ids ): array {
+	return array_map( static fn( int $id ): string => (string) get_post_meta( $id, '_twp_hold_provider', true ), $ids );
+}
+$queue = bd_site();
+Options::update( 'languages.list', [ 'en' => [ 'locale' => 'en', 'slug' => 'en', 'active' => true, 'default' => true ], 'fr' => [ 'locale' => 'fr', 'slug' => 'fr', 'active' => true, 'default' => false ], 'de' => [ 'locale' => 'de', 'slug' => 'de', 'active' => true, 'default' => false ] ] );
+$fr = bd_rows( $queue, 2, 'background_refresh', 450 );
+$de = [ (int) $queue->enqueue_push( array_merge( bd_row( 460 ), [ 'language' => 'de' ] ) ) ];
+$GLOBALS['wp_test_translation_job_responses'] = [ bd_own_key_hold( 'byok_rate_limited', 900, 'openai' ) ];
+$result  = ( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
+$refused = (string) ( array_values( array_filter( $GLOBALS['wp_test_remote_posts'], static fn( array $r ): bool => '/v1/translation/jobs' === $r['path'] ) )[0]['body']['targetLang'] ?? '' );
+[ $held, $other ] = 'fr' === $refused ? [ $fr, $de ] : [ $de, $fr ];
+bd_check( 0 === $result['failed'] && 0 === bd_attempts( $held ) && array_fill( 0, count( $held ), 'byok_rate_limited@later' ) === bd_holds( $held ), 'a rate limit on the own key holds that language\'s rows uncharged, for the time named: ' . wp_json_encode( bd_holds( $held ) ) );
+bd_check( array_fill( 0, count( $held ), 'openai' ) === bd_providers( $held ), 'each held row keeps the provider the service named: ' . wp_json_encode( bd_providers( $held ) ) );
+$languages = ( new Indexer( '', '', $queue, null, false ) )->status()['languages'];
+$wait      = $languages[ $refused ]['key_wait'] ?? null;
+bd_check( is_array( $wait ) && 'openai' === $wait['provider'] && abs( $wait['until'] - ( time() + 900 ) ) <= 5, 'the status gives that language the end of the wait and the provider: ' . wp_json_encode( $wait ) );
+bd_check( ! isset( $languages[ 'fr' === $refused ? 'de' : 'fr' ]['key_wait'] ), 'and nothing for the language whose key works' );
+update_post_meta( $held[0], '_twp_held_until', time() + 300 );
+$wait = ( new Indexer( '', '', $queue, null, false ) )->status()['languages'][ $refused ]['key_wait'] ?? null;
+bd_check( is_array( $wait ) && abs( $wait['until'] - ( time() + 300 ) ) <= 5, 'the earliest end of the language\'s holds is the one shown: ' . wp_json_encode( $wait ) );
+foreach ( $held as $id ) {
+	update_post_meta( $id, '_twp_held_until', time() - 10 );
+}
+bd_check( ! isset( ( new Indexer( '', '', $queue, null, false ) )->status()['languages'][ $refused ]['key_wait'] ), 'a wait that is over is not shown' );
+$queue->hold_row( $held[0], time() + 900, 'byok_invalid_key', 10 );
+bd_check( [ '' ] === bd_providers( [ $held[0] ] ), 'a later hold of another kind leaves no provider behind' );
+
+$queue = bd_site();
+$pair  = bd_rows( $queue, 2, 'background_refresh', 465 );
+$queue->hold_row( $pair[0], time() - 10, 'byok_rate_limited', 10, 'openai' );
+$queue->hold_row( $pair[1], time() + 900, 'byok_rate_limited', 10, 'openai' );
+$wait = $queue->held_until_by_language( 'byok_rate_limited' )['fr'] ?? null;
+bd_check( is_array( $wait ) && abs( $wait['until'] - ( time() + 900 ) ) <= 5, 'beside a hold that is over, the one still running is the end shown: ' . wp_json_encode( $wait ) );
+
+$queue = bd_site();
+$ids   = bd_rows( $queue, 2, 'background_refresh', 470 );
+$GLOBALS['wp_test_translation_batch_responses'] = [ bd_own_key_hold( 'byok_rate_limited', 900, 'anthropic' ) ];
+( new Indexer( '', '', $queue, null, false ) )->drain_tick( 8.0 );
+bd_check( 0 === bd_attempts( $ids ) && array_fill( 0, 2, 'byok_rate_limited@later' ) === bd_holds( $ids ) && array_fill( 0, 2, 'anthropic' ) === bd_providers( $ids ), 'a rate limit at the batch holds the rows the same way, with the provider: ' . wp_json_encode( [ bd_holds( $ids ), bd_providers( $ids ) ] ) );
+
+$queue = bd_site();
+$queue->enqueue_read( [ [ 'object_type' => 'post', 'object_id' => 481, 'url' => 'https://example.com/p481/', 'page_title' => 'Page 481', 'priority' => 1 ] ] );
+$claimed = $queue->claim_batch( IndexQueue::STAGE_EXTRACT, 1 );
+$queue->append_extraction( (int) $claimed[0]['id'], [ [ 'groupId' => 'r481', 'markerPayload' => '⟪item_0001⟫Public text of page 481', 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ], true );
+$indexer = new Indexer( '', '', $queue, null, false );
+$indexer->fan_out_page( 'post', 481, Indexer::BACKGROUND_PURPOSE );
+$indexer->drain_tick( 8.0 );
+$job = '00000000-0000-4000-8000-000000000099';
+$GLOBALS['wp_test_job_states'][ $job ]   = 'done';
+$GLOBALS['wp_test_job_failures'][ $job ] = [ 'code' => 'byok_rate_limited', 'reason' => 'google', 'retryAfterSeconds' => 900 ];
+$known = $indexer->poll_remembered_jobs( new \TranslateWP\Components\ReadinessBudget() );
+$row   = (int) ( array_values( array_filter( $queue->list_rows(), static fn( array $r ): bool => 'fr' === $r['language'] ) )[0]['id'] ?? 0 );
+bd_check( 'deferred' === ( $known[ $job ] ?? '' ) && [ 'byok_rate_limited@later' ] === bd_holds( [ $row ] ) && [ 'google' ] === bd_providers( [ $row ] ), 'a finished job the own key was rate limited for puts its page back, held with the provider it named: ' . wp_json_encode( [ $known, bd_holds( [ $row ] ), bd_providers( [ $row ] ) ] ) );
 unset( $GLOBALS['wp_test_filters']['translatewp_translation_job_request_body'], $GLOBALS['wp_test_filters']['translatewp_translation_batch_request_body'] );
 
 if ( $failures > 0 ) {

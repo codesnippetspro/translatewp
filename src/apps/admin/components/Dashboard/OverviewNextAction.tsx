@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { Button, Spinner } from '@wordpress/components';
 import { __, _n, sprintf } from '@wordpress/i18n';
+import { dateI18n, getSettings } from '@wordpress/date';
+import { applyFilters } from '@wordpress/hooks';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { applyLexiconNow, applyLocalizerNow, getStaleTranslations } from '@/shared/api/admin';
@@ -30,7 +32,7 @@ import {
     type PageCountUnit,
 } from '@/apps/admin/components/Translations/Indexing/extractionDriver';
 import { indexFailureReason, indexProgressMessage } from '@/apps/admin/components/Translations/Indexing/indexProgressMessage';
-import { resolveOverviewAction, type OverviewLanguageStatus } from '@/apps/admin/components/Dashboard/overviewAction';
+import { resolveOverviewAction, type OverviewLanguageStatus, type ProviderWait } from '@/apps/admin/components/Dashboard/overviewAction';
 
 const languageName = (locale: string): string => getLanguageNameFromLocale(locale) || locale;
 
@@ -66,6 +68,29 @@ const PendingPagesLink = ({ className = '' }: { className?: string }) => (
 );
 
 const PREVIEW_NAMES_LIMIT = 5;
+
+
+// The provider's name comes from Pro, which holds the provider list; without it the sentence names no provider.
+const providerLabel = (provider: string | undefined): string =>
+    provider ? String(applyFilters('translatewp.slot.providerLabel', '', provider) ?? '') : '';
+
+const siteTime = (until: number): string =>
+{
+    const formats = getSettings().formats;
+    const sameDay = dateI18n('Y-m-d', until * 1000) === dateI18n('Y-m-d', Date.now());
+    return dateI18n(sameDay ? formats.time : `${formats.date} ${formats.time}`, until * 1000);
+};
+
+const rateLimitSentence = (wait: ProviderWait): string =>
+{
+    if (wait.until === undefined) return indexFailureReason('byok_rate_limited');
+    const label = providerLabel(wait.provider);
+    return label
+        /* translators: 1: the AI provider's name, 2: the time translation continues, in the site's time format. */
+        ? sprintf(__('Your %1$s key is rate limited. Translation continues at %2$s.', 'translate'), label, siteTime(wait.until))
+        /* translators: %s: the time translation continues, in the site's time format. */
+        : sprintf(__('Your AI provider key is rate limited. Translation continues at %s.', 'translate'), siteTime(wait.until));
+};
 
 export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus }) =>
 {
@@ -186,6 +211,7 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
             repairing: row?.repairing ?? 0,
             retranslating: row?.retranslating ?? 0,
             heldReasons: Object.keys(row?.held_reasons ?? {}).filter(reason => (row?.held_reasons?.[reason] ?? 0) > 0),
+            ...(row?.key_wait ? { keyWait: row.key_wait } : {}),
         };
     });
 
@@ -292,9 +318,11 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                                     )}
                                 </span>
                                 <span className="text-sm text-translatewp-muted">
-                                    {wait.reason === 'byok_model_unavailable'
-                                        ? indexFailureReason(wait.reason)
-                                        : __('Your provider rejected the API key. Check the key; the waiting pages continue on their own.', 'translate')}
+                                    {wait.reason === 'byok_rate_limited'
+                                        ? rateLimitSentence(wait)
+                                        : wait.reason === 'byok_model_unavailable'
+                                            ? indexFailureReason(wait.reason)
+                                            : __('Your provider rejected the API key. Check the key; the waiting pages continue on their own.', 'translate')}
                                 </span>
                             </div>
                         ))}

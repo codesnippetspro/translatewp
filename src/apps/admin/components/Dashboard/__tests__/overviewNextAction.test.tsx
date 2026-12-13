@@ -1,3 +1,5 @@
+import { dateI18n, getSettings } from '@wordpress/date';
+import { addFilter, removeFilter } from '@wordpress/hooks';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -173,6 +175,27 @@ describe('the Overview next action, resolved and rendered', () =>
         const container = await render();
         expect(textOf(container)).not.toContain('first pass');
         expect(textOf(container)).toContain('Translating 3 page translations');
+    });
+
+    it('says the own key is rate limited, by the provider\'s name when Pro gives it, and when translation continues', async () =>
+    {
+        const until = Math.floor(Date.now() / 1000) + 600;
+        const time = dateI18n(getSettings().formats.time, until * 1000);
+        mockDriver.fetchIndexStatus.mockResolvedValue(status({
+            firstPassDone: true,
+            read: { pages: 10, pending: 0, failed: 0, segments: 40 },
+            languages: { de: row({ ready: 7, pending_push: 0, waiting_push: 3, held_reasons: { byok_rate_limited: 3 }, key_wait: { until, provider: 'openai' } }) },
+        }));
+        addFilter('translatewp.slot.providerLabel', 'test/provider-label', (label: string, provider: string) => (provider === 'openai' ? 'OpenAI' : label));
+        let container = await render();
+        expect(textOf(container)).toContain('Translation into German waits for your AI provider.');
+        expect(textOf(container)).toContain(`Your OpenAI key is rate limited. Translation continues at ${time}.`);
+        removeFilter('translatewp.slot.providerLabel', 'test/provider-label');
+        document.body.innerHTML = '';
+
+        container = await render();
+        expect(textOf(container)).toContain(`Your AI provider key is rate limited. Translation continues at ${time}.`);
+        document.body.innerHTML = '';
     });
 
     it('says the own AI provider holds a language back, why, and where to fix it', async () =>
