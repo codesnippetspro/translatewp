@@ -117,6 +117,28 @@ foreach ( ppr_rows( 'page', PPR_POSTS_PAGE ) as $id => $language ) {
 	}
 }
 
+// Only a finished reading older than a known save is read again: a dead reading, one already waiting with its own purpose, and a save with no date are left as they are.
+foreach ( [ 'dead', 'fill', 'no-date' ] as $case ) {
+	ppr_site();
+	$queue = new IndexQueue();
+	ppr_read_page( $queue, 'page', PPR_POSTS_PAGE, PPR_HOME . '/journal/' );
+	$read = ppr_read_row( 'page', PPR_POSTS_PAGE );
+	if ( 'dead' === $case ) {
+		update_post_meta( $read, '_twp_stage', IndexQueue::STAGE_EXTRACT );
+		update_post_meta( $read, '_twp_status', IndexQueue::STATUS_DEAD );
+	} elseif ( 'fill' === $case ) {
+		update_post_meta( $read, '_twp_stage', IndexQueue::STAGE_EXTRACT );
+		update_post_meta( $read, '_twp_status', IndexQueue::STATUS_PENDING );
+		update_post_meta( $read, '_twp_translate_on_read', Indexer::FILL_PURPOSE );
+	} else {
+		$GLOBALS['wp_test_inserted_posts'][2]['post_modified_gmt'] = '0000-00-00 00:00:00';
+	}
+	$before = [ get_post_meta( $read, '_twp_status', true ), get_post_meta( $read, '_twp_stage', true ), get_post_meta( $read, '_twp_translate_on_read', true ) ];
+	( new KeepWarm( 'translatewp', TRANSLATEWP_VERSION ) )->rewarm_saved_object( PPR_POST, 'post' );
+	$after = [ get_post_meta( $read, '_twp_status', true ), get_post_meta( $read, '_twp_stage', true ), get_post_meta( $read, '_twp_translate_on_read', true ) ];
+	ppr_check( $before === $after, "the posts page reading is left as it was ({$case}): " . wp_json_encode( [ $before, $after ] ) );
+}
+
 // A posts page read after the post changed is left alone; so is a site whose posts page was never read.
 ppr_site();
 $queue = new IndexQueue();
@@ -167,6 +189,46 @@ ppr_check( ppr_reread( 'page', PPR_POSTS_PAGE ), 'a page read under its German a
 ppr_check( PPR_HOME . '/de/contact/' === get_post_meta( (int) array_key_first( ppr_rows( 'miss', 0 ) ), '_twp_url', true ), "a visitor's missed address is left as it was" );
 ppr_check( 'done' === get_option( IndexQueue::SOURCE_ADDRESS_CURSOR_OPTION ), 'the repair finishes in one batch here' );
 ppr_check( 0 === $queue->repair_translated_addresses( 100 ), 'the repair runs once' );
+
+// A repair that cannot read or write keeps its place and finishes on a later pass.
+class PprFailedRead extends WP_Testwpdb {
+	private bool $repair = false;
+
+	public function prepare( string $query, ...$args ): string {
+		$this->repair = false !== strpos( $query, 'address.meta_value LIKE' );
+
+		return parent::prepare( $query, ...$args );
+	}
+
+	public function get_col( string $query ): array {
+		if ( $this->repair ) {
+			$this->last_error = 'simulated read failure';
+
+			return [];
+		}
+
+		return parent::get_col( $query );
+	}
+}
+ppr_site();
+$queue = new IndexQueue();
+ppr_read_page( $queue, 'page', PPR_POSTS_PAGE, PPR_HOME . '/de/journal/' );
+$database        = $GLOBALS['wpdb'];
+$GLOBALS['wpdb'] = new PprFailedRead();
+ppr_check( 0 === $queue->repair_translated_addresses( 100 ) && 'done' !== get_option( IndexQueue::SOURCE_ADDRESS_CURSOR_OPTION, 0 ), 'a failed read does not finish the repair' );
+$GLOBALS['wpdb'] = $database;
+ppr_check( 3 === $queue->repair_translated_addresses( 100 ) && 'done' === get_option( IndexQueue::SOURCE_ADDRESS_CURSOR_OPTION ), 'the next pass repairs the rows' );
+
+ppr_site();
+$queue = new IndexQueue();
+ppr_read_page( $queue, 'page', PPR_POSTS_PAGE, PPR_HOME . '/de/journal/' );
+$rows    = array_keys( ppr_rows( 'page', PPR_POSTS_PAGE ) );
+$refused = end( $rows );
+$GLOBALS['wp_test_refuse_post_meta'] = [ $refused => '_twp_url' ];
+ppr_check( 2 === $queue->repair_translated_addresses( 100 ), 'a refused write is not counted as repaired' );
+ppr_check( 'done' !== get_option( IndexQueue::SOURCE_ADDRESS_CURSOR_OPTION ) && (int) get_option( IndexQueue::SOURCE_ADDRESS_CURSOR_OPTION ) < $refused, 'the repair keeps its place before the refused row' );
+unset( $GLOBALS['wp_test_refuse_post_meta'] );
+ppr_check( 1 === $queue->repair_translated_addresses( 100 ) && PPR_HOME . '/journal/' === get_post_meta( $refused, '_twp_url', true ) && 'done' === get_option( IndexQueue::SOURCE_ADDRESS_CURSOR_OPTION ), 'the next pass repairs the refused row and finishes' );
 
 // A larger site is repaired in batches.
 ppr_site();

@@ -145,7 +145,7 @@ class KeepWarm {
 			return;
 		}
 
-		$queue->reread_for_rewarm( $type, $posts_page, $url, Indexer::object_title( $posts_page, $type ), $modified_at, $purpose );
+		$queue->reread_for_rewarm( $type, $posts_page, $url, Indexer::object_title( $posts_page, $type ), $modified_at, $purpose, true );
 	}
 
 	/** The object's last save as a Unix timestamp, 0 when unknown. */

@@ -1715,6 +1715,10 @@ function update_post_meta( $post_id, $key, $value ) {
 		unset( $GLOBALS['wp_test_before_post_meta'] );
 		$seam( (int) $post_id, (string) $key, $value );
 	}
+	// A test can make the database refuse one row's write of one key.
+	if ( ( $GLOBALS['wp_test_refuse_post_meta'][ (int) $post_id ] ?? null ) === (string) $key ) {
+		return false;
+	}
 	$store = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
 	foreach ( $store as $index => $post ) {
 		if ( (int) $post['ID'] === (int) $post_id ) {
