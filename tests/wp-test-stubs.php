@@ -584,6 +584,28 @@ class WP_Testwpdb {
 				)
 			);
 		}
+		if ( false !== strpos( $this->last_query, 'address.meta_value LIKE' ) ) {
+			$args    = $this->prepared_args;
+			$after   = (int) $args[2];
+			$limit   = (int) end( $args );
+			$likes   = array_slice( $args, 3, -1 );
+			$matches = static function ( string $url ) use ( $likes ): bool {
+				foreach ( $likes as $like ) {
+					if ( 0 === strpos( $url, str_replace( '\\', '', rtrim( (string) $like, '%' ) ) ) ) {
+						return true;
+					}
+				}
+				return false;
+			};
+			$ids = [];
+			foreach ( $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [] as $post ) {
+				if ( 'twp_index_item' === (string) ( $post['post_type'] ?? '' ) && (int) $post['ID'] > $after && $matches( (string) get_post_meta( (int) $post['ID'], '_twp_url', true ) ) ) {
+					$ids[] = (int) $post['ID'];
+				}
+			}
+			sort( $ids );
+			return array_map( 'strval', array_slice( $ids, 0, $limit ) );
+		}
 		if ( false !== strpos( $this->last_query, 'post_name NOT LIKE' ) ) {
 			$after     = (int) ( $this->prepared_args[1] ?? 0 );
 			$prefix    = rtrim( (string) ( $this->prepared_args[2] ?? '' ), '%' );
@@ -1693,6 +1715,10 @@ function update_post_meta( $post_id, $key, $value ) {
 		unset( $GLOBALS['wp_test_before_post_meta'] );
 		$seam( (int) $post_id, (string) $key, $value );
 	}
+	// A test can make the database refuse one row's write of one key.
+	if ( ( $GLOBALS['wp_test_refuse_post_meta'][ (int) $post_id ] ?? null ) === (string) $key ) {
+		return false;
+	}
 	$store = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
 	foreach ( $store as $index => $post ) {
 		if ( (int) $post['ID'] === (int) $post_id ) {
@@ -1854,10 +1880,14 @@ function get_permalink( $post_id ) {
 		}
 	}
 	$overrides = $GLOBALS['wp_test_permalinks'] ?? [];
-	if ( array_key_exists( (int) $post_id, $overrides ) ) {
-		return $overrides[ (int) $post_id ];
+	$link      = array_key_exists( (int) $post_id, $overrides ) ? $overrides[ (int) $post_id ] : 'https://example.com/?p=' . (int) $post_id;
+	if ( ! is_string( $link ) ) {
+		return $link;
 	}
-	return 'https://example.com/?p=' . (int) $post_id;
+
+	return 'page' === get_post_type( $post_id )
+		? apply_filters( 'page_link', $link, (int) $post_id, false )
+		: apply_filters( 'post_link', $link, (object) [ 'ID' => (int) $post_id ] );
 }
 
 function get_post_types( array $args = [], string $output = 'names' ) {

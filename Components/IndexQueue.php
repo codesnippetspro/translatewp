@@ -26,6 +26,7 @@ class IndexQueue {
 	public const KEY_CHUNK          = 2000;
 	public const POST_TYPE = 'twp_index_item';
 	public const REVIVE_COLD_OPTION = 'translatewp_revive_cold_exhausted';
+	public const SOURCE_ADDRESS_CURSOR_OPTION = 'translatewp_source_address_cursor';
 
 	public const STAGE_EXTRACT = 'extract';
 	public const STAGE_PUSH    = 'push';
@@ -2090,10 +2091,14 @@ class IndexQueue {
 	 * (its last save), and true when a new reading is queued or already under
 	 * way.
 	 */
-	public function reread_for_rewarm( string $object_type, int $object_id, string $url, string $page_title, int $modified_at, string $purpose = '' ): ?bool {
+	public function reread_for_rewarm( string $object_type, int $object_id, string $url, string $page_title, int $modified_at, string $purpose = '', bool $only_finished = false ): ?bool {
 		$read_id = $this->find_row( $object_type, $object_id, self::READ_LANGUAGE );
 		if ( null === $read_id ) {
 			return null;
+		}
+
+		if ( $only_finished && ( $modified_at <= 0 || ! $this->is_finished_read_row( $read_id ) ) ) {
+			return false;
 		}
 
 		if ( $this->is_finished_read_row( $read_id ) && $modified_at > 0
@@ -2640,6 +2645,64 @@ class IndexQueue {
 	 * otherwise. Returns how many were revived. The purpose is the one pages
 	 * revived on their own carry (Indexer::automatic_purpose()).
 	 */
+	/**
+	 * Gives rows that were saved with a translated address (a language folder
+	 * in front of the page's path) the page's own address again, and reads such
+	 * a page again. Walks the rows once, $limit at a time; returns how many it repaired.
+	 */
+	public function repair_translated_addresses( int $limit = 100, string $purpose = '' ): int {
+		$cursor = get_option( self::SOURCE_ADDRESS_CURSOR_OPTION, 0 );
+		$folders = LanguageUrl::folders();
+		if ( 'done' === $cursor || ! $folders ) {
+			return 0;
+		}
+
+		global $wpdb;
+		$home   = trailingslashit( home_url() );
+		$likes  = array_map( static fn ( string $folder ): string => $wpdb->esc_like( $home . $folder . '/' ) . '%', $folders );
+		$where  = implode( ' OR ', array_fill( 0, count( $likes ), 'address.meta_value LIKE %s' ) );
+		$wpdb->last_error = '';
+		$ids              = array_map(
+			'intval',
+			$wpdb->get_col(
+				$wpdb->prepare(
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names and one placeholder per folder.
+					"SELECT address.post_id FROM {$wpdb->postmeta} address JOIN {$wpdb->posts} item ON item.ID = address.post_id AND item.post_type = %s WHERE address.meta_key = %s AND address.post_id > %d AND ( {$where} ) ORDER BY address.post_id ASC LIMIT %d",
+					array_merge( [ self::POST_TYPE, self::META_URL, (int) $cursor ], $likes, [ $limit ] )
+				)
+			)
+		);
+
+		if ( '' !== $wpdb->last_error ) {
+			return 0;
+		}
+
+		$repaired = 0;
+		$walked   = (int) $cursor;
+		foreach ( $ids as $id ) {
+			$object_type = (string) get_post_meta( $id, self::META_OBJECT_TYPE, true );
+			$object_id   = (int) get_post_meta( $id, self::META_OBJECT_ID, true );
+			$address     = '' === $object_type || 'miss' === $object_type ? '' : Indexer::object_url( $object_id, $object_type );
+			if ( is_string( $address ) && '' !== $address && get_post_meta( $id, self::META_URL, true ) !== $address ) {
+				update_post_meta( $id, self::META_URL, $address );
+				if ( get_post_meta( $id, self::META_URL, true ) !== $address ) {
+					update_option( self::SOURCE_ADDRESS_CURSOR_OPTION, (string) $walked, false );
+
+					return $repaired;
+				}
+				if ( self::READ_LANGUAGE === (string) get_post_meta( $id, self::META_LANGUAGE, true ) ) {
+					$this->reread_for_rewarm( $object_type, $object_id, $address, (string) get_post_meta( $id, self::META_PAGE_TITLE, true ), 0, $purpose );
+				}
+				++$repaired;
+			}
+			$walked = $id;
+		}
+
+		update_option( self::SOURCE_ADDRESS_CURSOR_OPTION, count( $ids ) < $limit ? 'done' : (string) $walked, false );
+
+		return $repaired;
+	}
+
 	public function revive_cold_exhausted( int $limit = 100, string $purpose = '' ): int {
 		if ( 'pending' !== get_option( self::REVIVE_COLD_OPTION, '' ) ) {
 			return 0;
