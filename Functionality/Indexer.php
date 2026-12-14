@@ -11,6 +11,7 @@ use TranslateWP\Components\DebouncedTask;
 use TranslateWP\Components\EngineSwitch;
 use TranslateWP\Components\FillCursor;
 use TranslateWP\Components\IndexQueue;
+use TranslateWP\Components\LinkLocalizer;
 use TranslateWP\Components\TranslationStore;
 use TranslateWP\Components\LoopbackKick;
 use TranslateWP\Components\SiteConnection;
@@ -554,6 +555,7 @@ class Indexer {
 		return $post_id > 0 && in_array( $post_id, self::commerce_page_ids(), true );
 	}
 
+	/** The address of a page as the source site has it, whatever language the request is in. */
 	public static function object_url( int $post_id, string $post_type ) {
 		if ( 'home' === $post_type ) {
 			return home_url( '/' );
@@ -562,7 +564,7 @@ class Indexer {
 			return home_url( '/' . self::NOT_FOUND_PATH . '/' );
 		}
 
-		return get_permalink( $post_id );
+		return LinkLocalizer::unfiltered( static fn () => get_permalink( $post_id ) );
 	}
 
 	public static function object_title( int $post_id, string $post_type ): string {

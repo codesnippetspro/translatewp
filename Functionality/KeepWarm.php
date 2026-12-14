@@ -93,7 +93,7 @@ class KeepWarm {
 			return;
 		}
 
-		$url = get_permalink( $post_id );
+		$url = Indexer::object_url( $post_id, $post_type );
 		if ( ! is_string( $url ) || '' === $url ) {
 			return;
 		}
@@ -103,6 +103,10 @@ class KeepWarm {
 		$queue       = new IndexQueue();
 
 		$purpose = Indexer::automatic_purpose();
+
+		if ( 'post' === $post_type ) {
+			$this->reread_blog_listing( $modified_at, $purpose, $queue );
+		}
 
 		if ( null !== $queue->reread_for_rewarm( $post_type, $post_id, $url, $page_title, $modified_at, $purpose ) ) {
 			return;
@@ -126,6 +130,22 @@ class KeepWarm {
 		if ( $queue->enqueue_rewarm( $rows, $modified_at ) > 0 ) {
 			Indexer::schedule_drain();
 		}
+	}
+
+	/** Reads the posts page again, or the blog home when posts are on the front page, when it was read before the post changed. */
+	private function reread_blog_listing( int $modified_at, string $purpose, IndexQueue $queue ): void {
+		$posts_page = 'page' === get_option( 'show_on_front', 'posts' ) ? (int) get_option( 'page_for_posts', 0 ) : 0;
+		if ( 'page' === get_option( 'show_on_front', 'posts' ) && 0 === $posts_page ) {
+			return;
+		}
+
+		$type = $posts_page > 0 ? (string) get_post_type( $posts_page ) : 'home';
+		$url  = Indexer::object_url( $posts_page, $type );
+		if ( ! is_string( $url ) || '' === $url ) {
+			return;
+		}
+
+		$queue->reread_for_rewarm( $type, $posts_page, $url, Indexer::object_title( $posts_page, $type ), $modified_at, $purpose );
 	}
 
 	/** The object's last save as a Unix timestamp, 0 when unknown. */

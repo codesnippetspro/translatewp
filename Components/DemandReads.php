@@ -95,7 +95,7 @@ class DemandReads {
 
 	private static function queued_entry( int $post_id ): array {
 		return [
-			'url'        => $post_id > 0 ? (string) get_permalink( $post_id ) : '',
+			'url'        => $post_id > 0 ? (string) Indexer::object_url( $post_id, (string) get_post_type( $post_id ) ) : '',
 			'state'      => self::QUEUED,
 			'attempts'   => 0,
 			'not_before' => 0,
@@ -153,7 +153,7 @@ class DemandReads {
 			return (string) Indexer::object_url( $id, 0 === $id ? 'home' : Indexer::NOT_FOUND_OBJECT_TYPE );
 		}
 
-		return self::eligible( $id, false ) ? (string) get_permalink( $id ) : '';
+		return self::eligible( $id, false ) ? (string) Indexer::object_url( $id, (string) get_post_type( $id ) ) : '';
 	}
 
 	public static function open_entries( array $ledger ): array {
@@ -209,7 +209,7 @@ class DemandReads {
 			return false;
 		}
 
-		$url = get_permalink( $post_id );
+		$url = Indexer::object_url( $post_id, $type );
 		if ( ! is_string( $url ) || '' === $url || ! TranslationUrl::is_indexable_url( $url ) || ! self::same_origin( $url ) ) {
 			return false;
 		}
