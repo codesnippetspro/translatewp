@@ -9,6 +9,7 @@ import { fetchIndexStatus, type IndexStatus } from '@/apps/admin/components/Tran
 import { getCountryFlagFromLocale, getLanguageNameFromLocale } from '@/shared/lib/languages';
 import type { Language } from '@/shared/components/languageTable';
 import { Card, Section } from '@/shared/components/adminSurface';
+import { Preview, PREVIEW_COUNT } from '@/shared/components/fullList';
 import { ManagedByNetwork } from '@/shared/components/managedByNetwork';
 
 const nameOf = (locale: string) => getLanguageNameFromLocale(locale, true) || getLanguageNameFromLocale(locale) || locale;
@@ -151,6 +152,19 @@ export const TranslationCard = () =>
     );
 };
 
+type IndexingRow = { locale: string; name: string; ready: number; total: number; dead: number };
+
+const indexingOrder = (a: IndexingRow, b: IndexingRow) => b.dead - a.dead
+    || (b.total - b.ready) - (a.total - a.ready) || a.name.localeCompare(b.name);
+
+const indexingCounts = (row: IndexingRow) => sprintf(
+    /* translators: 1: pages done, 2: pages total */
+    __('%1$d of %2$d pages', 'translate'), row.ready, row.total
+) + (row.dead > 0 ? ` · ${sprintf(
+    /* translators: %d: failed pages */
+    _n('%d failed', '%d failed', row.dead, 'translate'), row.dead
+)}` : '');
+
 export const IndexingSummary = ({ liveStatus }: { liveStatus?: IndexStatus }) =>
 {
     const [status, setStatus] = useState<IndexStatus | null>(null);
@@ -166,7 +180,9 @@ export const IndexingSummary = ({ liveStatus }: { liveStatus?: IndexStatus }) =>
         return () => { cancelled = true; };
     }, []);
 
-    const rows = Object.entries(status?.languages ?? {});
+    const rows = Object.entries(status?.languages ?? {})
+        .map(([locale, row]) => ({ locale, name: nameOf(locale), ready: row.ready ?? 0, total: row.readyTotal ?? row.total, dead: row.dead }))
+        .sort(indexingOrder);
 
     return (
         <Card
@@ -178,29 +194,49 @@ export const IndexingSummary = ({ liveStatus }: { liveStatus?: IndexStatus }) =>
                 <p className="text-sm text-translatewp-muted! m-0">{__('Add a translation language, then index your site.', 'translate')}</p>
             )}
             {rows.length > 0 && (
-                <ul className="m-0 flex flex-col gap-1 p-0 list-none">
-                    {rows.map(([locale, row]) => (
-                        <li key={locale} className="flex items-center justify-between text-sm text-translatewp-neutral!">
-                            <span className="flex items-center gap-1.5">
-                                {getCountryFlagFromLocale(locale)}
-                                <span>{nameOf(locale)}</span>
-                            </span>
-                            <span className="text-translatewp-muted!">
-                                {sprintf(
+                <div className="flex flex-col gap-1">
+                    <Preview
+                        items={rows}
+                        count={PREVIEW_COUNT}
+                        gap="gap-1"
+                        rowKey={row => row.locale}
+                        renderItem={row => (
+                            <div className="flex items-start justify-between gap-3 text-sm text-translatewp-neutral!">
+                                <span className="flex shrink-0 items-center gap-1.5">
+                                    {getCountryFlagFromLocale(row.locale)}
+                                    <span>{row.name}</span>
+                                </span>
+                                <span className="text-end text-translatewp-muted!">{indexingCounts(row)}</span>
+                            </div>
+                        )}
+                        caption={(shown, total) => sprintf(
+                            /* translators: 1: languages shown, 2: all languages */
+                            __('Failures and most pages left first · %1$d of %2$d languages', 'translate'), shown, total
+                        )}
+                        viewAll={total => sprintf(
+                            /* translators: %d: number of languages */
+                            __('View all %d languages →', 'translate'), total
+                        )}
+                        title={__('Indexing', 'translate')}
+                        list={{
+                            searchText: row => row.name,
+                            sorts: [
+                                { value: 'first', label: __('Failures and most pages left', 'translate'), compare: indexingOrder },
+                                { value: 'name', label: __('Language A–Z', 'translate'), compare: (a, b) => a.name.localeCompare(b.name) },
+                            ],
+                            columns: [
+                                { label: __('Language', 'translate'), wide: true, cell: row => row.name },
+                                { label: __('Pages', 'translate'), end: true, cell: row => sprintf(
                                     /* translators: 1: pages done, 2: pages total */
-                                    __('%1$d of %2$d pages', 'translate'),
-                                    row.ready ?? 0,
-                                    row.readyTotal ?? row.total
-                                )}
-                                {row.dead > 0 ? ` · ${sprintf(
-                                    /* translators: %d: failed pages */
-                                    _n('%d failed', '%d failed', row.dead, 'translate'),
-                                    row.dead
-                                )}` : ''}
-                            </span>
-                        </li>
-                    ))}
-                </ul>
+                                    __('%1$d of %2$d pages', 'translate'), row.ready, row.total
+                                ) },
+                                { label: __('Failed', 'translate'), end: true, cell: row => row.dead },
+                            ],
+                            searchLabel: __('Find a language', 'translate'),
+                            noMatch: __('No matching languages', 'translate'),
+                        }}
+                    />
+                </div>
             )}
             <div>
                 <CardLink href={buildAdminUrl('', 'indexing')}>{__('View indexing detail', 'translate')}</CardLink>

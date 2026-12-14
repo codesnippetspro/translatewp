@@ -29,9 +29,13 @@ import { useTranslationReadiness } from '@/shared/hooks/useTranslationReadiness'
 import { ConfirmDialog } from '@/shared/components/confirmDialog';
 import { useConfirmDialog } from '@/shared/components/confirmDialog/useConfirmDialog';
 import { Table, TableCell, TableHeaderRow, TableRow } from '@/shared/components/form/table';
+import { useFullList } from '@/shared/components/fullList';
 
 const STATUS_POLL_MS = 5000;
 const WAITING_READ_RETRY_MS = 30000;
+
+const languageName = (locale: string) => getLanguageNameFromLocale(locale) || locale;
+const pagesLeft = (count: { ready?: number; readyTotal?: number; total: number }) => (count.readyTotal ?? count.total) - (count.ready ?? 0);
 
 export const LanguagesIndexing = () =>
 {
@@ -363,6 +367,17 @@ export const LanguagesIndexing = () =>
     const targetLocales = useMemo(() => activeLocales.filter(locale => locale !== defaultLocale()), [activeLocales]);
     const languagesReady = activeLocales.length > 0;
     const languages = Object.entries(status?.languages ?? {});
+    const languageList = useFullList({
+        items: languages,
+        searchText: ([language]) => languageName(language),
+        sorts: [
+            { value: 'left', label: __('Most pages left', 'translate'), compare: ([a, left], [b, right]) => pagesLeft(right) - pagesLeft(left) || languageName(a).localeCompare(languageName(b)) },
+            { value: 'failed', label: __('Most failed', 'translate'), compare: ([a, left], [b, right]) => right.dead - left.dead || languageName(a).localeCompare(languageName(b)) },
+            { value: 'name', label: __('Language A–Z', 'translate'), compare: ([a], [b]) => languageName(a).localeCompare(languageName(b)) },
+        ],
+        searchLabel: __('Find a language', 'translate'),
+        noMatch: __('No matching languages', 'translate'),
+    });
     const statusLocales = useMemo(() => Object.keys(status?.languages ?? {}), [status]);
     const availableSearchResults = searchResults.filter(
         result => !pins.some(pin => pin.id === result.id)
@@ -517,6 +532,7 @@ export const LanguagesIndexing = () =>
                 </p>
             )}
 
+            {languageList.filters}
             {languages.length > 0 && (
                 <Table
                     header={<TableHeaderRow>
@@ -526,7 +542,7 @@ export const LanguagesIndexing = () =>
                         <TableCell variant="header">{__('State', 'translate')}</TableCell>
                     </TableHeaderRow>}
                 >
-                    {languages.map(([language, count]) =>
+                    {languageList.shown.map(([language, count]) =>
                     {
                         const finished = count.ready ?? 0;
 
@@ -535,7 +551,7 @@ export const LanguagesIndexing = () =>
                                 <TableCell variant="row-header">
                                     <span className="flex items-center gap-2">
                                         {getCountryFlagFromLocale(language)}
-                                        <span>{getLanguageNameFromLocale(language) || language}</span>
+                                        <span>{languageName(language)}</span>
                                     </span>
                                 </TableCell>
                                 <TableCell>
@@ -564,6 +580,7 @@ export const LanguagesIndexing = () =>
                     })}
                 </Table>
             )}
+            {languageList.pager}
 
             <SearchEngineOutcomes />
 
