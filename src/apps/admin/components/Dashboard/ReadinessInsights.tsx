@@ -7,9 +7,11 @@ import type { DashboardMetrics, IndexPagesResponse } from '@/shared/api/admin';
 import { Card } from '@/shared/components/adminSurface';
 import { getLanguageNameFromLocale } from '@/shared/lib/languages/languageName';
 import { CardLink } from './cards';
-import { formatMetric, InsightGauge, InsightProgress } from './InsightCharts';
+import { formatMetric, InsightGauge } from './InsightCharts';
+import { LanguageProgress } from './LanguageProgress';
 
 const FULL_PERCENT = 100;
+const ALMOST_FULL = 99;
 const PREVIEW_PAGES = 8;
 const nameOf = (locale: string) => getLanguageNameFromLocale(locale) || locale;
 
@@ -24,6 +26,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 	const defaultLanguage = configured.find(language => language.default);
 	const rows = languages.map(language => ({
 		locale: language.locale,
+		name: nameOf(language.locale),
 		ready: status?.languages[language.locale]?.ready ?? 0,
 		total: status?.languages[language.locale]?.readyTotal ?? 0,
 	}));
@@ -83,7 +86,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 							? __('Readiness could not be refreshed. Counts shown are from the last check.', 'translate')
 							: __('Readiness could not be refreshed.', 'translate')}
 					</p>}
-					{readable && total > 0 && <InsightGauge value={ready / total * FULL_PERCENT}
+					{readable && total > 0 && <InsightGauge value={ready < total ? Math.min(ALMOST_FULL, ready / total * FULL_PERCENT) : FULL_PERCENT}
 						label={sprintf(
 							// translators: 1: ready page translations, 2: tracked page translations.
 							__('%1$s of %2$s indexed page translations are ready.', 'translate'),
@@ -92,19 +95,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 					{readable && total === 0 && <p className="m-0 text-sm">
 						{__('No indexed page translations to measure yet.', 'translate')}
 					</p>}
-					{readable && rows.map(row => (
-						<div key={row.locale} className="flex flex-col gap-2">
-							<div className="flex justify-between gap-3 text-sm">
-								<span>{nameOf(row.locale)}</span>
-								<span>{sprintf(
-									// translators: 1: ready pages, 2: tracked pages for a language.
-									__('%1$s / %2$s ready', 'translate'),
-									formatMetric(row.ready), formatMetric(row.total)
-								)}</span>
-							</div>
-							<InsightProgress value={row.ready} total={row.total} label={nameOf(row.locale)} />
-						</div>
-					))}
+					{readable && <LanguageProgress rows={rows} />}
 					<p className="m-0 text-xs text-translatewp-muted">
 						{__('Active languages only. Pages outside the index are not measured.', 'translate')}
 					</p>
