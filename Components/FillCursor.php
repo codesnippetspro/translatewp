@@ -41,8 +41,12 @@ class FillCursor {
 				$state['on_since'] = time();
 				ActionLog::record( 'Search listing: fill is on, so sitemaps and hreflang list a page in a language only once a crawler is served it translated.' );
 			}
+			$woke              = null === $state['settings'];
 			$state['settings'] = $settings;
 			self::save( $state );
+			if ( $woke ) {
+				EngineWake::request();
+			}
 		}
 	}
 

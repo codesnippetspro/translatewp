@@ -63,8 +63,9 @@ class ReadinessReconcile {
 			return;
 		}
 		( new IndexQueue() )->name_unnamed_rows( self::ARCHIVE_SECONDS );
-		( new IndexQueue() )->revive_cold_exhausted( 100, Indexer::automatic_purpose() );
-		( new IndexQueue() )->repair_translated_addresses( 100, Indexer::automatic_purpose() );
+		if ( ( new IndexQueue() )->revive_cold_exhausted( 100, Indexer::automatic_purpose() ) + ( new IndexQueue() )->repair_translated_addresses( 100, Indexer::automatic_purpose() ) > 0 ) {
+			\TranslateWP\Components\EngineWake::request();
+		}
 		( new IndexQueue() )->archive_old_visitor_rows( self::ARCHIVE_SECONDS );
 		// Unattended, one batch per ten minutes would take half a day to walk a
 		// large site; the scheduled pass proves a share of it each time.
