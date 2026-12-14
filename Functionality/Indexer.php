@@ -9,6 +9,7 @@ use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\PageCachePurge;
 use TranslateWP\Components\DebouncedTask;
 use TranslateWP\Components\EngineSwitch;
+use TranslateWP\Components\EngineWake;
 use TranslateWP\Components\FillCursor;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\LinkLocalizer;
@@ -122,6 +123,7 @@ class Indexer {
 		add_action( 'update_option_show_on_front', [ $this, 'watch_front_page_options' ] );
 		add_action( 'update_option_page_for_posts', [ $this, 'watch_front_page_options' ] );
 		add_action( self::FRONT_PAGE_READ_HOOK, [ $this, 'queue_front_page_read' ] );
+		EngineWake::register();
 	}
 
 	/** Read these options after all Reading settings updates finish. */
@@ -213,7 +215,9 @@ class Indexer {
 		if ( $spine ) {
 			$languages = array_values( array_intersect( TranslationProxySettings::active_lookup_languages( false ), $languages ) );
 		}
-		$this->start_translation( $languages, false, $spine );
+		if ( $this->start_translation( $languages, false, $spine ) > 0 ) {
+			EngineWake::request();
+		}
 	}
 
 	public static function spine_fast_lane(): bool {
@@ -831,6 +835,7 @@ class Indexer {
 		if ( $revived > 0 ) {
 			self::schedule_drain();
 			LoopbackKick::fire();
+			EngineWake::request();
 		}
 
 		return $revived;

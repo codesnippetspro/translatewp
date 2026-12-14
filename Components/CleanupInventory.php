@@ -57,6 +57,7 @@ class CleanupInventory {
 	public const NETWORK_OPTIONS = [ 'translatewp_network_connect_results', 'translatewp_network_apply_grants', TranslationSwitchNotice::NETWORK_OPTION ];
 
 	public const INFRASTRUCTURE_OPTIONS = [
+		EngineWake::SENT_AT_OPTION,
 		'translatewp_version',
 		Migrations::TRANSLATED_MARKS_OPTION,
 		Migrations::JOB_CLEANUP_OPTION,
@@ -118,6 +119,7 @@ class CleanupInventory {
 		Scanning::PRO_FOLLOWUP_HOOK,
 		Indexer::DRAIN_HOOK,
 		Indexer::FRONT_PAGE_READ_HOOK,
+		EngineWake::HOOK,
 		ReadinessReconcile::HOOK,
 		KeepWarm::LEXICON_DEBOUNCE_HOOK,
 		KeepWarm::SETTINGS_DEBOUNCE_HOOK,
