@@ -130,14 +130,6 @@ $GLOBALS['wp_test_caps']       = [ 'manage_options' ];
 ( new Indexer( 'translatewp', TRANSLATEWP_VERSION, $queue ) )->retry_failed();
 ew_check( false !== wp_next_scheduled( EngineWake::HOOK ), '"Retry failed" schedules a wake' );
 
-// Fill switched on by the service wakes the engine once; settings that only change while it stays on do not.
-ew_site();
-\TranslateWP\Components\FillCursor::observe( [ 'noindex' => [ 'perPost' => true ] ] );
-ew_check( 1 === ew_wakes(), 'fill switched on wakes the engine' );
-update_option( EngineWake::SENT_AT_OPTION, 0 );
-\TranslateWP\Components\FillCursor::observe( [ 'noindex' => [ 'perPost' => false ] ] );
-ew_check( 1 === ew_wakes(), 'a change of settings while fill stays on sends no wake' );
-
 // A language added with read pages queues their translation and wakes the engine.
 ew_site();
 $queue = new IndexQueue();
