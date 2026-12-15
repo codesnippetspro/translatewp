@@ -21,6 +21,7 @@ import { ProLock } from '@/shared/components/pro/ProLock';
 import { getProState, isProActive } from '@/shared/lib/pro/proState';
 import { WhoCanManage } from '@/apps/admin/components/Translations/Settings/WhoCanManage';
 import { managerCan } from '@/shared/lib/access';
+import { nameList } from '@/shared/lib/nameList';
 
 const CATEGORY_GRID_LIMIT = 12;
 
@@ -70,7 +71,7 @@ export const TranslationsSettings = () =>
     const { data: refresh } = useQuery(lexiconRefreshQueryOptions());
     const staleLocalizer = refresh?.engine === true ? {} : stale?.localizer ?? {};
     const stalePages = Object.values(staleLocalizer).reduce((sum, count) => sum + count, 0);
-    const staleLanguages = Object.keys(staleLocalizer).map(locale => getLanguageNameFromLocale(locale)).join(', ');
+    const staleLanguages = nameList(Object.keys(staleLocalizer).map(locale => getLanguageNameFromLocale(locale) || locale));
     const applyLocalizerMutation = useMutation({
         ...applyLocalizerNowMutationOptions(),
         onSuccess: async (result) => {

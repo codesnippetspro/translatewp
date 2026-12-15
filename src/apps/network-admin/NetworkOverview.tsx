@@ -6,6 +6,7 @@ import { ProStatus } from '@/shared/components/connection/ConnectionPanel';
 import { getCountryFlagFromLocale, getLanguageNameFromLocale } from '@/shared/lib/languages';
 import { QuotaCard } from '@/apps/admin/components/Dashboard/QuotaCard';
 import { FeedbackForm } from '@/apps/admin/components/Transparency/FeedbackForm';
+import { nameList } from '@/shared/lib/nameList';
 
 const Figure = ({ value, label }: { value: string; label: string }) => (
     <div className="flex flex-col">
@@ -48,7 +49,7 @@ export const NetworkOverview = ({ data, subsitesHref }: { data: NetworkAdminData
                                 {sprintf(
                                     /* translators: %s: subsite names. */
                                     _n('Setup is still open on %s.', 'Setup is still open on: %s.', pending.length, 'translate'),
-                                    pending.map(site => site.name).join(', ')
+                                    nameList(pending.map(site => site.name))
                                 )}
                             </p>
                         )}

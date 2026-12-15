@@ -153,14 +153,14 @@ describe('Lexicon retranslate action', () =>
         expect(text).toContain('5 translated pages in German, Italian still use the previous terms');
     });
 
-    it('counts the languages instead of listing them past three', async () =>
+    it('past three languages names the first three and counts the rest', async () =>
     {
         mockLexiconResponse = { items: [term(1)], pagination: pagination(1) };
         mockStaleResponse = { lexicon: { de: 3, it: 2, fr: 1, es: 1 }, localizer: {} };
 
         const text = await renderLexicon();
 
-        expect(text).toContain('7 translated pages in 4 languages still use the previous terms');
+        expect(text).toContain('7 translated pages in German, Italian, French and 1 more still use the previous terms');
     });
 
     it('with the engine on, shows the refresh of the texts that hold the term instead of the whole-page retranslation', async () =>

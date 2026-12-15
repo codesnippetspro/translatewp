@@ -33,6 +33,8 @@ import {
 } from '@/apps/admin/components/Translations/Indexing/extractionDriver';
 import { indexFailureReason, indexProgressMessage } from '@/apps/admin/components/Translations/Indexing/indexProgressMessage';
 import { resolveOverviewAction, type OverviewLanguageStatus, type ProviderWait } from '@/apps/admin/components/Dashboard/overviewAction';
+import { nameList } from '@/shared/lib/nameList';
+import { formatNumber } from '@/shared/lib/formatNumber';
 
 const languageName = (locale: string): string => getLanguageNameFromLocale(locale) || locale;
 
@@ -68,6 +70,8 @@ const PendingPagesLink = ({ className = '' }: { className?: string }) => (
 );
 
 const PREVIEW_NAMES_LIMIT = 5;
+const STRIP_LANGUAGES = 6;
+const PREVIEW_BUTTONS = 8;
 
 
 // The provider's name comes from Pro, which holds the provider list; without it the sentence names no provider.
@@ -311,10 +315,7 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                                     {sprintf(
                                         /* translators: %s: language names or a language count. */
                                         __('Translation into %s waits for your AI provider.', 'translate'),
-                                        wait.locales.length > 3
-                                            /* translators: %d: number of languages. */
-                                            ? sprintf(_n('%d language', '%d languages', wait.locales.length, 'translate'), wait.locales.length)
-                                            : wait.locales.map(languageName).join(', ')
+                                        nameList(wait.locales.map(languageName))
                                     )}
                                 </span>
                                 <span className="text-sm text-translatewp-muted">
@@ -369,12 +370,21 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                         </span>
                         <span className="text-sm text-translatewp-muted" data-readiness-figure>{readinessFigure(summary)}</span>
                         <span className="flex flex-wrap items-center gap-2 text-sm text-translatewp-muted">
-                            {languages.map(language => (
+                            {[...languages].sort((a, b) => Number(languageReady(a.ready)) - Number(languageReady(b.ready))).slice(0, STRIP_LANGUAGES).map(language => (
                                 <span key={language.locale} className="flex items-center gap-1">
                                     {getCountryFlagFromLocale(language.locale)}
                                     <span>{languageReady(language.ready) ? languageName(language.locale) : `${languageName(language.locale)}…`}</span>
                                 </span>
                             ))}
+                            {languages.length > STRIP_LANGUAGES && (
+                                <a href={buildAdminUrl('', 'indexing')} className="text-sm text-translatewp-primary underline" data-more-languages>
+                                    {sprintf(
+                                        /* translators: %s: number of languages not listed. */
+                                        _n('+%s more', '+%s more', languages.length - STRIP_LANGUAGES, 'translate'),
+                                        formatNumber(languages.length - STRIP_LANGUAGES)
+                                    )}
+                                </a>
+                            )}
                             <PendingPagesLink />
                         </span>
                         {summary.unconfirmed && (
@@ -539,7 +549,7 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                 return (
                     <div className="flex flex-wrap items-center gap-3" data-preview-style={flagsOnly ? 'flags' : 'names'}>
                         <span className="text-sm font-semibold text-translatewp-neutral">{__('Preview in', 'translate')}</span>
-                        {action.locales.map(locale => (
+                        {action.locales.slice(0, PREVIEW_BUTTONS).map(locale => (
                             <Button
                                 key={locale}
                                 variant='secondary'
@@ -555,6 +565,25 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                                 {!flagsOnly && <span>{languageName(locale)}</span>}
                             </Button>
                         ))}
+                        {action.locales.length > PREVIEW_BUTTONS && (
+                            <select
+                                className="rounded-sm border border-translatewp-border px-2 py-1 text-sm"
+                                aria-label={__('Preview in another language', 'translate')}
+                                value=""
+                                onChange={event => { if (event.target.value) window.open(previewUrl(event.target.value), '_blank', 'noopener'); }}
+                            >
+                                <option value="">
+                                    {sprintf(
+                                        /* translators: %s: number of languages not shown as buttons. */
+                                        _n('%s more language…', '%s more languages…', action.locales.length - PREVIEW_BUTTONS, 'translate'),
+                                        formatNumber(action.locales.length - PREVIEW_BUTTONS)
+                                    )}
+                                </option>
+                                {action.locales.slice(PREVIEW_BUTTONS).map(locale => (
+                                    <option key={locale} value={locale}>{languageName(locale)}</option>
+                                ))}
+                            </select>
+                        )}
                     </div>
                 );
             }
