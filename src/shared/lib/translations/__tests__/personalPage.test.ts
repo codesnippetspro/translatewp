@@ -103,4 +103,17 @@ describe('a page that may hold a person\'s data', () =>
         const { texts } = await run(true, { requested_locale: 'de', site_texts: { 'Hello world': 'Hallo Welt' } }, false);
         expect(texts[0]).toBe('Hello world');
     });
+
+    it('keeps what the browser already holds, such as a correction just saved, over the site\'s stored text', async () =>
+    {
+        const { texts, calls } = await run(true, { requested_locale: 'es', site_texts: { 'Hello world': 'Texto del sitio' } }, true);
+        expect(texts[0]).toBe('Hola mundo');
+        expect(calls).toEqual([]);
+    });
+
+    it('applies no stored texts on an ordinary visitor page that carries none', async () =>
+    {
+        const { texts } = await run(true, { requested_locale: 'es' }, false);
+        expect(texts[0]).toBe('Hello world');
+    });
 });

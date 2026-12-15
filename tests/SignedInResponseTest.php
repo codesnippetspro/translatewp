@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use TranslateWP\Components\CrawlerDetection;
 use TranslateWP\Components\LanguageUrl;
+use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\TranslationStore;
 use TranslateWP\Entities\Scripts\TranslateWP;
 use TranslateWP\Functionality\CrawlerResponse;
@@ -29,7 +31,7 @@ function assert_true( bool $condition, string $message ): void {
 function WC() { // phpcs:ignore WordPress.NamingConventions.ValidFunctionName.FunctionNameInvalid
 	return (object) [ 'cart' => new class() {
 		public function is_empty(): bool {
-			return true;
+			return 0 === (int) ( $GLOBALS['si_cart_items'] ?? 0 );
 		}
 	} ];
 }
@@ -40,10 +42,11 @@ function is_account_page(): bool {
 	return 'account' === ( $GLOBALS['si_screen'] ?? '' );
 }
 function is_cart(): bool {
-	return false;
+	return 'cart' === ( $GLOBALS['si_screen'] ?? '' );
 }
-function is_feed(): bool {
-	return ! empty( $GLOBALS['si_feed'] );
+foreach ( [ 'is_feed', 'is_robots', 'is_favicon', 'is_trackback', 'is_embed', 'wp_is_json_request', 'is_customize_preview' ] as $kind ) {
+	// phpcs:ignore Squiz.PHP.Eval.Discouraged -- declares one switchable stub per WordPress conditional.
+	eval( "function {$kind}(): bool { return '{$kind}' === ( \$GLOBALS['si_kind'] ?? '' ); }" );
 }
 
 const FIREFOX   = 'Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0';
@@ -53,8 +56,20 @@ const PAGE = '<html lang="de"><head><title>Contact</title></head><body>'
 	. '<div id="wpadminbar" class="nojq"><a href="/wp-admin/">Contact</a></div>'
 	. '<header><p>Hello Ana</p></header><h1>Contact</h1><p>Call us today.</p><p>A line never translated.</p></body></html>';
 
-/** A signed-in (or not) browser request for the contact page in $locale, with every remote request recorded. */
-function seed_request( string $locale, bool $signed_in, array $roles = [ 'administrator' ], string $agent = FIREFOX ): SignedInResponse {
+const PAIRS = [ 'Contact' => 'Kontakt', 'Call us today.' => 'Rufen Sie uns heute an.' ];
+
+const AUDIENCES = [
+	'anonymous visitor'                                => [ '', FIREFOX ],
+	'signed-in admin'                                  => [ 'administrator', FIREFOX ],
+	'signed-in customer'                               => [ 'customer', FIREFOX ],
+	'search engine'                                    => [ '', GOOGLEBOT ],
+	'signed-in customer with a crawler user agent'     => [ 'customer', GOOGLEBOT ],
+	'signed-in customer a filter classes as a crawler' => [ 'customer', 'filter' ],
+];
+
+/** A GET for the contact page in $locale as $audience, with every remote request recorded. */
+function seed_request( string $locale, string $audience ): SignedInResponse {
+	[ $role, $agent ] = AUDIENCES[ $audience ];
 	wp_test_reset(
 		[
 			'site'      => [ 'id' => '00000000-0000-4000-8000-000000000001', 'token' => 'site-token' ],
@@ -72,27 +87,41 @@ function seed_request( string $locale, bool $signed_in, array $roles = [ 'admini
 	$GLOBALS['wp_test_url_to_postid']['https://example.com/contact/'] = $page_id;
 	$GLOBALS['wp_test_queried_object_id']                             = $page_id;
 	$GLOBALS['wp_test_is_singular']                                   = true;
-	$GLOBALS['wp_test_logged_in']                                     = $signed_in;
-	$GLOBALS['wp_test_current_user_id']                               = $signed_in ? 7 : 0;
-	$GLOBALS['wp_test_current_user_roles']                            = $signed_in ? $roles : [];
-	$GLOBALS['si_screen']                                             = '';
-	$GLOBALS['si_feed']                                               = false;
-	$GLOBALS['wp_test_doing_ajax']                                    = false;
+	$GLOBALS['wp_test_logged_in']                                     = '' !== $role;
+	$GLOBALS['wp_test_current_user']                                  = '' !== $role ? 7 : 0;
+	$GLOBALS['wp_test_current_user_id']                               = '' !== $role ? 7 : 0;
+	$GLOBALS['wp_test_current_user_roles']                            = '' !== $role ? [ $role ] : [];
+	$GLOBALS['wp_test_caps']                                          = 'administrator' === $role ? [ 'manage_options' ] : [];
 	$GLOBALS['wp_test_is_admin']                                      = false;
-	SignedInResponse::$headers                                        = static fn (): array => [];
+	$GLOBALS['wp_test_doing_ajax']                                    = false;
+	$GLOBALS['wp_test_doing_cron']                                    = false;
+	$GLOBALS['si_screen']                                             = '';
+	$GLOBALS['si_cart_items']                                         = 0;
+	$GLOBALS['si_kind']                                               = '';
 	$GLOBALS['si_requests']                                           = [];
 	$GLOBALS['wp_test_after_request']                                 = static function ( string $url ): void {
 		$GLOBALS['si_requests'][] = $url;
 	};
-	$_SERVER['HTTP_USER_AGENT'] = $agent;
+	$_SERVER['HTTP_USER_AGENT'] = 'filter' === $agent ? FIREFOX : $agent;
 	$_SERVER['REQUEST_METHOD']  = 'GET';
+	if ( 'filter' === $agent ) {
+		wp_test_set_filter( 'translatewp_is_crawler', static fn (): bool => true );
+	}
 	unset( $_GET[ SignedInResponse::EDIT_MODE_PARAM ] );
 	LanguageUrl::set_requested_locale( $locale );
 	SignedInResponse::reset();
+	SignedInResponse::$headers = static fn (): array => [];
 	CrawlerResponse::reset();
 	TranslationStore::flush_read_cache();
 
 	return new SignedInResponse( 'translatewp', TRANSLATEWP_VERSION );
+}
+
+function shop_screen( string $screen ): void {
+	$GLOBALS['si_screen']     = 'cart with an item' === $screen ? 'cart' : ( 'empty cart' === $screen ? 'cart' : $screen );
+	$GLOBALS['si_cart_items'] = 'cart with an item' === $screen ? 1 : 0;
+	SignedInResponse::reset();
+	CrawlerResponse::reset();
 }
 
 /** Stores answered translations for the contact page in German, and optionally segments still pending. */
@@ -135,50 +164,18 @@ function script_context(): array {
 	return (array) ( json_decode( $match[1] ?? '{}', true )['context'] ?? [] );
 }
 
-$pairs = [ 'Contact' => 'Kontakt', 'Call us today.' => 'Rufen Sie uns heute an.' ];
+/** How many output buffers $start opens; they are closed again. */
+function buffers_opened( callable $start ): int {
+	$level = ob_get_level();
+	$start();
+	$opened = ob_get_level() - $level;
+	while ( ob_get_level() > $level ) {
+		ob_end_clean();
+	}
 
-// --- A signed-in administrator on an ordinary page gets what the site stores, and nothing is sent ---
-$response = seed_request( 'de', true );
-store_translation( $pairs );
-assert_true( SignedInResponse::is_active(), 'A signed-in administrator on a translated address gets the site-translated page' );
-$html = $response->render( PAGE );
-assert_true( false !== strpos( $html, '<h1>Kontakt</h1><p>Rufen Sie uns heute an.</p>' ), 'The stored translations are applied, got ' . $html );
-assert_true( false !== strpos( $html, '<p>A line never translated.</p>' ), 'A text the site has no translation for stays as written' );
-assert_true( false !== strpos( $html, '<p>Hello Ana</p>' ), "A person's own greeting stays as written" );
-assert_true( false !== strpos( $html, '<div id="wpadminbar" translate="no" class="nojq"><a href="/wp-admin/">Contact</a></div>' ), 'The admin bar is left as WordPress drew it, got ' . $html );
-nothing_sent( 'A signed-in ordinary page' );
-assert_true( true === ( script_context()['server_translates'] ?? null ), 'The runtime is told the site translates the signed-in person\'s pages' );
-assert_true( true === ( script_context()['personal'] ?? null ), 'The runtime stays in its local-only mode' );
+	return $opened;
+}
 
-// --- A signed-in customer gets the same page ---
-$response = seed_request( 'de', true, [ 'subscriber' ] );
-store_translation( $pairs );
-$html = $response->render( PAGE );
-assert_true( SignedInResponse::is_active() && false !== strpos( $html, '<h1>Kontakt</h1><p>Rufen Sie uns heute an.</p>' ), 'A signed-in customer gets the same translated page, got ' . $html );
-nothing_sent( "A signed-in customer's ordinary page" );
-
-// --- Segments still pending: what is stored is applied, the rest is never looked up ---
-$response = seed_request( 'de', true );
-store_translation( $pairs, [ 'A line never translated.' ] );
-$html = $response->render( PAGE );
-assert_true( false !== strpos( $html, '<h1>Kontakt</h1>' ) && false !== strpos( $html, '<p>A line never translated.</p>' ), 'A page with segments still pending gets what is stored, got ' . $html );
-nothing_sent( 'A signed-in page with pending segments' );
-
-// --- A page map the crawler path looked up earlier is used; a missing one is never fetched ---
-$response = seed_request( 'de', true );
-$page_id  = (int) $GLOBALS['wp_test_queried_object_id'];
-set_transient( 'twp_crawler_lookup_' . md5( $page_id . '|de|' . TranslationStore::cache_generation_for( 'de' ) ), [ 'map' => [ 'Call us today.' => 'Rufen Sie uns heute an.' ], 'complete' => false ], 600 );
-$GLOBALS['si_requests'] = [];
-$html                   = $response->render( PAGE );
-assert_true( false !== strpos( $html, '<p>Rufen Sie uns heute an.</p>' ) && false !== strpos( $html, '<h1>Contact</h1>' ), 'The cached page map is applied as far as it goes, got ' . $html );
-nothing_sent( 'A signed-in page with only a cached map' );
-
-$response = seed_request( 'de', true );
-$html     = $response->render( PAGE );
-assert_true( PAGE === $html, 'With nothing stored, the page is served as written' );
-nothing_sent( 'A signed-in page with nothing stored' );
-
-// --- The buffer, through PHP's own output buffering ---
 /** Runs $body inside the response's buffer, inside a capturing buffer, and returns what reached the visitor. */
 function through_buffer( SignedInResponse $response, callable $body ): string {
 	ob_start();
@@ -192,26 +189,167 @@ function through_buffer( SignedInResponse $response, callable $body ): string {
 	return (string) ob_get_clean();
 }
 
-$response = seed_request( 'de', true );
-store_translation( $pairs );
+// A constant can be defined once per process, so each one is checked in a process of its own.
+$constant = (string) getenv( 'TWP_SIGNED_IN_CONSTANT' );
+if ( '' !== $constant ) {
+	seed_request( 'de', 'signed-in admin' );
+	if ( 'none' !== $constant ) {
+		define( $constant, true );
+	}
+	exit( SignedInResponse::is_active() ? 10 : 20 );
+}
+
+// --- What each audience gets: an ordinary page and the shop personal screens, in a translation language ---
+// [ site translates, crawler response, runtime sent, runtime personal, runtime told the site translates ]
+$ordinary = [
+	'anonymous visitor'                                => [ false, false, true, false, false ],
+	'signed-in admin'                                  => [ true, false, true, true, true ],
+	'signed-in customer'                               => [ true, false, true, true, true ],
+	'search engine'                                    => [ false, true, false, null, null ],
+	'signed-in customer with a crawler user agent'     => [ true, false, true, true, true ],
+	'signed-in customer a filter classes as a crawler' => [ true, false, true, true, true ],
+];
+$personal = [
+	'anonymous visitor'                                => [ false, false, true, true, false ],
+	'signed-in admin'                                  => [ false, false, true, true, false ],
+	'signed-in customer'                               => [ false, false, true, true, false ],
+	'search engine'                                    => [ false, true, false, null, null ],
+	'signed-in customer with a crawler user agent'     => [ false, false, true, true, false ],
+	'signed-in customer a filter classes as a crawler' => [ false, false, true, true, false ],
+];
+foreach ( [ 'ordinary page' => $ordinary, 'empty cart' => $ordinary, 'checkout' => $personal, 'account' => $personal, 'cart with an item' => $personal ] as $screen => $rows ) {
+	foreach ( $rows as $audience => [ $site, $crawler, $runtime, $is_personal, $told ] ) {
+		$response = seed_request( 'de', $audience );
+		store_translation( PAIRS, [ 'A line never translated.' ] );
+		if ( 'ordinary page' !== $screen ) {
+			shop_screen( $screen );
+		}
+		$who = "{$audience}, {$screen}";
+		assert_true( $site === SignedInResponse::is_active(), "{$who}: the site " . ( $site ? 'translates the page' : 'leaves the page to the existing path' ) );
+		assert_true( $crawler === CrawlerResponse::is_active(), "{$who}: the crawler response is " . ( $crawler ? 'kept' : 'not used' ) );
+		assert_true( ( $site ? 1 : 0 ) === buffers_opened( [ $response, 'start' ] ), "{$who}: the signed-in buffer is " . ( $site ? 'opened' : 'not opened' ) );
+		assert_true( ( $crawler ? 1 : 0 ) === buffers_opened( [ new CrawlerResponse( 'translatewp', TRANSLATEWP_VERSION ), 'start' ] ), "{$who}: the crawler buffer is " . ( $crawler ? 'opened' : 'not opened' ) );
+		assert_true( $runtime === ( new TranslateWP( 'translatewp', TRANSLATEWP_VERSION ) )->conditions(), "{$who}: the browser runtime is " . ( $runtime ? 'sent' : 'not sent' ) );
+		if ( $runtime ) {
+			$context = script_context();
+			assert_true( $is_personal === ( $context['personal'] ?? null ), "{$who}: the runtime is " . ( $is_personal ? 'local-only' : 'the visitor runtime' ) );
+			assert_true( $told === ( $context['server_translates'] ?? null ), "{$who}: the runtime is " . ( $told ? 'told the site translates' : 'not told the site translates' ) );
+		}
+		if ( $site ) {
+			$html = $response->render( PAGE );
+			assert_true( false !== strpos( $html, '<h1>Kontakt</h1><p>Rufen Sie uns heute an.</p>' ), "{$who}: the stored translations are shown, got " . $html );
+		}
+		if ( 0 === strpos( $audience, 'signed-in' ) ) {
+			nothing_sent( $who );
+		}
+	}
+}
+
+// --- What a signed-in ordinary page shows ---
+$response = seed_request( 'de', 'signed-in customer' );
+store_translation( PAIRS );
+$html = $response->render( PAGE );
+assert_true( false !== strpos( $html, '<p>A line never translated.</p>' ), 'A text the site has no translation for stays as written' );
+assert_true( false !== strpos( $html, '<p>Hello Ana</p>' ), "A person's own greeting stays as written" );
+assert_true( false !== strpos( $html, '<div id="wpadminbar" translate="no" class="nojq"><a href="/wp-admin/">Contact</a></div>' ), 'The admin bar is left as WordPress drew it, got ' . $html );
+nothing_sent( 'A signed-in ordinary page' );
+
+$response = seed_request( 'de', 'signed-in customer' );
+$page_id  = (int) $GLOBALS['wp_test_queried_object_id'];
+$cached   = 'twp_crawler_lookup_' . md5( $page_id . '|de|' . TranslationStore::cache_generation_for( 'de' ) );
+set_transient( $cached, [ 'map' => [ 'Call us today.' => 'Rufen Sie uns heute an.' ], 'complete' => false ], 600 );
+$GLOBALS['si_requests'] = [];
+$html                   = $response->render( PAGE );
+assert_true( false !== strpos( $html, '<p>Rufen Sie uns heute an.</p>' ) && false !== strpos( $html, '<h1>Contact</h1>' ), 'A page map looked up earlier is applied as far as it goes, got ' . $html );
+nothing_sent( 'A signed-in page with only a cached map' );
+
+$response = seed_request( 'de', 'signed-in customer' );
+set_transient( 'twp_crawler_shared_' . md5( 'de|' . TranslationStore::cache_generation_for( 'de' ) ), [ 'map' => [ 'Call us today.' => 'Rufen Sie uns heute an.' ], 'built' => time() ], 600 );
+$html = $response->render( PAGE );
+assert_true( false !== strpos( $html, '<p>Rufen Sie uns heute an.</p>' ), 'The texts the site shares between its pages are applied, got ' . $html );
+nothing_sent( 'A signed-in page with only shared texts' );
+
+$response = seed_request( 'de', 'signed-in customer' );
+assert_true( PAGE === $response->render( PAGE ), 'With nothing stored, the page is served as written' );
+nothing_sent( 'A signed-in page with nothing stored' );
+
+$response = seed_request( 'de', 'signed-in customer' );
+$GLOBALS['wp_test_is_archive']  = true;
+$GLOBALS['wp_test_is_singular'] = false;
+set_transient( 'twp_crawler_lookup_' . md5( '0|de|' . TranslationStore::cache_generation_for( 'de' ) ), [ 'map' => [ 'Contact' => 'Not this page' ], 'complete' => true ], 600 );
+assert_true( PAGE === $response->render( PAGE ), 'A listing has no page map of its own, whatever is cached under no post' );
+set_transient( 'twp_crawler_shared_' . md5( 'de|' . TranslationStore::cache_generation_for( 'de' ) ), [ 'map' => [ 'Call us today.' => 'Rufen Sie uns heute an.' ], 'built' => time() ], 600 );
+$html = $response->render( PAGE );
+assert_true( false !== strpos( $html, '<p>Rufen Sie uns heute an.</p>' ) && false !== strpos( $html, '<h1>Contact</h1>' ), 'A listing gets the texts the site shares between its pages, got ' . $html );
+nothing_sent( 'A signed-in listing' );
+
+$response = seed_request( 'de', 'signed-in customer' );
+store_translation( PAIRS );
+wp_test_set_filter(
+	'translatewp_pro_addon_active',
+	static function (): bool {
+		throw new RuntimeException( 'another plugin failed' );
+	}
+);
+assert_true( PAGE === $response->render( PAGE ), 'A failure while translating leaves the page exactly as written' );
+
+// --- Finding: the switch from a source-language page loads the translated address ---
+foreach ( [ 'signed-in admin', 'signed-in customer' ] as $audience ) {
+	seed_request( '', $audience );
+	assert_true( ! SignedInResponse::is_active() && true === ( script_context()['server_translates'] ?? null ), "{$audience}, source language: not translated, and the runtime is told to load a translated address" );
+	shop_screen( 'checkout' );
+	assert_true( false === ( script_context()['server_translates'] ?? null ), "{$audience}, source-language checkout: the runtime switches in place as before" );
+}
+seed_request( '', 'anonymous visitor' );
+assert_true( false === ( script_context()['server_translates'] ?? null ), 'An anonymous source page switches in place as before' );
+
+// --- Finding: the buffer, through PHP's own output buffering ---
+$response = seed_request( 'de', 'signed-in customer' );
+store_translation( PAIRS );
+$translated = '<h1>Kontakt</h1><p>Rufen Sie uns heute an.</p>';
+
 $out = through_buffer( $response, static function (): void {
 	echo PAGE;
 } );
-assert_true( false !== strpos( $out, '<h1>Kontakt</h1><p>Rufen Sie uns heute an.</p>' ), 'A whole page handed over at the end is translated, got ' . $out );
+assert_true( false !== strpos( $out, $translated ), 'A whole page that reaches the end of the buffer is translated, got ' . $out );
 
 $out = through_buffer( $response, static function (): void {
 	echo 'Discarded by another plugin';
 	ob_clean();
 	echo PAGE;
 } );
-assert_true( false === strpos( $out, 'Discarded' ), 'Output another plugin cleaned away never comes back, got ' . $out );
+assert_true( false === strpos( $out, 'Discarded' ) && false !== strpos( $out, $translated ), 'Output another plugin cleaned away never comes back, and the page after it is translated, got ' . $out );
+
+$out = through_buffer( $response, static function (): void {
+	echo '<!-- sent early -->';
+	ob_flush();
+	echo PAGE;
+} );
+assert_true( '<!-- sent early -->' . PAGE === $out, 'Output flushed early is passed on at once and the rest follows as written, got ' . $out );
+
+$passed = '';
+ob_start(
+	static function ( string $chunk ) use ( &$passed ): string {
+		$passed .= $chunk;
+
+		return '';
+	},
+	1
+);
+$response->start();
+echo '<!-- sent early -->';
+ob_flush();
+$at_flush = $passed;
+ob_end_flush();
+ob_end_clean();
+assert_true( '<!-- sent early -->' === $at_flush, 'A flush hands its bytes to the next buffer when it happens, not at the end, got ' . wp_json_encode( $at_flush ) );
 
 $out = through_buffer( $response, static function (): void {
 	echo substr( PAGE, 0, 60 );
 	ob_flush();
 	echo substr( PAGE, 60 );
 } );
-assert_true( PAGE === $out, 'A page streamed with a flush passes as it came, untranslated and unheld, got ' . $out );
+assert_true( PAGE === $out, 'A page streamed in parts passes as it came, got ' . $out );
 
 $out = through_buffer( $response, static function (): void {
 	echo PAGE;
@@ -230,9 +368,26 @@ $download = "%PDF-1.7\n<html>Contact</html>";
 $out      = through_buffer( $response, static function () use ( $download ): void {
 	echo $download;
 } );
-assert_true( $download === $out, 'A download is passed as it came, got ' . $out );
+assert_true( $download === $out, 'Output that is not an HTML document passes as it came, got ' . $out );
 
-// --- Only a response that ends as an HTML page is translated: the headers are read when the buffer ends ---
+$out = through_buffer( $response, static function (): void {
+	echo "<!DOCTYPE html>\n" . PAGE;
+} );
+assert_true( 0 === strpos( $out, "<!DOCTYPE html>\n<html" ) && false !== strpos( $out, $translated ), 'A page that starts with its doctype is translated, got ' . $out );
+
+$cut_short = substr( PAGE, 0, -strlen( '</body></html>' ) );
+$out       = through_buffer( $response, static function () use ( $cut_short ): void {
+	echo $cut_short;
+} );
+assert_true( $cut_short === $out, 'A document cut short before its end passes as it came, got ' . $out );
+
+$fragment = '<div><h1>Contact</h1></div>';
+$out      = through_buffer( $response, static function () use ( $fragment ): void {
+	echo $fragment;
+} );
+assert_true( $fragment === $out, 'An HTML fragment passes as it came, got ' . $out );
+
+// --- Finding: only a response that ends as an HTML page is translated; the headers are read when the buffer ends ---
 $out = through_buffer( $response, static function (): void {
 	echo PAGE;
 	SignedInResponse::$headers = static fn (): array => [ 'Content-Type: text/html; charset=UTF-8', 'Content-Disposition: attachment; filename="report.html"' ];
@@ -241,105 +396,99 @@ assert_true( PAGE === $out, 'An HTML file sent as a download, its headers set af
 
 $out = through_buffer( $response, static function (): void {
 	echo PAGE;
-	SignedInResponse::$headers = static fn (): array => [ 'Content-Type: application/octet-stream' ];
+	SignedInResponse::$headers = static fn (): array => [ 'content-type: application/octet-stream' ];
 } );
 assert_true( PAGE === $out, 'A response declared as another type passes as it came, got ' . $out );
 
 $out = through_buffer( $response, static function (): void {
 	echo PAGE;
-	SignedInResponse::$headers = static fn (): array => [ 'Content-Type: text/html; charset=UTF-8' ];
+	SignedInResponse::$headers = static fn (): array => [ 'Content-Type: application/json', 'Content-Type: text/html; charset=UTF-8', 'Content-Disposition: inline' ];
 } );
-assert_true( false !== strpos( $out, '<h1>Kontakt</h1>' ), 'A response declared as an HTML page is translated, got ' . $out );
+assert_true( false !== strpos( $out, $translated ), 'A response whose last declared type is an HTML page, shown inline, is translated, got ' . $out );
 SignedInResponse::$headers = static fn (): array => [];
 
-// --- Responses that are not a page are left alone ---
-$response = seed_request( 'de', true );
-$GLOBALS['si_feed'] = true;
-assert_true( ! SignedInResponse::is_active(), 'A feed is left alone' );
-
-$response = seed_request( 'de', true );
-$GLOBALS['wp_test_doing_ajax'] = true;
-assert_true( ! SignedInResponse::is_active(), 'An AJAX request is left alone' );
-
-$response = seed_request( 'de', true );
-$GLOBALS['wp_test_is_admin'] = true;
-assert_true( ! SignedInResponse::is_active(), 'An admin screen is left alone' );
-
-// --- The editor: the page as written, with the page's stored texts for the browser to apply ---
-$response = seed_request( 'de', true );
-store_translation( $pairs );
-$_GET[ SignedInResponse::EDIT_MODE_PARAM ] = '1';
-assert_true( ! SignedInResponse::is_active() && 'Kontakt' === ( SignedInResponse::editor_texts()['Contact'] ?? '' ), 'A page opened for the editor is served as written and carries its stored texts' );
-$GLOBALS['wp_test_caps'] = [ 'manage_options' ];
-$context = script_context();
-assert_true( 'Kontakt' === ( $context['site_texts']['Contact'] ?? '' ), 'The editor\'s runtime gets the stored texts: ' . wp_json_encode( $context['site_texts'] ?? null ) );
-$GLOBALS['si_screen'] = 'checkout';
-assert_true( [] === SignedInResponse::editor_texts(), 'A shop personal screen gets no stored texts' );
-$GLOBALS['si_screen'] = '';
-$GLOBALS['wp_test_logged_in'] = false;
-assert_true( [] === SignedInResponse::editor_texts(), 'A visitor with the edit parameter gets no stored texts' );
-unset( $_GET[ SignedInResponse::EDIT_MODE_PARAM ] );
-nothing_sent( 'The editor page' );
-
-// --- A source-language page: the language switch loads the translated address ---
-$response = seed_request( '', true );
-assert_true( ! SignedInResponse::is_active() && true === ( script_context()['server_translates'] ?? null ), 'On the source language the runtime is told to load a translated address, not switch in place' );
-
-// --- A signed-in person whose browser reads like a crawler gets the signed-in page, and nothing is sent ---
-$response = seed_request( 'de', true, [ 'administrator' ], GOOGLEBOT );
-store_translation( $pairs, [ 'A line never translated.' ] );
-assert_true( ! CrawlerResponse::is_active() && SignedInResponse::is_active(), 'Signed in wins over a crawler user agent' );
-if ( CrawlerResponse::is_active() ) {
-	( new CrawlerResponse( 'translatewp', TRANSLATEWP_VERSION ) )->render( PAGE );
+// --- Finding: requests that are not a page are left alone ---
+foreach ( [ 'is_feed' => 'A feed', 'is_robots' => 'robots.txt', 'is_favicon' => 'The favicon', 'is_trackback' => 'A trackback', 'is_embed' => 'An embed', 'wp_is_json_request' => 'A JSON request' ] as $kind => $name ) {
+	seed_request( 'de', 'signed-in admin' );
+	$GLOBALS['si_kind'] = $kind;
+	assert_true( ! SignedInResponse::is_active(), "{$name} is left alone" );
 }
-$html = $response->render( PAGE );
-assert_true( false !== strpos( $html, '<h1>Kontakt</h1>' ), 'The signed-in page is translated from the store, got ' . $html );
-nothing_sent( 'A signed-in page with a crawler user agent' );
-
-// --- Pages that stay as before ---
-$response = seed_request( 'de', true );
-$GLOBALS['si_screen'] = 'checkout';
-assert_true( ! SignedInResponse::is_active(), 'A shop personal screen stays local-only and untranslated by the site' );
-assert_true( false === ( script_context()['server_translates'] ?? null ), 'The runtime of a shop personal screen is not told otherwise' );
-
-$response = seed_request( 'de', true );
-$GLOBALS['si_screen'] = 'account';
-assert_true( ! SignedInResponse::is_active(), 'An account screen stays as before' );
-
-$response = seed_request( 'de', false );
-assert_true( ! SignedInResponse::is_active(), 'An anonymous visitor keeps the browser-delivered translation' );
-assert_true( false === ( script_context()['server_translates'] ?? null ) && false === ( script_context()['personal'] ?? null ), 'The anonymous runtime is unchanged' );
-
-$response = seed_request( 'de', false, [], GOOGLEBOT );
-assert_true( ! SignedInResponse::is_active() && CrawlerResponse::is_active(), 'A search engine keeps the crawler response' );
-
-$response = seed_request( '', true );
-assert_true( ! SignedInResponse::is_active(), 'A signed-in page on its plain address is left alone' );
-
-$response = seed_request( 'de', true );
-$_GET[ SignedInResponse::EDIT_MODE_PARAM ] = '1';
-assert_true( ! SignedInResponse::is_active(), 'The editor gets the page as written' );
-unset( $_GET[ SignedInResponse::EDIT_MODE_PARAM ] );
-
-$response = seed_request( 'de', true );
-$GLOBALS['wp_test_is_preview'] = true;
-assert_true( ! SignedInResponse::is_active(), 'A preview is left as written' );
-
-$response = seed_request( 'de', true );
+foreach ( [ 'wp_test_doing_ajax' => 'An AJAX request', 'wp_test_doing_cron' => 'A cron run', 'wp_test_is_admin' => 'An admin screen' ] as $flag => $name ) {
+	seed_request( 'de', 'signed-in admin' );
+	$GLOBALS[ $flag ] = true;
+	assert_true( ! SignedInResponse::is_active(), "{$name} is left alone" );
+}
+foreach ( [ 'none' => 10, 'REST_REQUEST' => 20, 'XMLRPC_REQUEST' => 20 ] as $name => $expected ) {
+	exec( 'TWP_SIGNED_IN_CONSTANT=' . escapeshellarg( $name ) . ' ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __FILE__ ) . ' 2>&1', $output, $code );
+	assert_true( $expected === $code, 'none' === $name ? 'The page is translated when no request constant is set' : "A {$name} request is left alone" );
+}
+seed_request( 'de', 'signed-in admin' );
 $_SERVER['REQUEST_METHOD'] = 'POST';
 assert_true( ! SignedInResponse::is_active(), 'A form post is left alone' );
+seed_request( 'de', 'signed-in admin' );
+$_SERVER['REQUEST_METHOD'] = 'HEAD';
+assert_true( SignedInResponse::is_active(), 'A HEAD request is treated as the page' );
+seed_request( 'de', 'signed-in admin' );
+$GLOBALS['wp_test_is_preview'] = true;
+assert_true( ! SignedInResponse::is_active(), 'A preview is left as written' );
+seed_request( 'de', 'signed-in admin' );
+$GLOBALS['si_kind'] = 'is_customize_preview';
+assert_true( ! SignedInResponse::is_active(), 'A Customizer preview is left as written' );
+seed_request( 'de', 'signed-in admin' );
+update_post_meta( (int) $GLOBALS['wp_test_queried_object_id'], PageExclusion::META_KEY, '1' );
+assert_true( ! SignedInResponse::is_active() && false === ( script_context()['server_translates'] ?? null ), 'A page excluded from translation is left as written' );
+
+// --- Finding: signed in beats crawler classification; no crawler path, no remote call ---
+foreach ( [ 'signed-in customer with a crawler user agent', 'signed-in customer a filter classes as a crawler' ] as $audience ) {
+	$response = seed_request( 'de', $audience );
+	store_translation( PAIRS, [ 'A line never translated.' ] );
+	assert_true( CrawlerDetection::is_crawler( (string) $_SERVER['HTTP_USER_AGENT'] ) && ! CrawlerDetection::is_crawler_request(), "{$audience}: the browser reads as a crawler, the request does not" );
+	if ( CrawlerResponse::is_active() ) {
+		( new CrawlerResponse( 'translatewp', TRANSLATEWP_VERSION ) )->render( PAGE );
+	}
+	nothing_sent( $audience );
+}
+seed_request( 'de', 'search engine' );
+assert_true( CrawlerDetection::is_crawler_request(), 'A search engine that is not signed in is still a crawler request' );
+
+// --- Finding: the editor gets the page as written, with the page's stored texts for the browser to apply ---
+$response = seed_request( 'de', 'signed-in admin' );
+store_translation( PAIRS );
+assert_true( [] === SignedInResponse::editor_texts() && [] === ( script_context()['site_texts'] ?? null ), 'Without the edit parameter no stored texts travel in the page' );
+$_GET[ SignedInResponse::EDIT_MODE_PARAM ] = '1';
+SignedInResponse::reset();
+assert_true( ! SignedInResponse::is_active() && 0 === buffers_opened( [ $response, 'start' ] ), 'A page opened for the editor is served as written' );
+$context = script_context();
+assert_true( PAIRS == array_intersect_key( (array) ( $context['site_texts'] ?? [] ), PAIRS ), 'The editor\'s runtime gets the stored texts: ' . wp_json_encode( $context['site_texts'] ?? null ) );
+assert_true( false === ( $context['server_translates'] ?? null ) && true === ( $context['personal'] ?? null ), 'The editor\'s runtime is local-only and enters edit mode in place' );
+nothing_sent( 'The editor page' );
+shop_screen( 'checkout' );
+assert_true( [] === SignedInResponse::editor_texts(), 'A shop personal screen carries no stored texts' );
+shop_screen( '' );
+update_post_meta( (int) $GLOBALS['wp_test_queried_object_id'], PageExclusion::META_KEY, '1' );
+assert_true( [] === SignedInResponse::editor_texts(), 'An excluded page carries no stored texts' );
+
+$response = seed_request( 'de', 'signed-in customer' );
+store_translation( PAIRS );
+$_GET[ SignedInResponse::EDIT_MODE_PARAM ] = '1';
+assert_true( ! array_key_exists( 'site_texts', script_context() ), 'A customer with the edit parameter gets no stored texts in the page' );
+$response = seed_request( 'de', 'anonymous visitor' );
+store_translation( PAIRS );
+$_GET[ SignedInResponse::EDIT_MODE_PARAM ] = '1';
+assert_true( [] === SignedInResponse::editor_texts() && ! array_key_exists( 'site_texts', script_context() ), 'A visitor with the edit parameter gets no stored texts' );
+$response = seed_request( '', 'signed-in admin' );
+$_GET[ SignedInResponse::EDIT_MODE_PARAM ] = '1';
+assert_true( [] === SignedInResponse::editor_texts(), 'The source language has no stored texts to carry' );
+unset( $_GET[ SignedInResponse::EDIT_MODE_PARAM ] );
 
 // --- The signed-in response stays out of page caches ---
-$response = seed_request( 'de', true );
-$GLOBALS['wp_test_sent_headers'] = [];
-( new SEO( 'translatewp', TRANSLATEWP_VERSION ) )->prevent_personalized_page_caching();
-assert_true( in_array( 'Cache-Control: no-cache, must-revalidate, max-age=0, no-store, private', $GLOBALS['wp_test_sent_headers'], true ), 'A signed-in translated page is sent private and no-store, sent ' . wp_json_encode( $GLOBALS['wp_test_sent_headers'] ) );
+foreach ( [ 'signed-in admin', 'signed-in customer' ] as $audience ) {
+	seed_request( 'de', $audience );
+	$GLOBALS['wp_test_sent_headers'] = [];
+	( new SEO( 'translatewp', TRANSLATEWP_VERSION ) )->prevent_personalized_page_caching();
+	assert_true( in_array( 'Cache-Control: no-cache, must-revalidate, max-age=0, no-store, private', $GLOBALS['wp_test_sent_headers'], true ), "{$audience}: the translated page is sent private and no-store, sent " . wp_json_encode( $GLOBALS['wp_test_sent_headers'] ) );
+}
 assert_true( defined( 'DONOTCACHEPAGE' ) && DONOTCACHEPAGE, 'Page cache plugins are told not to store it' );
-
-// --- A REST request is left alone ---
-$response = seed_request( 'de', true );
-define( 'REST_REQUEST', true );
-assert_true( ! SignedInResponse::is_active(), 'A REST request is left alone' );
 
 LanguageUrl::set_requested_locale( '' );
 unset( $_SERVER['HTTP_USER_AGENT'], $GLOBALS['wp_test_after_request'] );

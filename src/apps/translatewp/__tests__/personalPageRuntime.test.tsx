@@ -155,10 +155,20 @@ it('a signed-in source-language page loads the new language\'s address instead o
     await visit(true, true);
     await switchToSpanish();
 
-    expect(loadAddress).toHaveBeenCalledWith('/es/');
+    expect(loadAddress).toHaveBeenCalledWith('/es/', false);
     expect(window.location.pathname).toBe('/');
     expect(requests).toEqual([]);
     expect(apiFetch).not.toHaveBeenCalled();
+});
+
+it('a signed-in source-language page with a remembered language moves on by replacing the history entry, so Back does not return to it', async () =>
+{
+    document.cookie = 'translatewp_last_choice=es; path=/';
+    await visit(true, true);
+
+    expect(loadAddress).toHaveBeenCalledTimes(1);
+    expect(loadAddress).toHaveBeenCalledWith('/es/', true);
+    expect(requests).toEqual([]);
 });
 
 it('an ordinary page schedules hydration, reports its missing anchor and looks its text up after a language switch', async () =>

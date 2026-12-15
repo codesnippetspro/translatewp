@@ -15,7 +15,7 @@ export const editMode = {
         if (editing === next) return;
         // The editor needs the page as written; a page the site translated is loaded again untranslated.
         const context = window.TranslateWP?.context;
-        if (next && context?.server_translates && context.requested_locale)
+        if (context?.server_translates && context.requested_locale)
         {
             const url = new URL(window.location.href);
             url.searchParams.set(EDIT_MODE_PARAM, '1');

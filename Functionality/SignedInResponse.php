@@ -22,7 +22,11 @@ class SignedInResponse {
 
 	private static ?bool $applies = null;
 
-	/** Part of the response already left the buffer, so its end is not the whole page. */
+	/**
+	 * Part of the response already left the buffer, so its end is not the whole page.
+	 *
+	 * @var bool
+	 */
 	private bool $streamed = false;
 
 	/**
@@ -126,9 +130,9 @@ class SignedInResponse {
 			if ( ! $map ) {
 				return $html;
 			}
-			$html = (string) preg_replace( '/<div\s+id=(["\'])wpadminbar\1/i', '$0 translate="no"', $html, 1 );
+			$marked = (string) preg_replace( '/<div\s+id=(["\'])wpadminbar\1/i', '$0 translate="no"', $html, 1 );
 
-			return (string) CrawlerResponse::translate_page( $html, $map )['html'];
+			return (string) CrawlerResponse::translate_page( $marked, $map )['html'];
 		} catch ( \Throwable $error ) {
 			return $html;
 		}
@@ -145,7 +149,7 @@ class SignedInResponse {
 		return ( function_exists( 'is_admin' ) && is_admin() )
 			|| ( defined( 'REST_REQUEST' ) && REST_REQUEST )
 			|| ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST )
-			|| ( defined( 'DOING_CRON' ) && DOING_CRON )
+			|| ( function_exists( 'wp_doing_cron' ) && wp_doing_cron() )
 			|| ( function_exists( 'wp_doing_ajax' ) && wp_doing_ajax() )
 			|| ( function_exists( 'wp_is_json_request' ) && wp_is_json_request() )
 			|| ( function_exists( 'is_feed' ) && is_feed() )
