@@ -41,12 +41,23 @@ export const getWordPressPostTypes = async () =>
     });
 };
 
+const CATEGORIES_PER_PAGE = 100;
+
 export const getWordPressCategories = async () =>
 {
-    return await apiFetch({
-        path: '/wp/v2/categories?per_page=100&hide_empty=false',
-        method: 'GET'
-    });
+    const categories: { id: number; name: string }[] = [];
+    for (let page = 1; ; page++)
+    {
+        const batch = await apiFetch<{ id: number; name: string }[]>({
+            path: `/wp/v2/categories?per_page=${CATEGORIES_PER_PAGE}&page=${page}&hide_empty=false&orderby=name&_fields=id,name`,
+            method: 'GET'
+        });
+        categories.push(...batch);
+        if (batch.length < CATEGORIES_PER_PAGE)
+        {
+            return categories;
+        }
+    }
 };
 
 export const getWordPressLexiconCategories = async () =>

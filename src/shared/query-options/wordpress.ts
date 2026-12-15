@@ -16,7 +16,7 @@ export const getWordPressPostTypesQueryOptions = queryOptions({
 export const getWordPressCategoriesQueryOptions = queryOptions({
     queryKey: ['getWordPressCategories'],
     queryFn: async () => {
-        const categories = await getWordPressCategories() as any[];
+        const categories = await getWordPressCategories();
 
         return categories.map((category: { id: number; name: string }) => ({
             label: category.name,

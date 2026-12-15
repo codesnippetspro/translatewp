@@ -12,6 +12,7 @@ import { useConfirmDialog } from '@/shared/components/confirmDialog/useConfirmDi
 
 import { useAdminSettingsStore, type TranslationsSettings as TranslationsSettingsType } from '@/apps/admin/stores/settingsStore';
 import { getWordPressPostTypesQueryOptions, getWordPressCategoriesQueryOptions } from '@/shared/query-options/wordpress';
+import { Multiselect } from '@/shared/components/form/multiselect';
 import { CheckboxGrid } from "@/shared/components/form/checkboxGrid";
 import { ManagedByNetwork } from "@/shared/components/managedByNetwork";
 import { ProMarker } from '@/shared/components/pro/ProMarker';
@@ -19,6 +20,8 @@ import { ProLock } from '@/shared/components/pro/ProLock';
 import { getProState, isProActive } from '@/shared/lib/pro/proState';
 import { WhoCanManage } from '@/apps/admin/components/Translations/Settings/WhoCanManage';
 import { managerCan } from '@/shared/lib/access';
+
+const CATEGORY_GRID_LIMIT = 12;
 
 const ToggleLabel = ({ title, description }: { title: string; description: string }) => (
     <div className='flex flex-col gap-1'>
@@ -118,7 +121,20 @@ export const TranslationsSettings = () =>
             {!settings.translate_all_content && (
                 <>
                     <CheckboxGrid label={__('Post types to exclude', 'translate')} options={postTypes ?? []} selected={settings.post_types} onChange={(value) => updateSetting('post_types', value as string[])} />
-                    <CheckboxGrid label={__('Categories to exclude', 'translate')} options={categories ?? []} selected={settings.categories} onChange={(value) => updateSetting('categories', value as string[])} />
+                    {(categories?.length ?? 0) > CATEGORY_GRID_LIMIT ? (
+                        <div className="flex flex-col gap-4">
+                            <span className="text-sm font-bold text-translatewp-neutral">{__('Categories to exclude', 'translate')}</span>
+                            <Multiselect
+                                options={categories ?? []}
+                                value={settings.categories}
+                                onChange={(value) => updateSetting('categories', value)}
+                                placeholder={__('Find a category', 'translate')}
+                                noOptionsText={__('No matching categories', 'translate')}
+                            />
+                        </div>
+                    ) : (
+                        <CheckboxGrid label={__('Categories to exclude', 'translate')} options={categories ?? []} selected={settings.categories} onChange={(value) => updateSetting('categories', value as string[])} />
+                    )}
                     <hr className="border-translatewp-border" />
                 </>
             )}
