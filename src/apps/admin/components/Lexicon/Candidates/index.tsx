@@ -400,7 +400,11 @@ export const LexiconCandidates = () =>
             : startCode === 'languages_missing' ? __('Choose a default language and at least one translation language first.', 'translate')
                 : __('The scan could not be started. Try again in a minute.', 'translate')
         : actMutation.isError || restoreMutation.isError ? __('That change did not reach the service. Try again.', 'translate')
-            : loadError ? __('Suggestions could not be loaded. Try again.', 'translate') : null;
+            : loadError
+                ? candidates.length > 0
+                    ? __('Some suggestions could not be loaded; the ones below are those that did. Try again for the rest.', 'translate')
+                    : __('Suggestions could not be loaded. Try again.', 'translate')
+                : null;
     const act = (rows: ReviewSuggestion[], action: 'add' | 'skip' | 'never') => actMutation.mutate({ rows, action });
     return (
         <Card title={__('Suggested terms', 'translate')} badge={entitled ? undefined : <ProMarker />}>
