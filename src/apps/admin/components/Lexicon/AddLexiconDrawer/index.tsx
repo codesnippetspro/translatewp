@@ -2,16 +2,17 @@ import { useEffect, useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 export const LEXICON_TERM_MAX_LENGTH = 200;
-import { Button, TextControl, TextareaControl } from '@wordpress/components';
+import { Button, CheckboxControl, TextControl, TextareaControl } from '@wordpress/components';
 import { Info } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdminSettingsStore } from '@/apps/admin/stores/settingsStore';
 import { Drawer } from '@/shared/components/drawer';
-import { CheckboxGrid } from '@/shared/components/form/checkboxGrid';
+import { CheckboxGrid, CHECKBOX_GRID_LIMIT } from '@/shared/components/form/checkboxGrid';
 import { Multiselect } from '@/shared/components/form/multiselect';
 import { createWordPressLexiconTerm, updateWordPressLexiconTerm, type LexiconTerm } from '@/shared/api/wordpress';
 import { getLanguageNameFromLocale } from '@/shared/lib/languages';
+import { formatNumber } from '@/shared/lib/formatNumber';
 import type { MultiselectOption } from '@/shared/components/form/multiselect';
 import { getWordPressLexiconCategoriesQueryOptions } from '@/shared/query-options/wordpress';
 
@@ -260,15 +261,41 @@ export const AddLexiconDrawer = ({ isDrawerOpen, setIsDrawerOpen, drawerContext,
                         />
                     </div>
 
-                    <div className='[&>div>span]:font-semibold!'>
-                        <CheckboxGrid
-                            label={__('Apply context to', 'translate')}
-                            options={languageOptions}
-                            selected={languageSelectionForGrid}
-                            columns={2}
-                            onChange={handleLanguagesChange}
-                        />
-                    </div>
+                    {activeLanguageValues.length > CHECKBOX_GRID_LIMIT ? (
+                        <div className="flex flex-col gap-3" data-lexicon-languages-picker>
+                            <span className="text-sm font-semibold text-translatewp-neutral">{__('Apply context to', 'translate')}</span>
+                            <CheckboxControl
+                                __nextHasNoMarginBottom
+                                label={__('All translations', 'translate')}
+                                checked={allLanguagesSelected}
+                                onChange={checked => setSelectedLanguages(checked ? activeLanguageValues : [])}
+                            />
+                            <Multiselect
+                                options={languageOptions.filter(option => option.value !== 'all')}
+                                value={selectedLanguages}
+                                onChange={setSelectedLanguages}
+                                placeholder={__('Find a language', 'translate')}
+                                noOptionsText={__('No matching languages', 'translate')}
+                            />
+                            <span className="text-sm text-translatewp-muted" aria-live="polite">
+                                {sprintf(
+                                    /* translators: 1: languages chosen, 2: all active languages. */
+                                    __('%1$s of %2$s languages chosen', 'translate'),
+                                    formatNumber(selectedLanguages.length), formatNumber(activeLanguageValues.length)
+                                )}
+                            </span>
+                        </div>
+                    ) : (
+                        <div className='[&>div>span]:font-semibold!'>
+                            <CheckboxGrid
+                                label={__('Apply context to', 'translate')}
+                                options={languageOptions}
+                                selected={languageSelectionForGrid}
+                                columns={2}
+                                onChange={handleLanguagesChange}
+                            />
+                        </div>
+                    )}
 
                     <div className="flex flex-col gap-2">
                         <div className="flex items-center gap-1.5">

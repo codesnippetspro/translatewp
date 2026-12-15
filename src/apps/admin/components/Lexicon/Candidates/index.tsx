@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from '@wordpress/element';
-import { Button, Dropdown, MenuGroup, MenuItem, Spinner } from '@wordpress/components';
+import { Button, CheckboxControl, Dropdown, MenuGroup, MenuItem, SelectControl, Spinner } from '@wordpress/components';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
 import { canAdminister } from '@/shared/lib/access';
+import { formatNumber } from '@/shared/lib/formatNumber';
 import { applyScanLexicon } from '@/shared/api/setup';
 import { createWordPressLexiconTerm } from '@/shared/api/wordpress';
 import { siteScanSuggestionsQueryOptions } from '@/shared/query-options/siteScanSuggestions';
@@ -310,6 +311,9 @@ export const LexiconCandidates = () =>
     const entitled = getProState(connection.data).entitled;
     const [showDismissed, setShowDismissed] = useState(false);
     const [omitted, setOmitted] = useState<string[]>([]);
+    const [search, setSearch] = useState('');
+    const [order, setOrder] = useState<'found' | 'sure' | 'name'>('found');
+    const [onlySelected, setOnlySelected] = useState(false);
     const [notice, setNotice] = useState<string | null>(null);
     const scanQuery = useQuery({ ...getLexiconScanQueryOptions(), enabled: entitled });
     const scan = scanQuery.data?.scan ?? null;
@@ -320,6 +324,13 @@ export const LexiconCandidates = () =>
     const dismissedQuery = useQuery({ ...getLexiconCandidatesQueryOptions('never'), enabled: entitled && showDismissed });
     const candidates = mergeSuggestions(siteAllowed ? siteQuery.data?.lexiconSuggestions ?? [] : [], candidatesQuery.data?.candidates ?? []);
     const selected = candidates.filter(candidate => !omitted.includes(candidate.id));
+    const longList = candidates.length > CANDIDATES_PER_PAGE;
+    const needle = search.trim().toLocaleLowerCase();
+    const shown = !longList ? candidates : candidates
+        .filter(candidate => (!onlySelected || !omitted.includes(candidate.id)) && (needle === '' || candidate.sourceText.toLocaleLowerCase().includes(needle)))
+        .sort(order === 'sure' ? (a, b) => b.confidence - a.confidence : order === 'name' ? (a, b) => a.sourceText.localeCompare(b.sourceText) : () => 0);
+    const shownIds = new Set(shown.map(candidate => candidate.id));
+    const selectedHidden = selected.filter(candidate => !shownIds.has(candidate.id)).length;
     const dismissed = dismissedQuery.data?.candidates ?? [];
     const listKey = candidates.map(candidate => candidate.id).join('\0');
     useEffect(() => { setOmitted([]); }, [listKey]);
@@ -412,7 +423,46 @@ export const LexiconCandidates = () =>
                             <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-translatewp-primary underline" disabled={busy} onClick={() => setOmitted([])}>{__('Select all', 'translate')}</button>
                             <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-translatewp-primary underline" disabled={busy} onClick={() => setOmitted(candidates.map(candidate => candidate.id))}>{__('Select none', 'translate')}</button>
                         </div>
-                        <CandidateList candidates={candidates} dismissed={false} busy={busy}
+                        {longList && (
+                            <div className="flex flex-wrap items-end gap-3" data-suggestion-filters>
+                                <input
+                                    type="search"
+                                    className="min-w-48 flex-1 rounded-sm border border-translatewp-border px-3 py-2"
+                                    placeholder={__('Find a suggested term', 'translate')}
+                                    aria-label={__('Find a suggested term', 'translate')}
+                                    value={search}
+                                    onChange={event => setSearch(event.target.value)}
+                                />
+                                <SelectControl
+                                    __nextHasNoMarginBottom
+                                    __next40pxDefaultSize
+                                    label={__('Sort by', 'translate')}
+                                    value={order}
+                                    options={[
+                                        { value: 'found', label: __('As found', 'translate') },
+                                        { value: 'sure', label: __('Most sure first', 'translate') },
+                                        { value: 'name', label: __('Term A–Z', 'translate') },
+                                    ]}
+                                    onChange={value => setOrder(value as 'found' | 'sure' | 'name')}
+                                />
+                                <CheckboxControl __nextHasNoMarginBottom label={__('Show selected only', 'translate')} checked={onlySelected} onChange={setOnlySelected} />
+                            </div>
+                        )}
+                        {longList && (
+                            <p className="m-0 text-sm text-translatewp-muted" role="status" data-suggestion-selection>
+                                {sprintf(
+                                    /* translators: 1: suggestions selected, 2: suggestions matching the search and filter. */
+                                    __('%1$s selected, %2$s matching.', 'translate'),
+                                    formatNumber(selected.length), formatNumber(shown.length)
+                                )}
+                                {selectedHidden > 0 && ` ${sprintf(
+                                    /* translators: %s: selected suggestions the search and filter leave out. */
+                                    _n('%s of them does not match and is still included in the buttons below.', '%s of them do not match and are still included in the buttons below.', selectedHidden, 'translate'),
+                                    formatNumber(selectedHidden)
+                                )}`}
+                            </p>
+                        )}
+                        <CandidateList candidates={shown} dismissed={false} busy={busy}
                             selected={candidate => !omitted.includes(candidate.id)}
                             onSelect={candidate => setOmitted(previous => previous.includes(candidate.id) ? previous.filter(id => id !== candidate.id) : [...previous, candidate.id])}
                             onAct={decision => act(candidates.filter(candidate => candidate.id === decision.id), decision.action as 'skip' | 'never')} />

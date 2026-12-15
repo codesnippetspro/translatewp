@@ -21,10 +21,10 @@ type FullListProps<T> = {
 export const PREVIEW_COUNT = 4;
 const PAGE_SIZE = 10;
 
-type FullListState<T> = Pick<FullListProps<T>, 'items' | 'searchText' | 'sorts' | 'searchLabel' | 'noMatch' | 'pageSize'>;
+type FullListState<T> = Pick<FullListProps<T>, 'items' | 'searchText' | 'sorts' | 'searchLabel' | 'noMatch' | 'pageSize'> & { keep?: (item: T) => boolean };
 
 /** The search, sort and paging of a list: every item while it fits one page, controls and a pager once it is longer. */
-export const useFullList = <T,>({ items, searchText, sorts, searchLabel, noMatch, pageSize = PAGE_SIZE }: FullListState<T>) => {
+export const useFullList = <T,>({ items, searchText, sorts, searchLabel, noMatch, pageSize = PAGE_SIZE, keep }: FullListState<T>) => {
 	const [sort, setSort] = useState(sorts[0]?.value ?? '');
 	const [search, setSearch] = useState('');
 	const [page, setPage] = useState(0);
@@ -32,10 +32,11 @@ export const useFullList = <T,>({ items, searchText, sorts, searchLabel, noMatch
 	const needle = search.trim().toLocaleLowerCase();
 	const compare = sorts.find(option => option.value === sort)?.compare;
 	const matching = useMemo(() => {
-		const found = items.filter(item => searchText(item).toLocaleLowerCase().includes(needle));
+		const found = items.filter(item => (!keep || keep(item)) && searchText(item).toLocaleLowerCase().includes(needle));
 		return compare ? found.sort(compare) : found;
-	}, [items, needle, compare, searchText]);
-	const start = page * pageSize;
+	}, [items, needle, compare, searchText, keep]);
+	const current = Math.min(page, Math.max(0, Math.ceil(matching.length / pageSize) - 1));
+	const start = current * pageSize;
 
 	return {
 		shown: controls ? matching.slice(start, start + pageSize) : matching,
@@ -53,7 +54,7 @@ export const useFullList = <T,>({ items, searchText, sorts, searchLabel, noMatch
 				)}
 				<input
 					type="search"
-					className="w-full rounded-sm border border-translatewp-border px-3 py-2"
+					className="min-w-48 flex-1 rounded-sm border border-translatewp-border px-3 py-2"
 					placeholder={searchLabel}
 					aria-label={searchLabel}
 					value={search}
@@ -63,7 +64,7 @@ export const useFullList = <T,>({ items, searchText, sorts, searchLabel, noMatch
 		),
 		pager: controls && (
 			<div className="flex flex-wrap items-center justify-between gap-3">
-				<Button variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>
+				<Button variant="secondary" disabled={current === 0} onClick={() => setPage(current - 1)}>
 					{__('Previous', 'translate')}
 				</Button>
 				<span aria-live="polite" className="text-sm">
@@ -76,7 +77,7 @@ export const useFullList = <T,>({ items, searchText, sorts, searchLabel, noMatch
 						)
 						: noMatch}
 				</span>
-				<Button variant="secondary" disabled={start + pageSize >= matching.length} onClick={() => setPage(page + 1)}>
+				<Button variant="secondary" disabled={start + pageSize >= matching.length} onClick={() => setPage(current + 1)}>
 					{__('Next', 'translate')}
 				</Button>
 			</div>

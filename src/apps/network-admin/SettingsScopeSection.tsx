@@ -11,6 +11,9 @@ import { ConfirmDialog } from '@/shared/components/confirmDialog';
 import { ProMarker } from '@/shared/components/pro/ProMarker';
 import { ProLock } from '@/shared/components/pro/ProLock';
 import { useConfirmDialog } from '@/shared/components/confirmDialog/useConfirmDialog';
+import { CHECKBOX_GRID_LIMIT } from '@/shared/components/form/checkboxGrid';
+import { Multiselect } from '@/shared/components/form/multiselect';
+import { formatNumber } from '@/shared/lib/formatNumber';
 
 interface FormAction
 {
@@ -56,21 +59,48 @@ const Hidden = ({ form, op, group }: { form: FormAction; op: string; group: stri
     </>
 );
 
-const SubsiteChecklist = ({ subsites, selected, onChange, dataKey }: { subsites: Subsite[]; selected: number[]; onChange: (next: number[]) => void; dataKey: string }) => (
-    <div className="flex flex-wrap gap-x-4 gap-y-2">
-        {subsites.map(site => (
-            <label key={site.id} className="flex items-center gap-2 text-sm text-translatewp-neutral">
-                <input
-                    type="checkbox"
-                    {...{ [`data-${dataKey}-site`]: String(site.id) }}
-                    checked={selected.includes(site.id)}
-                    onChange={() => onChange(selected.includes(site.id) ? selected.filter(id => id !== site.id) : [...selected, site.id])}
+const SubsiteChecklist = ({ subsites, selected, onChange, dataKey }: { subsites: Subsite[]; selected: number[]; onChange: (next: number[]) => void; dataKey: string }) =>
+{
+    if (subsites.length > CHECKBOX_GRID_LIMIT) {
+        return (
+            <div className="flex flex-col gap-2" {...{ [`data-${dataKey}-picker`]: '' }}>
+                <Multiselect
+                    options={subsites.map(site => ({ label: site.name, value: String(site.id) }))}
+                    value={selected.map(String)}
+                    onChange={next => onChange(next.map(Number))}
+                    placeholder={__('Find a subsite', 'translate')}
+                    noOptionsText={__('No matching subsites', 'translate')}
                 />
-                {site.name}
-            </label>
-        ))}
-    </div>
-);
+                <div className="flex flex-wrap items-center gap-3 text-sm text-translatewp-muted!">
+                    <span aria-live="polite">
+                        {sprintf(
+                            /* translators: 1: subsites chosen, 2: all subsites. */
+                            __('%1$s of %2$s subsites chosen', 'translate'),
+                            formatNumber(selected.length), formatNumber(subsites.length)
+                        )}
+                    </span>
+                    <Button variant="link" type="button" onClick={() => onChange(subsites.map(site => site.id))}>{__('Choose all subsites', 'translate')}</Button>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+            {subsites.map(site => (
+                <label key={site.id} className="flex items-center gap-2 text-sm text-translatewp-neutral">
+                    <input
+                        type="checkbox"
+                        {...{ [`data-${dataKey}-site`]: String(site.id) }}
+                        checked={selected.includes(site.id)}
+                        onChange={() => onChange(selected.includes(site.id) ? selected.filter(id => id !== site.id) : [...selected, site.id])}
+                    />
+                    {site.name}
+                </label>
+            ))}
+        </div>
+    );
+};
 
 const FieldControl = ({ field, value, onChange, proActive = false }: { field: NetworkScopeField; value: unknown; onChange: (value: unknown) => void; proActive?: boolean }) =>
 {
