@@ -66,6 +66,22 @@ describe('the network connect run outcome', () =>
         expect(Array.from(notice.querySelectorAll('button')).map(button => button.textContent)).not.toContain('Try again for evil.example.com');
     });
 
+    it('with many subsites lists every failure first, each with its Try again, and folds the connected ones into a count', async () =>
+    {
+        const outcome = Array.from({ length: 30 }, (_, i) => i >= 27
+            ? { host: `fail${i}.example.com`, name: `Failed ${i}`, ok: false, reconnected: false, reason: 'The connection code expired or was already used.', retry: true }
+            : { host: `site${i}.example.com`, name: `Site ${i}`, ok: true, reconnected: false, reason: '', retry: false });
+        const container = await render({ ...networkAdminData, connection: { ...networkAdminData.connection, outcome } });
+        const notice = container.querySelector('[data-connect-outcome]') as HTMLElement;
+        const listed = Array.from(notice.querySelectorAll(':scope > ul > li')).map(item => item.textContent);
+
+        expect(listed).toHaveLength(3);
+        expect(listed.every(text => text?.startsWith('Failed') && text.includes('Try again for'))).toBe(true);
+        const summary = notice.querySelector('[data-connected-summary]') as HTMLDetailsElement;
+        expect(summary.querySelector('summary')?.textContent).toBe('27 subsites connected');
+        expect(summary.querySelectorAll('li')).toHaveLength(27);
+    });
+
     it('shows no notice when there is no run to report, and never a Dismiss results action', async () =>
     {
         const container = await render(networkAdminData, '#subsites');

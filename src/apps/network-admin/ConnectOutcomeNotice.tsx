@@ -1,7 +1,9 @@
 import { Button } from '@wordpress/components';
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 
 import type { NetworkConnectOutcome } from '@/apps/network-admin/types';
+import { CHECKBOX_GRID_LIMIT } from '@/shared/components/form/checkboxGrid';
+import { formatNumber } from '@/shared/lib/formatNumber';
 
 interface ConnectForm
 {
@@ -30,11 +32,17 @@ export const ConnectOutcomeNotice = ({ outcome, form }: { outcome: NetworkConnec
         return null;
     }
 
+    const failed = outcome.filter(entry => !entry.ok);
+    const connected = outcome.filter(entry => entry.ok);
+    // Failures, each with its Try again, always come first and are never folded away.
+    const collapse = outcome.length > CHECKBOX_GRID_LIMIT;
+    const listed = collapse ? failed : [...failed, ...connected];
+
     return (
         <div data-connect-outcome className="flex flex-col gap-3 rounded-lg border border-translatewp-border bg-white p-4" role="status">
             <p className="m-0 text-sm font-semibold text-translatewp-neutral!">{__('Connection finished', 'translate')}</p>
             <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm text-translatewp-neutral!">
-                {outcome.map(entry => (
+                {listed.map(entry => (
                     <li key={entry.host} className="flex flex-wrap items-center gap-3">
                         <span>{outcomeLine(entry)}</span>
                         {entry.retry && (
@@ -51,6 +59,20 @@ export const ConnectOutcomeNotice = ({ outcome, form }: { outcome: NetworkConnec
                     </li>
                 ))}
             </ul>
+            {collapse && connected.length > 0 && (
+                <details className="text-sm text-translatewp-neutral!" data-connected-summary>
+                    <summary className="cursor-pointer">
+                        {sprintf(
+                            /* translators: %s: number of subsites connected. */
+                            _n('%s subsite connected', '%s subsites connected', connected.length, 'translate'),
+                            formatNumber(connected.length)
+                        )}
+                    </summary>
+                    <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0">
+                        {connected.map(entry => <li key={entry.host}>{outcomeLine(entry)}</li>)}
+                    </ul>
+                </details>
+            )}
         </div>
     );
 };
