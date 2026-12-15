@@ -26,3 +26,12 @@ test('a site with fewer than a hundred categories asks once', async () => {
 	expect(await getWordPressCategories()).toHaveLength(7);
 	expect(mockApiFetch).toHaveBeenCalledTimes(1);
 });
+
+test('a category name reads as written, not with its HTML entities', async () => {
+	const { getWordPressCategoriesQueryOptions } = await import('@/shared/query-options/wordpress');
+	mockApiFetch.mockReset().mockResolvedValueOnce([{ id: 3, name: 'Guides &amp; How-tos' }, { id: 4, name: 'News &#038; Announcements' }]);
+
+	const options = await (getWordPressCategoriesQueryOptions.queryFn as () => Promise<{ label: string; value: string }[]>)();
+
+	expect(options).toEqual([{ label: 'Guides & How-tos', value: '3' }, { label: 'News & Announcements', value: '4' }]);
+});
