@@ -52,7 +52,7 @@ export const LanguageTable = ({ languages, setLanguages, onEditLanguage, onDelet
 
     const handleDragStart = (index: number) => () =>
     {
-        draggingIndexRef.current = index;
+        draggingIndexRef.current = filtering ? null : index;
     };
 
     const handleDragOver = (event: React.DragEvent<HTMLTableRowElement>) =>
@@ -63,7 +63,7 @@ export const LanguageTable = ({ languages, setLanguages, onEditLanguage, onDelet
     const handleDrop = (dropIndex: number) => () =>
     {
         const dragIndex = draggingIndexRef.current;
-        if (dragIndex === null || dragIndex === dropIndex)
+        if (filtering || dragIndex === null || dragIndex === dropIndex)
         {
             draggingIndexRef.current = null;
             return;
@@ -157,7 +157,8 @@ export const LanguageTable = ({ languages, setLanguages, onEditLanguage, onDelet
         </Table>
     );
 
-    if (languages.length <= FILTER_FROM) {
+    // The controls stay while a search or filter applies, so a list that shrank can always be shown whole again.
+    if (languages.length <= FILTER_FROM && !filtering) {
         return table;
     }
 
@@ -193,7 +194,7 @@ export const LanguageTable = ({ languages, setLanguages, onEditLanguage, onDelet
                 />
             </div>
             {filtering && (
-                <p className="m-0! text-sm text-translatewp-muted" role="status">
+                <p className="m-0! flex flex-wrap items-center gap-x-2 text-sm text-translatewp-muted" role="status">
                     {sprintf(
                         /* translators: 1: languages shown, 2: all languages. */
                         __('Showing %1$s of %2$s languages. Clear the search and show all languages to change their order.', 'translate'),
@@ -204,6 +205,10 @@ export const LanguageTable = ({ languages, setLanguages, onEditLanguage, onDelet
                         _n('%s language not saved yet stays shown.', '%s languages not saved yet stay shown.', changedShown, 'translate'),
                         formatNumber(changedShown)
                     )}`}
+                    {rows.length === 0 && ` ${__('No language matches.', 'translate')}`}
+                    <Button variant="link" onClick={() => { setSearch(''); setStatus('all'); }} data-language-filter-clear>
+                        {__('Clear search and filter', 'translate')}
+                    </Button>
                 </p>
             )}
             {table}

@@ -78,3 +78,44 @@ test('dropping a row moves it in the whole list', () => {
 	const update = setLanguages.mock.calls[0][0] as (previous: Language[]) => Language[];
 	expect(update(list()).map(language => language.locale).slice(0, 3)).toEqual(['fr', 'it', 'de']);
 });
+
+test('deleting the only match keeps the search and an empty-result line with a way to clear it', () => {
+	render(list(), list());
+	type('fr');
+	const remaining = list().filter(language => language.locale !== 'fr');
+	render(remaining, remaining);
+
+	expect(shownLocales()).toHaveLength(0);
+	expect(container.querySelector('input[type="search"]')).not.toBeNull();
+	expect(container.textContent).toContain('Showing 0 of 11 languages.');
+	expect(container.textContent).toContain('No language matches.');
+
+	const later = remaining.filter(language => language.locale !== 'de');
+	render(later, later);
+	act(() => { (container.querySelector('[data-language-filter-clear]') as HTMLButtonElement).click(); });
+	expect(container.querySelector('input[type="search"]')).toBeNull();
+	expect(container.querySelectorAll('tbody tr[draggable="true"]')).toHaveLength(10);
+});
+
+test('a status filter that outlives the list falling to ten can still be cleared', () => {
+	render(list(), list());
+	show('active');
+	const ten = list().slice(0, 10);
+	render(ten, ten);
+
+	expect(shownLocales().length).toBeLessThan(10);
+	act(() => { (container.querySelector('[data-language-filter-clear]') as HTMLButtonElement).click(); });
+	expect(shownLocales()).toHaveLength(10);
+});
+
+test('while filtered a drop never moves anything, however it arrives', () => {
+	const setLanguages = jest.fn();
+	render(list(), list(), setLanguages);
+	type('e');
+	const rows = container.querySelectorAll('tbody tr[draggable]');
+	act(() => {
+		rows[0].querySelector('td')?.dispatchEvent(new Event('dragstart', { bubbles: true }));
+		rows[1].dispatchEvent(new Event('drop', { bubbles: true }));
+	});
+	expect(setLanguages).not.toHaveBeenCalled();
+});
