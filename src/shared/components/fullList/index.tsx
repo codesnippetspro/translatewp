@@ -2,6 +2,7 @@ import { Button, Modal, SelectControl } from '@wordpress/components';
 import { useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import type { ReactNode } from 'react';
+import { formatNumber } from '@/shared/lib/formatNumber';
 
 export type FullListSort<T> = { value: string; label: string; compare: (a: T, b: T) => number };
 export type FullListColumn<T> = { label: string; cell: (item: T) => ReactNode; end?: boolean; wide?: boolean };
@@ -19,7 +20,6 @@ type FullListProps<T> = {
 
 export const PREVIEW_COUNT = 4;
 const PAGE_SIZE = 10;
-const formatCount = (value: number) => new Intl.NumberFormat().format(value);
 
 type FullListState<T> = Pick<FullListProps<T>, 'items' | 'searchText' | 'sorts' | 'searchLabel' | 'noMatch' | 'pageSize'>;
 
@@ -71,8 +71,8 @@ export const useFullList = <T,>({ items, searchText, sorts, searchLabel, noMatch
 						? sprintf(
 							// translators: 1: first shown, 2: last shown, 3: matching items.
 							__('%1$s–%2$s of %3$s', 'translate'),
-							formatCount(start + 1), formatCount(Math.min(start + pageSize, matching.length)),
-							formatCount(matching.length)
+							formatNumber(start + 1), formatNumber(Math.min(start + pageSize, matching.length)),
+							formatNumber(matching.length)
 						)
 						: noMatch}
 				</span>

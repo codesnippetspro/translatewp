@@ -7,6 +7,7 @@ import { getLanguageNameFromLocale } from '@/shared/lib/languages';
 import { engineRefreshes } from '@/shared/lib/lexiconRefresh';
 import { quotaCostSentence } from '@/shared/lib/retranslationScope';
 import type { ConfirmDialogContent } from '@/shared/components/confirmDialog';
+import { nameList } from '@/shared/lib/nameList';
 
 export type RequestConfirmation = (content: ConfirmDialogContent) => Promise<boolean>;
 
@@ -45,7 +46,7 @@ export const confirmLanguageRetranslation = async (languages: string[]): Promise
         getQuota().catch(() => null),
     ]);
     const pages = estimate?.pages ?? 0;
-    const names = languages.map(locale => getLanguageNameFromLocale(locale) || locale).join(', ');
+    const names = nameList(languages.map(locale => getLanguageNameFromLocale(locale) || locale));
     const lead = pages > 0
         ? sprintf(
             /* translators: 1: language names, 2: number of pages. */

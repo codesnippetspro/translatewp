@@ -33,7 +33,7 @@ class TemplatePacks {
 	public function __construct( $plugin_name = '', $plugin_version = '' ) {
 		unset( $plugin_name, $plugin_version );
 		add_action( 'translatewp_languages_saved', [ self::class, 'schedule_install' ] );
-		add_action( self::HOOK, [ self::class, 'install' ] );
+		add_action( self::HOOK, [ self::class, 'run' ], 10, 0 );
 		add_action( 'init', [ self::class, 'schedule_next' ] );
 		add_action( 'wp', [ self::class, 'load_for_request' ] );
 		add_filter( 'rest_pre_dispatch', [ self::class, 'load_for_store_api' ], 10, 3 );
@@ -48,6 +48,11 @@ class TemplatePacks {
 		if ( function_exists( 'WC' ) && false === wp_next_scheduled( self::HOOK ) ) {
 			wp_schedule_single_event( time() + DAY_IN_SECONDS, self::HOOK );
 		}
+	}
+
+	/** The scheduled run; takes no argument, so a bare do_action cannot hand install() one. */
+	public static function run(): void {
+		self::install();
 	}
 
 	/**

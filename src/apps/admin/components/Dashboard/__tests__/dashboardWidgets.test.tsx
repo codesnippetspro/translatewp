@@ -114,6 +114,19 @@ describe('Dashboard widgets', () =>
         expect(quietReuse).not.toContain('<circle');
     });
 
+    test('many languages show the four with most translations, a caption saying so, and a count of all', () =>
+    {
+        const languageUsage = ['de', 'fr', 'es', 'it', 'nl', 'pl'].map((locale, index) => ({ locale, name: locale, translations: 60 - index * 10, share: 10, barColor: '#000' }));
+        const html = renderToStaticMarkup(<DashboardMetricsContent data={{ ...populatedMetrics, languageUsage }} />);
+
+        expect(html).toContain('Most translations · 4 of 6 languages');
+        expect(html).toContain('View all 6 languages');
+        expect(html).not.toContain('Dutch');
+        expect(html).not.toContain('Polish');
+        // The View all button's tooltip warns that it renders on the server only in this static render.
+        expect(console).toHaveErrored();
+    });
+
     test('links the Recent Lexicon Entries "View all" to the Lexicon page', () =>
     {
         const html = renderToStaticMarkup(<DashboardMetricsContent data={populatedMetrics} />);

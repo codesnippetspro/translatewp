@@ -276,7 +276,7 @@ describe('the Overview next action, resolved and rendered', () =>
         }));
         mockLanguages = [{ locale: 'en-us', slug: 'en', active: true, default: true }, ...['de', 'fr', 'it', 'es'].map(locale => ({ locale, slug: locale, active: true, default: false }))];
         container = await render();
-        expect(textOf(container)).toContain('Applying your change to 4 languages: 20 of 40 page translations');
+        expect(textOf(container)).toContain('Applying your change to German, French, Italian and 1 more: 20 of 40 page translations');
     });
 
     const linkTo = (container: HTMLElement, hash: string) =>
@@ -380,6 +380,38 @@ describe('the Overview next action, resolved and rendered', () =>
             expect(link.textContent?.trim()).toBe('');
             expect(link.getAttribute('aria-label')).toMatch(/^Preview in /);
         });
+    });
+
+    it('with many languages the preview row keeps eight buttons and offers the rest in a menu', async () =>
+    {
+        const extra = ['fr', 'es', 'it', 'pt', 'nl', 'pl', 'sv', 'da', 'fi', 'cs'];
+        mockLanguages = [...defaultLanguages, ...extra.map(locale => ({ locale, slug: locale, active: true, default: false }))];
+        mockDriver.fetchIndexStatus.mockResolvedValue(fullyTranslated(['de', ...extra]));
+        const container = await render();
+
+        const row = container.querySelector('[data-preview-style]') as HTMLElement;
+        expect(row.querySelectorAll('a')).toHaveLength(8);
+        const menu = row.querySelector('select') as HTMLSelectElement;
+        expect(Array.from(menu.options).map(option => option.textContent)).toEqual(['3 more languages…', 'Danish', 'Finnish', 'Czech']);
+    });
+
+    it('a first pass in many languages lists six, those still translating first, and how many more', async () =>
+    {
+        const locales = ['fr', 'es', 'it', 'pt', 'nl', 'pl', 'sv', 'da'];
+        mockLanguages = [...defaultLanguages, ...locales.map(locale => ({ locale, slug: locale, active: true, default: false }))];
+        const done = { ready: 10, readyComplete: true, done: 10, complete: true };
+        mockDriver.fetchIndexStatus.mockResolvedValue(status({
+            read: { pages: 10, pending: 0, failed: 0, segments: 40 },
+            languages: Object.fromEntries(['de', ...locales].map((locale, index) => [locale, row(index < 4 ? done : { ready: 0, pending_push: 10 })])),
+        }));
+        const container = await render();
+
+        expect(textOf(container)).toContain('Translating your first pass');
+        const strip = (container.querySelector('[data-more-languages]') as HTMLElement).parentElement as HTMLElement;
+        const names = Array.from(strip.children).filter(child => child.tagName === 'SPAN').map(child => child.textContent);
+        expect(names).toHaveLength(6);
+        expect(names.slice(0, 5).every(name => name?.endsWith('…'))).toBe(true);
+        expect(strip.querySelector('[data-more-languages]')?.textContent).toBe('+3 more');
     });
 
     it('the overview offers no re-read on a fully translated site', async () =>

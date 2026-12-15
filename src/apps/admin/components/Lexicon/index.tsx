@@ -22,6 +22,7 @@ import { LexiconCandidates } from '@/apps/admin/components/Lexicon/Candidates';
 import { PAGE_INSET, PageBody, PageHeader } from '@/apps/admin/components/PageLayout';
 import { siteScanSuggestionsQueryOptions } from '@/shared/query-options/siteScanSuggestions';
 import { managerCan } from '@/shared/lib/access';
+import { nameList } from '@/shared/lib/nameList';
 
 export const Lexicon = () =>
 {
@@ -69,11 +70,7 @@ export const Lexicon = () =>
     const staleLexicon = engineRefresh ? {} : stale?.lexicon ?? {};
     const stalePages = Object.values(staleLexicon).reduce((sum, count) => sum + count, 0);
     const staleLocales = Object.keys(staleLexicon);
-    // Three names read; past that the count says more than a list would.
-    const staleLanguages = staleLocales.length > 3
-        /* translators: %d: number of languages. */
-        ? sprintf(_n('%d language', '%d languages', staleLocales.length, 'translate'), staleLocales.length)
-        : staleLocales.map(locale => getLanguageNameFromLocale(locale)).join(', ');
+    const staleLanguages = nameList(staleLocales.map(locale => getLanguageNameFromLocale(locale) || locale));
 
     const applyLexiconMutation = useMutation({
         ...applyLexiconNowMutationOptions(),

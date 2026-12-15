@@ -4,7 +4,7 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 
 import { type FullListColumn, FullListModal, PREVIEW_COUNT } from '@/shared/components/fullList';
 
-import { formatMetric } from './InsightCharts';
+import { formatNumber } from '@/shared/lib/formatNumber';
 
 export type LanguageProgressRow = { locale: string; name: string; ready: number; total: number };
 
@@ -30,7 +30,7 @@ const leftLabel = (row: LanguageProgressRow) => {
 	return leftOf(row) > 0
 		? sprintf(
 			// translators: %s: number of page translations not ready yet.
-			__('%s left', 'translate'), formatMetric(leftOf(row))
+			__('%s left', 'translate'), formatNumber(leftOf(row))
 		)
 		: __('Ready', 'translate');
 };
@@ -48,7 +48,7 @@ export const LanguageBar = ({ row }: { row: LanguageProgressRow }) => (
 		aria-valuenow={row.ready}
 		title={sprintf(
 			// translators: 1: ready pages, 2: tracked pages.
-			__('%1$s of %2$s pages ready', 'translate'), formatMetric(row.ready), formatMetric(row.total)
+			__('%1$s of %2$s pages ready', 'translate'), formatNumber(row.ready), formatNumber(row.total)
 		)}
 	>
 		<div className="h-full rounded-full bg-translatewp-success" style={{ width: `${shareOf(row) * 100}%` }} />
@@ -73,12 +73,12 @@ export const LanguageProgress = ({ rows }: { rows: LanguageProgressRow[] }) => {
 						? sprintf(
 							// translators: %s: number of page translations not ready yet.
 							_n('%s page translation left', '%s page translations left', left, 'translate'),
-							formatMetric(left)
+							formatNumber(left)
 						)
 						: sprintf(
 							// translators: %s: number of active translation languages.
 							_n('%s language ready', 'All %s languages ready', sorted.length, 'translate'),
-							formatMetric(sorted.length)
+							formatNumber(sorted.length)
 						)}
 				</h3>
 				{sorted.length > PREVIEW_COUNT && (
@@ -87,12 +87,12 @@ export const LanguageProgress = ({ rows }: { rows: LanguageProgressRow[] }) => {
 							? sprintf(
 								// translators: 1: languages shown, 2: all active languages.
 								__('Most pages left · %1$s of %2$s languages', 'translate'),
-								formatMetric(PREVIEW_COUNT), formatMetric(sorted.length)
+								formatNumber(PREVIEW_COUNT), formatNumber(sorted.length)
 							)
 							: sprintf(
 								// translators: 1: languages shown, 2: all active languages.
 								__('Showing %1$s of %2$s languages', 'translate'),
-								formatMetric(PREVIEW_COUNT), formatMetric(sorted.length)
+								formatNumber(PREVIEW_COUNT), formatNumber(sorted.length)
 							)}
 					</p>
 				)}
@@ -112,7 +112,7 @@ export const LanguageProgress = ({ rows }: { rows: LanguageProgressRow[] }) => {
 				{sorted.length > PREVIEW_COUNT
 					? sprintf(
 						// translators: %s: number of active translation languages.
-						__('View all %s languages →', 'translate'), formatMetric(sorted.length)
+						__('View all %s languages →', 'translate'), formatNumber(sorted.length)
 					)
 					: __('View page counts →', 'translate')}
 			</Button>
@@ -132,10 +132,10 @@ const LIST_COLUMNS: FullListColumn<LanguageProgressRow>[] = [
 	{
 		label: __('Ready', 'translate'), end: true, cell: row => sprintf(
 			// translators: 1: ready pages, 2: tracked pages.
-			__('%1$s / %2$s', 'translate'), formatMetric(row.ready), formatMetric(row.total)
+			__('%1$s / %2$s', 'translate'), formatNumber(row.ready), formatNumber(row.total)
 		),
 	},
-	{ label: __('Left', 'translate'), end: true, cell: row => (leftOf(row) > 0 ? formatMetric(leftOf(row)) : leftLabel(row)) },
+	{ label: __('Left', 'translate'), end: true, cell: row => (leftOf(row) > 0 ? formatNumber(leftOf(row)) : leftLabel(row)) },
 ];
 
 const LanguageProgressList = ({ rows, onClose }: { rows: LanguageProgressRow[]; onClose: () => void }) => (

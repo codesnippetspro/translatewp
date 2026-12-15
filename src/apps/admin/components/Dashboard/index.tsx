@@ -24,8 +24,8 @@ import { pendingProAction } from '@/shared/lib/pro/proState';
 import { QuotaCard } from '@/apps/admin/components/Dashboard/QuotaCard';
 import { ReadinessInsights } from './ReadinessInsights';
 import { InsightGauge, InsightProgress, UsageHistory } from './InsightCharts';
+import { formatNumber } from '@/shared/lib/formatNumber';
 
-const formatNumber = (value: number) => new Intl.NumberFormat().format(value);
 
 const lexiconLanguages = (languages: Record<string, number>) => Object.entries(languages)
     .map(([locale, count]) => ({ locale, count, name: getLanguageNameFromLocale(locale) || locale }))
@@ -180,6 +180,13 @@ export const DashboardMetricsContent = ({ data, connected = false, translationsU
                                 ? __('Readiness could not be refreshed.', 'translate')
                                 : __('No translation data yet.', 'translate')}</p>
                         ) : (
+                            <>
+                            {data.languageUsage.length > PREVIEW_COUNT && (
+                                <p className="m-0! text-sm text-translatewp-muted">{sprintf(
+                                    // translators: 1: languages shown, 2: all languages.
+                                    __('Most translations · %1$s of %2$s languages', 'translate'), formatNumber(PREVIEW_COUNT), formatNumber(data.languageUsage.length)
+                                )}</p>
+                            )}
                             <Table>
                                 <TableHeaderRow>
                                     <TableCell variant="header">{__('Language', 'translate')}</TableCell>
@@ -200,6 +207,7 @@ export const DashboardMetricsContent = ({ data, connected = false, translationsU
                                     </TableRow>
                                 ))}
                             </Table>
+                            </>
                         )}
                         {data.languageUsage.length > PREVIEW_COUNT && (
                             <ViewAll

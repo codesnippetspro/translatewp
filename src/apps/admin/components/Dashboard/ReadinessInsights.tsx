@@ -7,7 +7,8 @@ import type { DashboardMetrics, IndexPagesResponse } from '@/shared/api/admin';
 import { Card } from '@/shared/components/adminSurface';
 import { getLanguageNameFromLocale } from '@/shared/lib/languages/languageName';
 import { CardLink } from './cards';
-import { formatMetric, InsightGauge } from './InsightCharts';
+import { formatNumber } from '@/shared/lib/formatNumber';
+import { InsightGauge } from './InsightCharts';
 import { PREVIEW_COUNT } from '@/shared/components/fullList';
 import { byMostLeft, LanguageProgress } from './LanguageProgress';
 
@@ -77,7 +78,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 				{summaries.map(item => (
 					<div key={item.label} className="rounded-lg border border-translatewp-border bg-white p-5">
 						<div className="text-3xl font-semibold text-translatewp-neutral">
-							{item.value === undefined ? __('Unavailable', 'translate') : formatMetric(item.value)}
+							{item.value === undefined ? __('Unavailable', 'translate') : formatNumber(item.value)}
 						</div>
 						<p className="mb-0! mt-2! text-sm text-translatewp-muted">{item.label}</p>
 					</div>
@@ -96,7 +97,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 						label={sprintf(
 							// translators: 1: ready page translations, 2: tracked page translations.
 							__('%1$s of %2$s indexed page translations are ready.', 'translate'),
-							formatMetric(ready), formatMetric(total)
+							formatNumber(ready), formatNumber(total)
 						)} />}
 					{readable && total === 0 && <p className="m-0 text-sm">
 						{__('No indexed page translations to measure yet.', 'translate')}
@@ -113,7 +114,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 							className="flex justify-between gap-3 py-3">
 							<dt className="text-sm">{item.label}</dt>
 							<dd className="m-0 text-xl font-semibold">
-								{readable ? formatMetric(item.value) : __('Unavailable', 'translate')}
+								{readable ? formatNumber(item.value) : __('Unavailable', 'translate')}
 							</dd>
 						</div>)}
 					</dl>
@@ -135,7 +136,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 							{sprintf(
 								// translators: 1: languages shown, 2: all active languages.
 								__('Most pages left · %1$s of %2$s languages', 'translate'),
-								formatMetric(PREVIEW_COUNT), formatMetric(languages.length)
+								formatNumber(PREVIEW_COUNT), formatNumber(languages.length)
 							)}
 						</p>
 					)}
