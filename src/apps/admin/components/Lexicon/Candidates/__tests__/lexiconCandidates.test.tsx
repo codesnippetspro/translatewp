@@ -136,10 +136,10 @@ describe('lexicon candidates', () =>
         const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
         const search = container.querySelector('[data-suggestion-filters] input[type="search"]') as HTMLInputElement;
 
-        expect(status()).toBe('15 selected, 15 shown.');
+        expect(status()).toBe('15 selected, 15 matching.');
         await act(async () => { setValue.call(search, 'Term 1'); search.dispatchEvent(new Event('input', { bubbles: true })); });
         expect(labels()).toEqual(['Term 10', 'Term 11', 'Term 12', 'Term 13', 'Term 14', 'Term 15']);
-        expect(status()).toBe('15 selected, 6 shown. 9 of them are not shown and are still included in the buttons below.');
+        expect(status()).toBe('15 selected, 6 matching. 9 of them do not match and are still included in the buttons below.');
         expect(buttonNamed(container, 'Add selected (15)')).toBeTruthy();
 
         await act(async () => { setValue.call(search, ''); search.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -153,7 +153,7 @@ describe('lexicon candidates', () =>
         const only = Array.from(container.querySelectorAll('[data-suggestion-filters] input[type="checkbox"]'))[0] as HTMLInputElement;
         await act(async () => { only.click(); });
         expect(labels()).toEqual(['Term 05']);
-        expect(status()).toBe('1 selected, 1 shown.');
+        expect(status()).toBe('1 selected, 1 matching.');
     });
 
     it('dismisses only named site rows and shares the remaining list with unchanged Settings controls', async () =>

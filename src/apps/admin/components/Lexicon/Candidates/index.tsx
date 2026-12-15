@@ -451,13 +451,13 @@ export const LexiconCandidates = () =>
                         {longList && (
                             <p className="m-0 text-sm text-translatewp-muted" role="status" data-suggestion-selection>
                                 {sprintf(
-                                    /* translators: 1: suggestions selected, 2: suggestions shown. */
-                                    __('%1$s selected, %2$s shown.', 'translate'),
+                                    /* translators: 1: suggestions selected, 2: suggestions matching the search and filter. */
+                                    __('%1$s selected, %2$s matching.', 'translate'),
                                     formatNumber(selected.length), formatNumber(shown.length)
                                 )}
                                 {selectedHidden > 0 && ` ${sprintf(
-                                    /* translators: %s: selected suggestions the search does not show. */
-                                    _n('%s of them is not shown and is still included in the buttons below.', '%s of them are not shown and are still included in the buttons below.', selectedHidden, 'translate'),
+                                    /* translators: %s: selected suggestions the search and filter leave out. */
+                                    _n('%s of them does not match and is still included in the buttons below.', '%s of them do not match and are still included in the buttons below.', selectedHidden, 'translate'),
                                     formatNumber(selectedHidden)
                                 )}`}
                             </p>

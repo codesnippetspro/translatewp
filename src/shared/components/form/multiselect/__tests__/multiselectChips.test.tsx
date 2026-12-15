@@ -28,3 +28,19 @@ test('many chosen options stay listed in their own scrolling area above the sear
 	expect(chips.querySelectorAll('button[aria-label^="Remove"]')).toHaveLength(30);
 	act(() => root.unmount());
 });
+
+test('the search keeps its name after typing and says how many options match', () => {
+	const container = document.createElement('div');
+	document.body.appendChild(container);
+	const root = createRoot(container);
+	act(() => root.render(<Multiselect options={options} value={[]} onChange={() => {}} placeholder="Find a language" />));
+	const input = container.querySelector('input') as HTMLInputElement;
+	expect(input.getAttribute('aria-label')).toBe('Find a language');
+
+	act(() => { input.focus(); input.click(); });
+	const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+	act(() => { setValue.call(input, 'Option 1'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+	expect(input.getAttribute('aria-label')).toBe('Find a language');
+	expect(container.querySelector('[aria-live="polite"].sr-only')?.textContent).toMatch(/^\d+ options?$/);
+	act(() => root.unmount());
+});

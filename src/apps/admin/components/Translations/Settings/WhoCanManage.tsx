@@ -1,4 +1,4 @@
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import { useState } from '@wordpress/element';
 import { CheckboxControl } from '@wordpress/components';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -40,9 +40,9 @@ export const WhoCanManage = () =>
     const users: TranslationManager[] = data?.users ?? [];
     const [userSearch, setUserSearch] = useState('');
     const userNeedle = userSearch.trim().toLocaleLowerCase();
-    const matches = userNeedle === '' ? [] : users
-        .filter(user => !user.granted && `${user.name} ${user.email}`.toLocaleLowerCase().includes(userNeedle))
-        .slice(0, USER_MATCHES);
+    const allMatches = userNeedle === '' ? [] : users
+        .filter(user => !user.granted && `${user.name} ${user.email}`.toLocaleLowerCase().includes(userNeedle));
+    const matches = allMatches.slice(0, USER_MATCHES);
     // Granted users always stay listed; past the limit the others are found by search.
     const shownUsers = users.length > CHECKBOX_GRID_LIMIT ? [...users.filter(user => user.granted), ...matches] : users;
     const editable = data?.editable !== false;
@@ -154,8 +154,22 @@ export const WhoCanManage = () =>
                             </li>
                         ))}
                     </ul>
-                    {users.length > CHECKBOX_GRID_LIMIT && userNeedle !== '' && matches.length === 0 && (
-                        <p className="text-sm text-translatewp-muted! m-0">{__('No other user matches.', 'translate')}</p>
+                    {users.length > CHECKBOX_GRID_LIMIT && userNeedle !== '' && (
+                        <p className="text-sm text-translatewp-muted! m-0" role="status" data-users-matches>
+                            {matches.length === 0
+                                ? __('No other user matches.', 'translate')
+                                : allMatches.length > matches.length
+                                    ? sprintf(
+                                        /* translators: 1: users listed, 2: users matching the search. */
+                                        __('Showing %1$s of %2$s matching users. Type more of a name or email address to narrow the list.', 'translate'),
+                                        formatNumber(matches.length), formatNumber(allMatches.length)
+                                    )
+                                    : sprintf(
+                                        /* translators: %s: users matching the search. */
+                                        _n('%s matching user.', '%s matching users.', allMatches.length, 'translate'),
+                                        formatNumber(allMatches.length)
+                                    )}
+                        </p>
                     )}
                 </div>
             )}

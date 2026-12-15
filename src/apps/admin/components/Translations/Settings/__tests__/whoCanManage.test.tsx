@@ -110,6 +110,10 @@ describe('Translations > Settings: who can manage translations', () =>
         const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
         await act(async () => { setValue.call(search, 'User 1'); search.dispatchEvent(new Event('input', { bubbles: true })); });
         expect(labels()).toHaveLength(12);
+        expect(container.querySelector('[data-users-matches]')?.textContent).toBe('10 matching users.');
+        await act(async () => { setValue.call(search, 'user'); search.dispatchEvent(new Event('input', { bubbles: true })); });
+        expect(container.querySelector('[data-users-matches]')?.textContent).toBe('Showing 10 of 38 matching users. Type more of a name or email address to narrow the list.');
+        await act(async () => { setValue.call(search, 'User 1'); search.dispatchEvent(new Event('input', { bubbles: true })); });
         expect(labels().slice(0, 2)).toEqual(['User 03 (u3@example.com)', 'User 27 (u27@example.com)']);
 
         const twelve = Array.from(container.querySelectorAll('li')).find(item => item.textContent?.startsWith('User 12'))?.querySelector('input') as HTMLInputElement;

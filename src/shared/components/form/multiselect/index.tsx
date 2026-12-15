@@ -1,8 +1,9 @@
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { Search, X } from 'lucide-react';
 
 import { CHECKBOX_GRID_LIMIT } from '@/shared/components/form/checkboxGrid';
+import { formatNumber } from '@/shared/lib/formatNumber';
 
 export interface MultiselectOption {
     label: string;
@@ -14,13 +15,15 @@ interface MultiselectProps {
     value: string[];
     onChange: (value: string[]) => void;
     placeholder?: string;
+    // The search field's name for assistive technology; the placeholder when not given.
+    label?: string;
     noOptionsText?: string;
     allowCreate?: boolean;
     createOptionLabel?: (value: string) => string;
     onCreateOption?: (value: string) => string | null;
 }
 
-export const Multiselect = ({ options, value, onChange, placeholder, noOptionsText, allowCreate = false, createOptionLabel, onCreateOption }: MultiselectProps) =>
+export const Multiselect = ({ options, value, onChange, placeholder, label, noOptionsText, allowCreate = false, createOptionLabel, onCreateOption }: MultiselectProps) =>
 {
     const [isOpen, setIsOpen] = useState(false);
     const [filterValue, setFilterValue] = useState('');
@@ -150,6 +153,7 @@ export const Multiselect = ({ options, value, onChange, placeholder, noOptionsTe
                     type="text"
                     value={filterValue}
                     placeholder={placeholder ?? __('Filter options', 'translate')}
+                    aria-label={label ?? placeholder ?? __('Filter options', 'translate')}
                     className="min-w-0 flex-1 bg-transparent text-translatewp-neutral! text-[13px]! border-none! focus:ring-0! focus:outline-none!"
                     onChange={(event) => setFilterValue(event.target.value)}
                     onFocus={() => setIsOpen(true)}
@@ -192,6 +196,13 @@ export const Multiselect = ({ options, value, onChange, placeholder, noOptionsTe
                         </button>
                     )}
 
+                    <span className="sr-only" aria-live="polite">
+                        {sprintf(
+                            /* translators: %s: number of options matching the search. */
+                            _n('%s option', '%s options', filteredOptions.length, 'translate'),
+                            formatNumber(filteredOptions.length)
+                        )}
+                    </span>
                     {filteredOptions.length === 0 && (
                         <div className="px-3 py-2.75 text-sm text-translatewp-muted">
                             {noOptionsText ?? __('No options available', 'translate')}
