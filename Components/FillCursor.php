@@ -119,6 +119,25 @@ class FillCursor {
 		return self::live_reads( $queue ) > 0;
 	}
 
+	/** @return array{pages: int, ready: array<string, int>}|null */
+	public static function running_pass( IndexQueue $queue ): ?array {
+		if ( ! self::on() ) {
+			return null;
+		}
+		$pass      = self::state()['pass'];
+		$languages = Indexer::target_languages( null );
+		sort( $languages );
+		if ( ! $languages || ( ! empty( $pass['walked'] ) && $pass['languages'] === $languages
+			&& 0 === $queue->live_push_rows( Indexer::FILL_PURPOSE ) && 0 === self::live_reads( $queue ) ) ) {
+			return null;
+		}
+
+		return [
+			'pages' => Serveability::published_pages(),
+			'ready' => array_fill_keys( $languages, 0 ),
+		];
+	}
+
 	public static function walking(): bool {
 		return self::on() && empty( self::state()['pass']['walked'] );
 	}

@@ -11,6 +11,7 @@ import { formatNumber } from '@/shared/lib/formatNumber';
 import { InsightGauge } from './InsightCharts';
 import { PREVIEW_COUNT } from '@/shared/components/fullList';
 import { byMostLeft, LanguageProgress } from './LanguageProgress';
+import { siteProgress } from '@/apps/admin/components/Dashboard/siteProgress';
 
 const FULL_PERCENT = 100;
 const ALMOST_FULL = 99;
@@ -32,10 +33,10 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 	const rows = languages.map(language => ({
 		locale: language.locale,
 		name: nameOf(language.locale),
-		ready: status?.languages[language.locale]?.ready ?? 0,
-		total: status?.languages[language.locale]?.readyTotal ?? 0,
+		...siteProgress(status, language.locale),
 	}));
 	const total = rows.reduce((sum, row) => sum + row.total, 0);
+	const filling = (status?.fill ?? null) !== null;
 	const overviewLocales = new Set([...rows].sort(byMostLeft).slice(0, PREVIEW_COUNT).map(row => row.locale));
 	const overviewLanguages = languages.filter(language => overviewLocales.has(language.locale));
 	const ready = rows.reduce((sum, row) => sum + row.ready, 0);
@@ -95,8 +96,11 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 					</p>}
 					{readable && total > 0 && <InsightGauge value={readinessPercent(ready, total)}
 						label={sprintf(
-							// translators: 1: ready page translations, 2: tracked page translations.
-							__('%1$s of %2$s indexed page translations are ready.', 'translate'),
+							filling
+								// translators: 1: ready page translations, 2: page translations of the whole site.
+								? __('%1$s of %2$s page translations are ready.', 'translate')
+								// translators: 1: ready page translations, 2: tracked page translations.
+								: __('%1$s of %2$s indexed page translations are ready.', 'translate'),
 							formatNumber(ready), formatNumber(total)
 						)} />}
 					{readable && total === 0 && <p className="m-0 text-sm">
@@ -104,7 +108,9 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 					</p>}
 					{readable && <LanguageProgress rows={rows} />}
 					<p className="m-0 text-xs text-translatewp-muted">
-						{__('Active languages only. Pages outside the index are not measured.', 'translate')}
+						{filling
+							? __('Published pages in active languages, including pages not yet read.', 'translate')
+							: __('Active languages only. Pages outside the index are not measured.', 'translate')}
 					</p>
 				</Card>
 				<Card title={__('Needs attention', 'translate')}

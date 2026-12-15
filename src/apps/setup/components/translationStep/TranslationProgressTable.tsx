@@ -125,6 +125,7 @@ export const TranslationProgressTable = ({ languages: chosen, action = null }: {
     // Before any count is confirmed, a failed refresh says nothing about readiness.
     const percent = summary.percent;
     const finished = indexedPages.length > 0 && cells.every(state => state === 'translated' || state === 'failed');
+    const fillRunning = (live.status?.fill ?? null) !== null;
 
     // The finish moment is stored once, so a later visit shows the run's own
     // duration and not the time since the languages were saved.
@@ -149,11 +150,16 @@ export const TranslationProgressTable = ({ languages: chosen, action = null }: {
             <ProgressBar percent={percent} finished={finished} />
             <h3 className={`font-semibold text-lg!${finished ? ' text-translatewp-success!' : ''}`}>
                 {finished
-                    ? __('Your translations are ready', 'translate')
+                    ? (fillRunning ? __('Your main pages are translated', 'translate') : __('Your translations are ready', 'translate'))
                     : percent >= ALMOST_THERE_PERCENT
                         ? __('Almost there', 'translate')
                         : __('Your translations are processing in the background', 'translate')}
             </h3>
+            {finished && fillRunning && (
+                <p className='m-0! text-sm! text-translatewp-muted!' data-fill-follows>
+                    {__('The rest of your site is translated in the background. You can leave this page.', 'translate')}
+                </p>
+            )}
             {finished && elapsedMs !== null && (
                 <>
                     <p className='m-0! text-sm! text-translatewp-muted!' data-completion-summary>

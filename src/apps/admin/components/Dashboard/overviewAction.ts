@@ -49,6 +49,7 @@ export type OverviewActionInput = {
     staleCount: number;
     lexiconRefresh?: string | null;
     firstPassDone: boolean;
+    fill?: { ready: number; total: number }[];
     languages: OverviewLanguageStatus[];
 };
 
@@ -63,6 +64,7 @@ export type OverviewAction =
     | { kind: 'repairing'; count: number }
     | { kind: 'retranslating'; locales: string[]; done: number; total: number }
     | { kind: 'readiness' }
+    | { kind: 'fillingSite'; ready: number; total: number }
     | { kind: 'translating'; count: number }
     | { kind: 'failed'; count: number }
     | { kind: 'translateLanguage'; locale: string }
@@ -72,7 +74,7 @@ export type OverviewAction =
     | { kind: 'sync' }
     | { kind: 'preview'; locales: string[] };
 
-const sum = (languages: OverviewLanguageStatus[], pick: (language: OverviewLanguageStatus) => number): number =>
+const sum = <T>(languages: T[], pick: (language: T) => number): number =>
     languages.reduce((total, language) => total + pick(language), 0);
 
 export function resolveOverviewAction(input: OverviewActionInput): OverviewAction
@@ -122,6 +124,12 @@ export function resolveOverviewAction(input: OverviewActionInput): OverviewActio
             done: sum(retranslated, language => language.ready),
             total: sum(retranslated, language => language.readyTotal),
         };
+    }
+
+    if (input.firstPassDone && input.fill) {
+        const ready = sum(input.fill, language => language.ready);
+        const total = sum(input.fill, language => language.total);
+        if (ready < total) return { kind: 'fillingSite', ready, total };
     }
 
     const inFlight = input.languages.filter(language => language.total > 0 && !language.readyComplete);

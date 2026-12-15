@@ -35,6 +35,7 @@ import { indexFailureReason, indexProgressMessage } from '@/apps/admin/component
 import { resolveOverviewAction, type OverviewLanguageStatus, type ProviderWait } from '@/apps/admin/components/Dashboard/overviewAction';
 import { nameList } from '@/shared/lib/nameList';
 import { formatNumber } from '@/shared/lib/formatNumber';
+import { siteProgress } from '@/apps/admin/components/Dashboard/siteProgress';
 
 const languageName = (locale: string): string => getLanguageNameFromLocale(locale) || locale;
 
@@ -63,9 +64,9 @@ const IndexingDetailLink = () => (
     </a>
 );
 
-const PendingPagesLink = ({ className = '' }: { className?: string }) => (
+const PendingPagesLink = ({ className = '', label }: { className?: string; label?: string }) => (
     <a href={buildAdminUrl('', `indexing/${PENDING_PAGES_SECTION}`)} className={`text-sm text-translatewp-primary underline ${className}`.trim()}>
-        {__('See the pages still pending', 'translate')}
+        {label ?? __('See the pages still pending', 'translate')}
     </a>
 );
 
@@ -238,6 +239,7 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
         staleCount,
         lexiconRefresh: lexiconRefreshNextAction(refresh),
         firstPassDone: status?.firstPassDone ?? false,
+        fill: status?.fill ? languages.map(({ locale }) => siteProgress(status, locale)) : undefined,
         languages,
     });
 
@@ -429,14 +431,32 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                     </div>
                 );
 
+            case 'fillingSite':
+                return (
+                    <div className="flex flex-col gap-1" role="status" data-filling-site>
+                        <span className="text-sm font-semibold text-translatewp-neutral">
+                            {__('Your main pages are ready. Translating the rest of your site in the background.', 'translate')}
+                        </span>
+                        <span className="text-sm text-translatewp-muted">
+                            {sprintf(
+                                /* translators: 1: page translations ready, 2: page translations of the whole site. */
+                                __('%1$s of %2$s page translations are ready. You can leave this page.', 'translate'),
+                                formatNumber(action.ready),
+                                formatNumber(action.total)
+                            )}
+                        </span>
+                        <PendingPagesLink className="self-end text-end" label={__('See what is left', 'translate')} />
+                    </div>
+                );
+
             case 'translating':
                 return (
                     <div className="flex flex-col gap-1" role="status">
                         <span className="text-sm font-semibold text-translatewp-neutral">
                             {sprintf(
-                                /* translators: %d: number of page translations. */
-                                _n('Translating %d page translation', 'Translating %d page translations', action.count, 'translate'),
-                                action.count
+                                /* translators: %s: number of page translations left. */
+                                __('Updating translations after your changes (%s left).', 'translate'),
+                                formatNumber(action.count)
                             )}
                         </span>
                         <PendingPagesLink className="self-end text-end" />
