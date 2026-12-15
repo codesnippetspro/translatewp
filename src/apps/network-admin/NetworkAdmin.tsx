@@ -1,5 +1,4 @@
 import { __ } from '@wordpress/i18n';
-import { ArrowRight, CircleCheck } from 'lucide-react';
 
 import type { NetworkAdminData } from '@/apps/network-admin/types';
 import type { ConnectStatus } from '@/shared/api/connect';
@@ -7,10 +6,10 @@ import { Header } from '@/apps/admin/components/Header';
 import { PageHeader, PageTabs, type NavigationPage } from '@/apps/admin/components/PageLayout';
 import { usePageHash } from '@/apps/admin/hooks/usePageHash';
 import { Section } from '@/shared/components/adminSurface';
-import { Table, TableCell, TableHeaderRow, TableRow } from '@/shared/components/form/table';
 import { SettingsScopeSection } from '@/apps/network-admin/SettingsScopeSection';
 import { NetworkConnection } from '@/apps/network-admin/NetworkConnection';
 import { NetworkOverview } from '@/apps/network-admin/NetworkOverview';
+import { SitesTable } from '@/apps/network-admin/SitesTable';
 
 const NETWORK_TABS = ['overview', 'subsites', 'settings'];
 
@@ -44,48 +43,7 @@ export const NetworkAdmin = ({ data }: { data: NetworkAdminData }) =>
                                 heading={__('Sites', 'translate')}
                                 description={__('Connection, setup, languages, and direct controls for every site.', 'translate')}
                             >
-                                <div className="overflow-x-auto rounded-lg bg-white">
-                                    <Table className="min-w-240">
-                                        <TableHeaderRow>
-                                            <TableCell variant="header" className="w-[27%]">{__('Site', 'translate')}</TableCell>
-                                            <TableCell variant="header" className="w-[8%]">{__('ID', 'translate')}</TableCell>
-                                            <TableCell variant="header">{__('Connection', 'translate')}</TableCell>
-                                            <TableCell variant="header">{__('Setup', 'translate')}</TableCell>
-                                            <TableCell variant="header">{__('Languages', 'translate')}</TableCell>
-                                            <TableCell variant="header" align="end">{__('Manage', 'translate')}</TableCell>
-                                        </TableHeaderRow>
-                                        {data.subsites.map(site => (
-                                            <TableRow key={site.id}>
-                                                <TableCell className="min-w-0">
-                                                    <strong className="block truncate text-translatewp-neutral">{site.name}</strong>
-                                                    <a href={site.url} className="block truncate text-translatewp-primary">{site.url}</a>
-                                                    {site.siteId && <code className="text-xs">{site.siteId}</code>}
-                                                </TableCell>
-                                                <TableCell>{site.id}</TableCell>
-                                                <TableCell>{site.connected ? __('Connected', 'translate') : __('Not connected', 'translate')}</TableCell>
-                                                <TableCell>
-                                                    {site.setupEnded ? (
-                                                        <span className="inline-flex items-center gap-1.5 text-translatewp-success" data-setup-state="done">
-                                                            <CircleCheck size={16} aria-hidden="true" />
-                                                            {__('Done', 'translate')}
-                                                        </span>
-                                                    ) : (
-                                                        <a href={site.dashboardUrl} className="inline-flex items-center gap-1.5 text-translatewp-primary" data-setup-state="complete">
-                                                            {__('Complete', 'translate')}
-                                                            <ArrowRight className="rtl:rotate-180" size={16} aria-hidden="true" />
-                                                        </a>
-                                                    )}
-                                                </TableCell>
-                                                <TableCell>{site.languages.length ? site.languages.join(', ') : __('None yet', 'translate')}</TableCell>
-                                                <TableCell as="div" align="end" className="flex flex-wrap justify-end gap-x-3 gap-y-1">
-                                                    <a href={site.dashboardUrl}>{__('Dashboard', 'translate')}</a>
-                                                    <a href={site.seoUrl}>{__('SEO Tools', 'translate')}</a>
-                                                    <a href={site.lexiconUrl}>{__('Lexicon', 'translate')}</a>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))}
-                                    </Table>
-                                </div>
+                                <SitesTable subsites={data.subsites} />
                             </Section>
                         ),
                     },
