@@ -189,6 +189,18 @@ function through_buffer( SignedInResponse $response, callable $body ): string {
 	return (string) ob_get_clean();
 }
 
+/** Everything the site keeps: options, posts with their meta (the translation stores and pending lists), transients. */
+function site_state(): string {
+	return serialize(
+		[
+			$GLOBALS['wp_test_options_store'] ?? [],
+			$GLOBALS['wp_test_raw_options'] ?? [],
+			$GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [],
+			$GLOBALS['wp_test_transients'] ?? [],
+		]
+	);
+}
+
 // A constant can be defined once per process, so each one is checked in a process of its own.
 $constant = (string) getenv( 'TWP_SIGNED_IN_CONSTANT' );
 if ( '' !== $constant ) {
@@ -292,6 +304,32 @@ wp_test_set_filter(
 	}
 );
 assert_true( PAGE === $response->render( PAGE ), 'A failure while translating leaves the page exactly as written' );
+
+// --- A signed-in page view records nothing: the store, the pending list, options and transients stay as they were ---
+foreach ( [ 'signed-in admin', 'signed-in customer', 'signed-in customer with a crawler user agent' ] as $audience ) {
+	foreach ( [ 'page view', 'editor page view' ] as $view ) {
+		$response = seed_request( 'de', $audience );
+		store_translation( PAIRS, [ 'A line never translated.' ] );
+		if ( 'editor page view' === $view ) {
+			$_GET[ SignedInResponse::EDIT_MODE_PARAM ] = '1';
+			SignedInResponse::reset();
+		}
+		$before = site_state();
+		( new CrawlerResponse( 'translatewp', TRANSLATEWP_VERSION ) )->start();
+		$out = through_buffer( $response, static function (): void {
+			echo PAGE;
+		} );
+		( new TranslateWP( 'translatewp', TRANSLATEWP_VERSION ) )->frontend_data();
+		$who = "{$audience}, {$view}";
+		assert_true( false !== strpos( $out, 'Hello Ana' ), "{$who}: the page with the greeting was served" );
+		assert_true( $before === site_state(), "{$who}: nothing is recorded on the site" );
+		assert_true( false === strpos( site_state(), 'Hello Ana' ), "{$who}: the greeting is not kept anywhere on the site" );
+		assert_true( 1 === TranslationStore::pending_count( 'https://example.com/contact/', 'de' ), "{$who}: the pending list is as it was" );
+		assert_true( PAIRS == TranslationStore::for_url( 'https://example.com/contact/', 'de' ), "{$who}: the translation store is as it was" );
+		nothing_sent( $who );
+		unset( $_GET[ SignedInResponse::EDIT_MODE_PARAM ] );
+	}
+}
 
 // --- Finding: the switch from a source-language page loads the translated address ---
 foreach ( [ 'signed-in admin', 'signed-in customer' ] as $audience ) {
@@ -481,14 +519,29 @@ $_GET[ SignedInResponse::EDIT_MODE_PARAM ] = '1';
 assert_true( [] === SignedInResponse::editor_texts(), 'The source language has no stored texts to carry' );
 unset( $_GET[ SignedInResponse::EDIT_MODE_PARAM ] );
 
-// --- The signed-in response stays out of page caches ---
-foreach ( [ 'signed-in admin', 'signed-in customer' ] as $audience ) {
-	seed_request( 'de', $audience );
-	$GLOBALS['wp_test_sent_headers'] = [];
-	( new SEO( 'translatewp', TRANSLATEWP_VERSION ) )->prevent_personalized_page_caching();
-	assert_true( in_array( 'Cache-Control: no-cache, must-revalidate, max-age=0, no-store, private', $GLOBALS['wp_test_sent_headers'], true ), "{$audience}: the translated page is sent private and no-store, sent " . wp_json_encode( $GLOBALS['wp_test_sent_headers'] ) );
+// --- The signed-in response stays out of page caches, and its buffer opens after every other plugin's ---
+assert_true( ! defined( 'DONOTCACHEPAGE' ), 'Nothing told page caches anything before a page was prepared' );
+foreach ( [ 'de', '' ] as $locale ) {
+	foreach ( [ 'signed-in admin', 'signed-in customer' ] as $audience ) {
+		seed_request( $locale, $audience );
+		$GLOBALS['wp_test_sent_headers']         = [];
+		$GLOBALS['wp_test_action_registrations'] = [];
+		$seo    = new SEO( 'translatewp', TRANSLATEWP_VERSION );
+		$wired  = array_values( array_filter( $GLOBALS['wp_test_action_registrations'], static fn ( array $hook ): bool => 'template_redirect' === $hook['tag'] && [ $seo, 'prevent_personalized_page_caching' ] === $hook['callback'] ) );
+		$where  = '' === $locale ? 'source-language page' : 'translated page';
+		assert_true( 1 === count( $wired ), "{$audience}, {$where}: the cache rule runs when the page is prepared" );
+		if ( $wired ) {
+			call_user_func( $wired[0]['callback'] );
+		}
+		assert_true( [ 'Cache-Control: no-cache, must-revalidate, max-age=0, no-store, private' ] === array_values( array_filter( $GLOBALS['wp_test_sent_headers'], static fn ( string $header ): bool => 0 === stripos( $header, 'cache-control:' ) ) ), "{$audience}, {$where}: sent private and no-store, sent " . wp_json_encode( $GLOBALS['wp_test_sent_headers'] ) );
+		assert_true( defined( 'DONOTCACHEPAGE' ) && true === DONOTCACHEPAGE, "{$audience}, {$where}: page cache plugins are told not to store it" );
+	}
 }
-assert_true( defined( 'DONOTCACHEPAGE' ) && DONOTCACHEPAGE, 'Page cache plugins are told not to store it' );
+seed_request( 'de', 'signed-in admin' );
+$GLOBALS['wp_test_action_registrations'] = [];
+$response = new SignedInResponse( 'translatewp', TRANSLATEWP_VERSION );
+$wired    = array_values( array_filter( $GLOBALS['wp_test_action_registrations'], static fn ( array $hook ): bool => 'template_redirect' === $hook['tag'] && [ $response, 'start' ] === $hook['callback'] ) );
+assert_true( 1 === count( $wired ) && PHP_INT_MAX === ( $wired[0]['priority'] ?? 0 ), 'The signed-in buffer opens last when the page is prepared, after every other plugin\'s' );
 
 LanguageUrl::set_requested_locale( '' );
 unset( $_SERVER['HTTP_USER_AGENT'], $GLOBALS['wp_test_after_request'] );
