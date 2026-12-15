@@ -2,6 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 import { LanguageProgress, type LanguageProgressRow } from '../LanguageProgress';
+import { readinessPercent } from '../ReadinessInsights';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -102,4 +103,10 @@ test('a language with no indexed pages yet is not called ready', () => {
 test('no languages, no progress block', () => {
 	render([]);
 	expect(container.textContent).toBe('');
+});
+
+test('the readiness ring stays below a full circle while any page translation is left', () => {
+	expect(Math.round(readinessPercent(1399, 1400))).toBe(99);
+	expect(readinessPercent(64, 140)).toBeCloseTo(45.71, 1);
+	expect(readinessPercent(1400, 1400)).toBe(100);
 });

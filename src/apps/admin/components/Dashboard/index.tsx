@@ -5,6 +5,7 @@ import { __, sprintf } from "@wordpress/i18n";
 import { type DashboardMetrics } from "@/shared/api/admin";
 import { Card, CardLink, IndexingSummary, LanguagesCard, Section, TranslationCard } from "@/apps/admin/components/Dashboard/cards";
 import { Table, TableCell, TableHeaderRow, TableRow } from "@/shared/components/form/table";
+import { Preview, PREVIEW_COUNT, ViewAll } from '@/shared/components/fullList';
 import { AddressChangedNotice } from "@/shared/components/connection/AddressChangedNotice";
 import { ConnectionPanel, ProStatus } from "@/shared/components/connection/ConnectionPanel";
 import { ConnectionStatusText } from "@/shared/components/connection/ConnectionStatusText";
@@ -25,6 +26,10 @@ import { ReadinessInsights } from './ReadinessInsights';
 import { InsightGauge, InsightProgress, UsageHistory } from './InsightCharts';
 
 const formatNumber = (value: number) => new Intl.NumberFormat().format(value);
+
+const lexiconLanguages = (languages: Record<string, number>) => Object.entries(languages)
+    .map(([locale, count]) => ({ locale, count, name: getLanguageNameFromLocale(locale) || locale }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 
 const ShareBar = ({ value, color }: { value: number; color: string }) => (
     <div className="flex items-center gap-2 w-full">
@@ -182,7 +187,7 @@ export const DashboardMetricsContent = ({ data, connected = false, translationsU
                                     <TableCell variant="header">{__('Share', 'translate')}</TableCell>
                                 </TableHeaderRow>
 
-                                {data.languageUsage.map((lang, index) => (
+                                {data.languageUsage.slice(0, PREVIEW_COUNT).map((lang, index) => (
                                     <TableRow key={`${lang.locale}-${index}`}>
                                         <TableCell as="div" className="flex items-center gap-2 text-translatewp-neutral">
                                             {getCountryFlagFromLocale(lang.locale)}
@@ -195,6 +200,29 @@ export const DashboardMetricsContent = ({ data, connected = false, translationsU
                                     </TableRow>
                                 ))}
                             </Table>
+                        )}
+                        {data.languageUsage.length > PREVIEW_COUNT && (
+                            <ViewAll
+                                label={sprintf(
+                                    // translators: %s: number of languages.
+                                    __('View all %s languages →', 'translate'), formatNumber(data.languageUsage.length)
+                                )}
+                                title={__('Ready page translations by language', 'translate')}
+                                items={data.languageUsage}
+                                rowKey={lang => lang.locale}
+                                searchText={lang => getLanguageNameFromLocale(lang.locale) ?? lang.name}
+                                sorts={[
+                                    { value: 'most', label: __('Most translations', 'translate'), compare: (a, b) => b.translations - a.translations },
+                                    { value: 'name', label: __('Language A–Z', 'translate'), compare: (a, b) => (getLanguageNameFromLocale(a.locale) ?? a.name).localeCompare(getLanguageNameFromLocale(b.locale) ?? b.name) },
+                                ]}
+                                columns={[
+                                    { label: __('Language', 'translate'), wide: true, cell: lang => getLanguageNameFromLocale(lang.locale) ?? lang.name },
+                                    { label: __('Translations', 'translate'), end: true, cell: lang => formatNumber(lang.translations) },
+                                    { label: __('Share', 'translate'), cell: lang => <ShareBar value={lang.share} color={lang.barColor} /> },
+                                ]}
+                                searchLabel={__('Find a language', 'translate')}
+                                noMatch={__('No matching languages', 'translate')}
+                            />
                         )}
                     </Card>
                 </div>
@@ -241,16 +269,45 @@ export const DashboardMetricsContent = ({ data, connected = false, translationsU
                                         data.lexiconSummary.total, data.lexiconSummary.global
                                     )}
                                 </p>
-                                {Object.entries(data.lexiconSummary.languages).map(([locale, count]) => (
-                                    <div key={locale} className="flex flex-col gap-1">
-                                        <div className="flex justify-between text-sm">
-                                            <span>{getLanguageNameFromLocale(locale) || locale}</span>
-                                            <span>{formatNumber(count)}</span>
+                                <Preview
+                                    items={lexiconLanguages(data.lexiconSummary.languages)}
+                                    count={PREVIEW_COUNT}
+                                    rowKey={row => row.locale}
+                                    renderItem={row => (
+                                        <div className="flex flex-col gap-1">
+                                            <div className="flex justify-between text-sm">
+                                                <span>{row.name}</span>
+                                                <span>{formatNumber(row.count)}</span>
+                                            </div>
+                                            <InsightProgress value={row.count} total={data.lexiconSummary!.total} label={row.name} />
                                         </div>
-                                        <InsightProgress value={count} total={data.lexiconSummary!.total}
-                                            label={getLanguageNameFromLocale(locale) || locale} />
-                                    </div>
-                                ))}
+                                    )}
+                                    caption={(shown, total) => sprintf(
+                                        // translators: 1: languages shown, 2: all languages.
+                                        __('Most terms · %1$s of %2$s languages', 'translate'), formatNumber(shown), formatNumber(total)
+                                    )}
+                                    viewAll={total => sprintf(
+                                        // translators: %s: number of languages.
+                                        __('View all %s languages →', 'translate'), formatNumber(total)
+                                    )}
+                                    title={__('Lexicon entries', 'translate')}
+                                    list={{
+                                        searchText: row => row.name,
+                                        sorts: [
+                                            { value: 'most', label: __('Most terms', 'translate'), compare: (a, b) => b.count - a.count || a.name.localeCompare(b.name) },
+                                            { value: 'name', label: __('Language A–Z', 'translate'), compare: (a, b) => a.name.localeCompare(b.name) },
+                                        ],
+                                        columns: [
+                                            { label: __('Language', 'translate'), wide: true, cell: row => (
+                                                <><div className="mb-1">{row.name}</div>
+                                                    <InsightProgress value={row.count} total={data.lexiconSummary!.total} label={row.name} /></>
+                                            ) },
+                                            { label: __('Terms', 'translate'), end: true, cell: row => formatNumber(row.count) },
+                                        ],
+                                        searchLabel: __('Find a language', 'translate'),
+                                        noMatch: __('No matching languages', 'translate'),
+                                    }}
+                                />
                                 <p className="m-0 text-xs text-translatewp-muted">
                                     {__('Applicable terms per language. A term can apply to more than one language.', 'translate')}
                                 </p>

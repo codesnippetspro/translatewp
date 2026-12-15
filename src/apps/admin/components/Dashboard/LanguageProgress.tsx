@@ -1,13 +1,13 @@
-import { Button, Modal, SelectControl } from '@wordpress/components';
+import { Button } from '@wordpress/components';
 import { useMemo, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
+
+import { type FullListColumn, FullListModal, PREVIEW_COUNT } from '@/shared/components/fullList';
 
 import { formatMetric } from './InsightCharts';
 
 export type LanguageProgressRow = { locale: string; name: string; ready: number; total: number };
 
-const SHOWN = 4;
-const PAGE_SIZE = 10;
 
 type Sort = 'left' | 'name' | 'ready';
 
@@ -19,6 +19,8 @@ const SORTS: Record<Sort, (a: LanguageProgressRow, b: LanguageProgressRow) => nu
 	name: byName,
 	ready: (a, b) => shareOf(b) - shareOf(a) || byName(a, b),
 };
+
+export const byMostLeft = SORTS.left;
 
 const leftLabel = (row: LanguageProgressRow) => {
 	if (row.total === 0) {
@@ -57,7 +59,7 @@ export const LanguageProgress = ({ rows }: { rows: LanguageProgressRow[] }) => {
 	const [open, setOpen] = useState(false);
 	const sorted = useMemo(() => [...rows].sort(SORTS.left), [rows]);
 	const left = sorted.reduce((sum, row) => sum + leftOf(row), 0);
-	const shown = sorted.slice(0, SHOWN);
+	const shown = sorted.slice(0, PREVIEW_COUNT);
 
 	if (sorted.length === 0) {
 		return null;
@@ -79,18 +81,18 @@ export const LanguageProgress = ({ rows }: { rows: LanguageProgressRow[] }) => {
 							formatMetric(sorted.length)
 						)}
 				</h3>
-				{sorted.length > SHOWN && (
+				{sorted.length > PREVIEW_COUNT && (
 					<p className="m-0! text-sm text-translatewp-muted">
 						{left > 0
 							? sprintf(
 								// translators: 1: languages shown, 2: all active languages.
 								__('Most pages left · %1$s of %2$s languages', 'translate'),
-								formatMetric(SHOWN), formatMetric(sorted.length)
+								formatMetric(PREVIEW_COUNT), formatMetric(sorted.length)
 							)
 							: sprintf(
 								// translators: 1: languages shown, 2: all active languages.
 								__('Showing %1$s of %2$s languages', 'translate'),
-								formatMetric(SHOWN), formatMetric(sorted.length)
+								formatMetric(PREVIEW_COUNT), formatMetric(sorted.length)
 							)}
 					</p>
 				)}
@@ -107,7 +109,7 @@ export const LanguageProgress = ({ rows }: { rows: LanguageProgressRow[] }) => {
 				))}
 			</ul>
 			<Button variant="link" className="self-start" onClick={() => setOpen(true)}>
-				{sorted.length > SHOWN
+				{sorted.length > PREVIEW_COUNT
 					? sprintf(
 						// translators: %s: number of active translation languages.
 						__('View all %s languages →', 'translate'), formatMetric(sorted.length)
@@ -119,88 +121,33 @@ export const LanguageProgress = ({ rows }: { rows: LanguageProgressRow[] }) => {
 	);
 };
 
-const LanguageProgressList = ({ rows, onClose }: { rows: LanguageProgressRow[]; onClose: () => void }) => {
-	const [sort, setSort] = useState<Sort>('left');
-	const [search, setSearch] = useState('');
-	const [page, setPage] = useState(0);
-	const needle = search.trim().toLocaleLowerCase();
-	const matching = useMemo(
-		() => rows.filter(row => row.name.toLocaleLowerCase().includes(needle)).sort(SORTS[sort]),
-		[rows, needle, sort]
-	);
-	const start = page * PAGE_SIZE;
+const LIST_SORTS = [
+	{ value: 'left', label: __('Most pages left', 'translate'), compare: SORTS.left },
+	{ value: 'name', label: __('Language A–Z', 'translate'), compare: SORTS.name },
+	{ value: 'ready', label: __('Highest readiness', 'translate'), compare: SORTS.ready },
+];
 
-	return (
-		<Modal title={__('All languages', 'translate')} onRequestClose={onClose}
-			className="w-[650px]! max-w-[95vw]! rounded-xl!">
-			<div className="flex flex-col gap-3">
-				<SelectControl
-					__nextHasNoMarginBottom
-					__next40pxDefaultSize
-					label={__('Sort by', 'translate')}
-					value={sort}
-					options={[
-						{ value: 'left', label: __('Most pages left', 'translate') },
-						{ value: 'name', label: __('Language A–Z', 'translate') },
-						{ value: 'ready', label: __('Highest readiness', 'translate') },
-					]}
-					onChange={value => { setSort(value as Sort); setPage(0); }}
-				/>
-				<input
-					type="search"
-					className="w-full rounded-sm border border-translatewp-border px-3 py-2"
-					placeholder={__('Find a language', 'translate')}
-					aria-label={__('Find a language', 'translate')}
-					value={search}
-					onChange={event => { setSearch(event.target.value); setPage(0); }}
-				/>
-				<table className="w-full border-collapse text-start text-sm">
-					<thead>
-						<tr className="border-b border-translatewp-border text-xs text-translatewp-muted">
-							<th scope="col" className="w-[53%] px-1 py-2 text-start">{__('Language', 'translate')}</th>
-							<th scope="col" className="px-1 py-2 text-end">{__('Ready', 'translate')}</th>
-							<th scope="col" className="px-1 py-2 text-end">{__('Left', 'translate')}</th>
-						</tr>
-					</thead>
-					<tbody>
-						{matching.slice(start, start + PAGE_SIZE).map(row => (
-							<tr key={row.locale} className="border-b border-translatewp-border">
-								<td className="px-1 py-2">
-									<div className="mb-1">{row.name}</div>
-									<LanguageBar row={row} />
-								</td>
-								<td className="whitespace-nowrap px-1 py-2 text-end">
-									{sprintf(
-										// translators: 1: ready pages, 2: tracked pages.
-										__('%1$s / %2$s', 'translate'), formatMetric(row.ready), formatMetric(row.total)
-									)}
-								</td>
-								<td className="whitespace-nowrap px-1 py-2 text-end">
-									{leftOf(row) > 0 ? formatMetric(leftOf(row)) : leftLabel(row)}
-								</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<Button variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>
-						{__('Previous', 'translate')}
-					</Button>
-					<span aria-live="polite" className="text-sm">
-						{matching.length > 0
-							? sprintf(
-								// translators: 1: first shown, 2: last shown, 3: matching languages.
-								__('%1$s–%2$s of %3$s', 'translate'),
-								formatMetric(start + 1), formatMetric(Math.min(start + PAGE_SIZE, matching.length)),
-								formatMetric(matching.length)
-							)
-							: __('No matching languages', 'translate')}
-					</span>
-					<Button variant="secondary" disabled={start + PAGE_SIZE >= matching.length} onClick={() => setPage(page + 1)}>
-						{__('Next', 'translate')}
-					</Button>
-				</div>
-			</div>
-		</Modal>
-	);
-};
+const LIST_COLUMNS: FullListColumn<LanguageProgressRow>[] = [
+	{ label: __('Language', 'translate'), wide: true, cell: row => <><div className="mb-1">{row.name}</div><LanguageBar row={row} /></> },
+	{
+		label: __('Ready', 'translate'), end: true, cell: row => sprintf(
+			// translators: 1: ready pages, 2: tracked pages.
+			__('%1$s / %2$s', 'translate'), formatMetric(row.ready), formatMetric(row.total)
+		),
+	},
+	{ label: __('Left', 'translate'), end: true, cell: row => (leftOf(row) > 0 ? formatMetric(leftOf(row)) : leftLabel(row)) },
+];
+
+const LanguageProgressList = ({ rows, onClose }: { rows: LanguageProgressRow[]; onClose: () => void }) => (
+	<FullListModal
+		title={__('All languages', 'translate')}
+		onClose={onClose}
+		items={rows}
+		rowKey={row => row.locale}
+		searchText={row => row.name}
+		sorts={LIST_SORTS}
+		columns={LIST_COLUMNS}
+		searchLabel={__('Find a language', 'translate')}
+		noMatch={__('No matching languages', 'translate')}
+	/>
+);

@@ -8,11 +8,15 @@ import { Card } from '@/shared/components/adminSurface';
 import { getLanguageNameFromLocale } from '@/shared/lib/languages/languageName';
 import { CardLink } from './cards';
 import { formatMetric, InsightGauge } from './InsightCharts';
-import { LanguageProgress } from './LanguageProgress';
+import { PREVIEW_COUNT } from '@/shared/components/fullList';
+import { byMostLeft, LanguageProgress } from './LanguageProgress';
 
 const FULL_PERCENT = 100;
 const ALMOST_FULL = 99;
 const PREVIEW_PAGES = 8;
+/** Never a full ring while a page translation is left, however close. */
+export const readinessPercent = (ready: number, total: number) => (ready < total ? Math.min(ALMOST_FULL, ready / total * FULL_PERCENT) : FULL_PERCENT);
+
 const nameOf = (locale: string) => getLanguageNameFromLocale(locale) || locale;
 
 export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
@@ -31,6 +35,8 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 		total: status?.languages[language.locale]?.readyTotal ?? 0,
 	}));
 	const total = rows.reduce((sum, row) => sum + row.total, 0);
+	const overviewLocales = new Set([...rows].sort(byMostLeft).slice(0, PREVIEW_COUNT).map(row => row.locale));
+	const overviewLanguages = languages.filter(language => overviewLocales.has(language.locale));
 	const ready = rows.reduce((sum, row) => sum + row.ready, 0);
 	const activeLocales = new Set(languages.map(language => language.locale));
 	const failures = new Set((status?.failed ?? [])
@@ -86,7 +92,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 							? __('Readiness could not be refreshed. Counts shown are from the last check.', 'translate')
 							: __('Readiness could not be refreshed.', 'translate')}
 					</p>}
-					{readable && total > 0 && <InsightGauge value={ready < total ? Math.min(ALMOST_FULL, ready / total * FULL_PERCENT) : FULL_PERCENT}
+					{readable && total > 0 && <InsightGauge value={readinessPercent(ready, total)}
 						label={sprintf(
 							// translators: 1: ready page translations, 2: tracked page translations.
 							__('%1$s of %2$s indexed page translations are ready.', 'translate'),
@@ -124,13 +130,22 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 					<summary className="cursor-pointer font-semibold">
 						{__('Page-by-language overview', 'translate')}
 					</summary>
+					{languages.length > PREVIEW_COUNT && (
+						<p className="m-0! mt-2! text-sm text-translatewp-muted">
+							{sprintf(
+								// translators: 1: languages shown, 2: all active languages.
+								__('Most pages left · %1$s of %2$s languages', 'translate'),
+								formatMetric(PREVIEW_COUNT), formatMetric(languages.length)
+							)}
+						</p>
+					)}
 					<div className="mt-4 overflow-x-auto">
 						<table className="w-full text-start text-sm">
 							<caption className="sr-only">
 								{__('Translation status by page and language', 'translate')}
 							</caption>
 							<thead><tr><th scope="col" className="p-2 text-start">{__('Page', 'translate')}</th>
-								{languages.map(language => <th key={language.locale} scope="col" className="p-2">
+								{overviewLanguages.map(language => <th key={language.locale} scope="col" className="p-2">
 									{nameOf(language.locale)}
 								</th>)}
 							</tr></thead>
@@ -141,7 +156,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 											{page.title || page.url}
 										</a>
 									</th>
-									{languages.map(language => {
+									{overviewLanguages.map(language => {
 										const translation = page.languages[language.locale];
 										return <td key={language.locale} className="p-2 text-center">
 											{translation ? pageStatuses[translation.status] : __('Not started', 'translate')}
