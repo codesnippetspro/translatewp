@@ -2,6 +2,8 @@ import { __, sprintf } from '@wordpress/i18n';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { Search, X } from 'lucide-react';
 
+import { CHECKBOX_GRID_LIMIT } from '@/shared/components/form/checkboxGrid';
+
 export interface MultiselectOption {
     label: string;
     value: string;
@@ -117,13 +119,7 @@ export const Multiselect = ({ options, value, onChange, placeholder, noOptionsTe
         inputRef.current?.focus();
     };
 
-    return (
-        <div className="relative w-full min-w-0" ref={containerRef}>
-            <div
-                className="box-border px-3 py-2.75 w-full min-w-0 flex flex-wrap items-center gap-2 border border-translatewp-border rounded-sm hover:border-translatewp-primary focus-within:outline-2! focus-within:outline-solid! focus-within:outline-offset-2! focus-within:outline-translatewp-primary!"
-                onClick={() => inputRef.current?.focus()}
-            >
-                {selectedOptions.map((option) => (
+    const chips = selectedOptions.map((option) => (
                     <span key={option.value} className="flex min-w-0 max-w-full items-center gap-2 rounded-sm bg-translatewp-selection px-2.5 py-1">
                         <button
                             type="button"
@@ -139,7 +135,15 @@ export const Multiselect = ({ options, value, onChange, placeholder, noOptionsTe
                         </button>
                         <span className="min-w-0 text-translatewp-neutral text-sm truncate">{option.label}</span>
                     </span>
-                ))}
+                ));
+
+    return (
+        <div className="relative w-full min-w-0" ref={containerRef}>
+            <div
+                className="box-border px-3 py-2.75 w-full min-w-0 flex flex-wrap items-center gap-2 border border-translatewp-border rounded-sm hover:border-translatewp-primary focus-within:outline-2! focus-within:outline-solid! focus-within:outline-offset-2! focus-within:outline-translatewp-primary!"
+                onClick={() => inputRef.current?.focus()}
+            >
+                {selectedOptions.length > CHECKBOX_GRID_LIMIT ? <div className="flex max-h-40 w-full flex-wrap gap-2 overflow-y-auto" data-multiselect-chips>{chips}</div> : chips}
 
                 <input
                     ref={inputRef}
