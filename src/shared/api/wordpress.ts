@@ -42,11 +42,13 @@ export const getWordPressPostTypes = async () =>
 };
 
 const CATEGORIES_PER_PAGE = 100;
+export const MAX_CATEGORY_PAGES = 50;
 
+/** The site's categories, A to Z, at most MAX_CATEGORY_PAGES pages of them; complete is false when more were left. */
 export const getWordPressCategories = async () =>
 {
     const categories: { id: number; name: string }[] = [];
-    for (let page = 1; ; page++)
+    for (let page = 1; page <= MAX_CATEGORY_PAGES; page++)
     {
         const batch = await apiFetch<{ id: number; name: string }[]>({
             path: `/wp/v2/categories?per_page=${CATEGORIES_PER_PAGE}&page=${page}&hide_empty=false&orderby=name&_fields=id,name`,
@@ -55,9 +57,11 @@ export const getWordPressCategories = async () =>
         categories.push(...batch);
         if (batch.length < CATEGORIES_PER_PAGE)
         {
-            return categories;
+            return { categories, complete: true };
         }
     }
+
+    return { categories, complete: false };
 };
 
 export const getWordPressLexiconCategories = async () =>

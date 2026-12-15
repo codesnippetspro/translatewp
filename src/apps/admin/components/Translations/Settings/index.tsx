@@ -13,6 +13,7 @@ import { useConfirmDialog } from '@/shared/components/confirmDialog/useConfirmDi
 import { useAdminSettingsStore, type TranslationsSettings as TranslationsSettingsType } from '@/apps/admin/stores/settingsStore';
 import { getWordPressPostTypesQueryOptions, getWordPressCategoriesQueryOptions } from '@/shared/query-options/wordpress';
 import { Multiselect } from '@/shared/components/form/multiselect';
+import { formatNumber } from '@/shared/lib/formatNumber';
 import { CheckboxGrid } from "@/shared/components/form/checkboxGrid";
 import { ManagedByNetwork } from "@/shared/components/managedByNetwork";
 import { ProMarker } from '@/shared/components/pro/ProMarker';
@@ -52,7 +53,8 @@ export const TranslationsSettings = () =>
     };
 
     const { data: postTypes } = useQuery(getWordPressPostTypesQueryOptions);
-    const { data: categories } = useQuery(getWordPressCategoriesQueryOptions);
+    const { data: categoryList } = useQuery(getWordPressCategoriesQueryOptions);
+    const categories = categoryList?.options;
 
     // The date, time and unit toggles are a version, not part of the
     // translation fingerprint. Saving them changes nothing until the pages
@@ -131,6 +133,15 @@ export const TranslationsSettings = () =>
                                 placeholder={__('Find a category', 'translate')}
                                 noOptionsText={__('No matching categories', 'translate')}
                             />
+                            {categoryList?.complete === false && (
+                                <p className="m-0! text-sm text-translatewp-muted">
+                                    {sprintf(
+                                        // translators: %s: number of categories listed.
+                                        __('Showing the first %s categories, A to Z. Categories after them cannot be chosen here.', 'translate'),
+                                        formatNumber(categoryList.options.length)
+                                    )}
+                                </p>
+                            )}
                         </div>
                     ) : (
                         <CheckboxGrid label={__('Categories to exclude', 'translate')} options={categories ?? []} selected={settings.categories} onChange={(value) => updateSetting('categories', value as string[])} />

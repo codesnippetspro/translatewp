@@ -31,7 +31,7 @@ jest.mock('@/apps/admin/stores/settingsStore', () => ({
     useAdminSettingsStore: (selector: (state: unknown) => unknown) => selector(mockSettingsState),
 }));
 
-let mockCategories: { label: string; value: string }[] = [];
+let mockCategories: { options: { label: string; value: string }[]; complete: boolean } = { options: [], complete: true };
 jest.mock('@tanstack/react-query', () => ({
     useQuery: (options: { categories?: boolean }) => ({ data: options?.categories ? mockCategories : undefined }),
     useMutation: () => ({ mutate: () => {}, isPending: false }),
@@ -71,7 +71,7 @@ const categoryBoxes = () => Array.from(container.querySelectorAll('label')).filt
 
 test('a few categories stay a grid of checkboxes', () =>
 {
-    mockCategories = categories(5);
+    mockCategories = { options: categories(5), complete: true };
     act(() => root.render(<TranslationsSettings />));
 
     expect(categoryBoxes()).toHaveLength(5);
@@ -79,10 +79,26 @@ test('a few categories stay a grid of checkboxes', () =>
 
 test('many categories become a searchable list that shows an excluded category beyond the first hundred', () =>
 {
-    mockCategories = categories(150);
+    mockCategories = { options: categories(150), complete: true };
     act(() => root.render(<TranslationsSettings />));
 
     expect(categoryBoxes()).toHaveLength(0);
     expect(container.querySelector('input[placeholder="T:Find a category"]')).not.toBeNull();
     expect(container.textContent).toContain('Category 140');
+});
+
+test('a site with more categories than are loaded says which ones the list holds', () =>
+{
+    mockCategories = { options: categories(5000), complete: false };
+    act(() => root.render(<TranslationsSettings />));
+
+    expect(container.textContent).toContain('T:Showing the first 5,000 categories, A to Z. Categories after them cannot be chosen here.');
+});
+
+test('a complete list has no such note', () =>
+{
+    mockCategories = { options: categories(150), complete: true };
+    act(() => root.render(<TranslationsSettings />));
+
+    expect(container.textContent).not.toContain('Showing the first');
 });

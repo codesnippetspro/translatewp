@@ -19,12 +19,12 @@ const plainText = (html: string): string => new DOMParser().parseFromString(html
 export const getWordPressCategoriesQueryOptions = queryOptions({
     queryKey: ['getWordPressCategories'],
     queryFn: async () => {
-        const categories = await getWordPressCategories();
+        const { categories, complete } = await getWordPressCategories();
 
-        return categories.map((category: { id: number; name: string }) => ({
-            label: plainText(category.name),
-            value: String(category.id)
-        })) as { label: string; value: string }[];
+        return {
+            options: categories.map(category => ({ label: plainText(category.name), value: String(category.id) })),
+            complete,
+        };
     }
 });
 
