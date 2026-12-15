@@ -55,9 +55,9 @@ describe('edit mode on a page the site translated', () =>
         editMode.set(false);
     });
 
-    it('loads the page again as written, with the edit parameter, instead of editing the translation', () =>
+    it('loads a translated page again as written, with the edit parameter, instead of editing the translation', () =>
     {
-        (window as { TranslateWP?: unknown }).TranslateWP = { context: { server_translated: true } };
+        (window as { TranslateWP?: unknown }).TranslateWP = { context: { server_translates: true, requested_locale: 'de' } };
         window.history.replaceState(null, '', '/de/about/?keep=yes');
         editMode.set(true);
 
@@ -65,9 +65,18 @@ describe('edit mode on a page the site translated', () =>
         expect(loadAddress).toHaveBeenCalledWith('http://localhost/de/about/?keep=yes&twp-edit=1');
     });
 
+    it('enters edit mode in place on the source language, which the site does not translate', () =>
+    {
+        (window as { TranslateWP?: unknown }).TranslateWP = { context: { server_translates: true, requested_locale: '' } };
+        editMode.set(true);
+
+        expect(editMode.get()).toBe(true);
+        expect(loadAddress).not.toHaveBeenCalled();
+    });
+
     it('enters edit mode in place on a page the browser translates', () =>
     {
-        (window as { TranslateWP?: unknown }).TranslateWP = { context: { server_translated: false } };
+        (window as { TranslateWP?: unknown }).TranslateWP = { context: { server_translates: false, requested_locale: 'de' } };
         editMode.set(true);
 
         expect(editMode.get()).toBe(true);

@@ -178,8 +178,8 @@ export const TranslateWP = () =>
         {
             return;
         }
-        // A page the site translated holds no originals to switch from; the new address is loaded instead.
-        if (window.TranslateWP.context.server_translated)
+        // The site translates this person's pages, so the new address is loaded instead of switching in place.
+        if (window.TranslateWP.context.server_translates)
         {
             loadAddress(address);
             return;

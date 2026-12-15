@@ -2,6 +2,7 @@ import { orderByViewport } from '@/shared/lib/translations/viewportOrder';
 import { runTranslationTask, TRANSLATION_IO_TIMEOUT_MS } from '@/shared/lib/translations/runTranslationTask';
 import { CONFIRMED_SAME_PREFIX, HydrationStore } from '@/shared/lib/translations/hydrationStore';
 import { isPersonalPage } from '@/shared/lib/translations/personalPage';
+import { payloadFromSiteTexts } from '@/shared/lib/translations/siteTexts';
 import type {
     CoveredTranslationSubscription,
     MissReportCoalescer,
@@ -135,7 +136,20 @@ export class CacheFirstTranslator extends Translator
             else if (payload !== groupCache.markerPayload) apply(groupCache, payload);
         }
 
-        if (isPersonalPage()) return { translatedById, failures: [] };
+        if (isPersonalPage())
+        {
+            const siteTexts = window.TranslateWP?.context?.site_texts;
+            if (siteTexts && this.targetLang === window.TranslateWP?.context?.requested_locale)
+            {
+                for (const groupCache of groupsForCache)
+                {
+                    if (applied.has(groupCache.hash)) continue;
+                    const payload = payloadFromSiteTexts(groupCache.markerPayload, siteTexts);
+                    if (payload !== null) apply(groupCache, payload);
+                }
+            }
+            return { translatedById, failures: [] };
+        }
 
         // 2. Remote cache lookup for the rest. The hit-local beacon fires
         //    ONLY on a fully local serve ; a partial batch runs a lookup,

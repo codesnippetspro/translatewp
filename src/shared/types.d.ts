@@ -55,7 +55,9 @@ export interface TranslateWPContext {
     // The translation language the address names, '' on a plain address.
     requested_locale?: string;
     personal?: boolean;
-    server_translated?: boolean;
+    server_translates?: boolean;
+    /** The page's stored text pairs, on a translated address opened for the editor. */
+    site_texts?: Record<string, string>;
     // Present only on a page that has translated addresses: the source address
     // that keys the page, and its address in every language.
     source_url?: string;

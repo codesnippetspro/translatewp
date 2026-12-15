@@ -49,7 +49,7 @@ const installContext = (personal: boolean, serverTranslated = false): void =>
                 translation_base_url: TRANSLATION_BASE,
                 connected: true,
                 personal,
-                server_translated: serverTranslated,
+                server_translates: serverTranslated,
                 page_placement: { kind: 'anchor', selector: '#not-on-this-page', position: 'before' },
             },
             options: {
@@ -150,7 +150,7 @@ it('a personal page schedules no hydration, reports no missing anchor and sends 
     expect(apiFetch).not.toHaveBeenCalled();
 });
 
-it('a page the site translated loads the new language\'s address instead of switching in place, and sends nothing', async () =>
+it('a signed-in source-language page loads the new language\'s address instead of switching in place, and sends nothing', async () =>
 {
     await visit(true, true);
     await switchToSpanish();
