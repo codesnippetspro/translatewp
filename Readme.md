@@ -186,6 +186,8 @@ AI translation, Lexicon, language switchers and role controls for WordPress. Bac
 * Improved: large sites. The Indexing tab, "Read my site" and visitor page recording stay fast on lists of tens of thousands of entries.
 * Improved: search engines get category, tag and shop pages with language links and a correct canonical, and a page with only a few texts still missing is sent translated.
 * Improved: an edited page is translated again by itself, even when nobody visits it.
+* Improved: edits start translating sooner.
+* Improved: the blog's posts page is translated again after you publish or edit a post.
 * Improved: the blog's posts page is translated even when no menu links to it.
 * Improved: setup ends with the time you saved.
 * Improved: links on a translated page lead to pages in the same language.
