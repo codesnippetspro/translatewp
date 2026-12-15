@@ -54,7 +54,7 @@ export const useFullList = <T,>({ items, searchText, sorts, searchLabel, noMatch
 				)}
 				<input
 					type="search"
-					className="w-full rounded-sm border border-translatewp-border px-3 py-2"
+					className="min-w-48 flex-1 rounded-sm border border-translatewp-border px-3 py-2"
 					placeholder={searchLabel}
 					aria-label={searchLabel}
 					value={search}
