@@ -11,8 +11,10 @@ import { createRoot } from 'react-dom/client';
 
 import { TranslateWP } from '@/apps/translatewp';
 import { scheduleHydration } from '@/shared/lib/translations/hydrationScheduler';
+import { loadAddress } from '@/shared/lib/loadAddress';
 import golden from '../../../../tests/fixtures/translation-fingerprint-golden.json';
 
+jest.mock('@/shared/lib/loadAddress', () => ({ loadAddress: jest.fn() }));
 jest.mock('@wordpress/api-fetch', () => ({ __esModule: true, default: jest.fn(() => Promise.resolve({})) }));
 jest.mock('@/shared/lib/translations/hydrationScheduler', () => ({
     ...jest.requireActual('@/shared/lib/translations/hydrationScheduler'),
@@ -33,7 +35,7 @@ const roots: Array<ReturnType<typeof createRoot>> = [];
 const originalFetch = globalThis.fetch;
 let requests: string[] = [];
 
-const installContext = (personal: boolean): void =>
+const installContext = (personal: boolean, serverTranslated = false): void =>
 {
     Object.defineProperty(window, 'TranslateWP', {
         value: {
@@ -47,6 +49,7 @@ const installContext = (personal: boolean): void =>
                 translation_base_url: TRANSLATION_BASE,
                 connected: true,
                 personal,
+                server_translates: serverTranslated,
                 page_placement: { kind: 'anchor', selector: '#not-on-this-page', position: 'before' },
             },
             options: {
@@ -69,9 +72,9 @@ const settle = async (ms = 0): Promise<void> =>
     });
 };
 
-const visit = async (personal: boolean): Promise<void> =>
+const visit = async (personal: boolean, serverTranslated = false): Promise<void> =>
 {
-    installContext(personal);
+    installContext(personal, serverTranslated);
     document.body.innerHTML = '<h1>Your order</h1><p>Order 1042 for Jane Doe, 12 Elm Street</p>';
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -145,6 +148,27 @@ it('a personal page schedules no hydration, reports no missing anchor and sends 
     expect(scheduleHydration).not.toHaveBeenCalled();
     expect(requests).toEqual([]);
     expect(apiFetch).not.toHaveBeenCalled();
+});
+
+it('a signed-in source-language page loads the new language\'s address instead of switching in place, and sends nothing', async () =>
+{
+    await visit(true, true);
+    await switchToSpanish();
+
+    expect(loadAddress).toHaveBeenCalledWith('/es/', false);
+    expect(window.location.pathname).toBe('/');
+    expect(requests).toEqual([]);
+    expect(apiFetch).not.toHaveBeenCalled();
+});
+
+it('a signed-in source-language page with a remembered language moves on by replacing the history entry, so Back does not return to it', async () =>
+{
+    document.cookie = 'translatewp_last_choice=es; path=/';
+    await visit(true, true);
+
+    expect(loadAddress).toHaveBeenCalledTimes(1);
+    expect(loadAddress).toHaveBeenCalledWith('/es/', true);
+    expect(requests).toEqual([]);
 });
 
 it('an ordinary page schedules hydration, reports its missing anchor and looks its text up after a language switch', async () =>

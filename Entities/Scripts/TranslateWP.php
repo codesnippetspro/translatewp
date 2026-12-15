@@ -157,6 +157,7 @@ class TranslateWP extends Script {
 						// The translation language the address names, '' on a plain address.
 						'requested_locale' => LanguageUrl::requested_locale(),
 						'personal'         => \TranslateWP\Components\PersonalRequest::current(),
+						'server_translates' => \TranslateWP\Functionality\SignedInResponse::serves_user(),
 						'orbital'          => (bool) ( ProEligibility::cached()['entitled'] ?? false ),
 						'can_administer'   => \TranslateWP\Components\Access::can_administer(),
 						// The site name as document titles print it.
@@ -165,6 +166,7 @@ class TranslateWP extends Script {
                     $this->setup_notice(),
                     \TranslateWP\Components\TranslatedAddresses::page_context(),
                     self::opens_edit_mode() ? [
+						'site_texts'        => (object) \TranslateWP\Functionality\SignedInResponse::editor_texts(),
 						'page_object'       => self::page_object(),
 						'settings_revision' => \TranslateWP\Functionality\Endpoints\Admin::settings_revision_value(),
 						'pro'               => [

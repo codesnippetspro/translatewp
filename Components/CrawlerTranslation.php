@@ -64,6 +64,13 @@ class CrawlerTranslation {
 		return $answer;
 	}
 
+	/** The page's map as last looked up, [] when no lookup is cached; never asks the service. */
+	public static function cached( int $post_id, string $locale ): array {
+		$cached = get_transient( self::cache_key( $post_id, $locale ) );
+
+		return is_array( $cached ) && is_array( $cached['map'] ?? null ) ? $cached['map'] : [];
+	}
+
 	/** The language's shared texts, [] until the readiness pass has built them. */
 	public static function shared_map( string $locale ): array {
 		$cached = get_transient( self::shared_key( $locale ) );

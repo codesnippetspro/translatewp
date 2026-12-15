@@ -11,6 +11,7 @@ import { DOMExtractor } from '@/shared/lib/translations/DOMExtractor';
 import { HydrationStore, type HydrationBackend } from '@/shared/lib/translations/hydrationStore';
 import { MissReportCoalescer } from '@/shared/lib/translations/MissReportCoalescer';
 import { TranslationCacheClient } from '@/shared/lib/translations/TranslationCacheClient';
+import { segmentRegistry } from '@/shared/lib/translations/segmentRegistry';
 import golden from '../../../../../tests/fixtures/translation-fingerprint-golden.json';
 
 type GoldenVector = { id: string; settings: Window['TranslateWP']['options']['ai_settings'] };
@@ -28,26 +29,27 @@ class MemoryBackend implements HydrationBackend
 }
 
 const original = window.TranslateWP;
-const setPage = (personal: boolean): void =>
+const setPage = (personal: boolean, editor: Record<string, unknown> = {}): void =>
 {
     Object.defineProperty(window, 'TranslateWP', {
         value: {
-            context: { site_id: 'site-1', translation_base_url: 'https://example.com/wp-json/translatewp/v1/translation', remote_api_base: API_BASE, home_url: 'https://example.com', domain: 'example.com', cache_version: 1, personal },
+            context: { site_id: 'site-1', translation_base_url: 'https://example.com/wp-json/translatewp/v1/translation', remote_api_base: API_BASE, home_url: 'https://example.com', domain: 'example.com', cache_version: 1, personal, ...editor },
             options: { ai_settings: settings },
+            ...(editor.site_texts ? { canManage: true } : {}),
         },
         configurable: true,
         writable: true,
     });
 };
 
-const run = async (personal: boolean): Promise<{ calls: string[]; texts: string[] }> =>
+const run = async (personal: boolean, editor: Record<string, unknown> = {}, browserHolds = true): Promise<{ calls: string[]; texts: string[] }> =>
 {
-    setPage(personal);
+    setPage(personal, editor);
     document.body.innerHTML = '<main><p>Hello world</p><p>Order 4711 for Ana Berzina, Main Street 7</p></main>';
     const plan = await new TranslationCacheClient({ sourceLang: 'en', targetLang: 'es', siteId: 'site-1', apiBaseUrl: API_BASE, aiSettings: settings }).prepare(new DOMExtractor().extract(document.body));
     const known = plan.groupsForCache.find(group => group.markerPayload.includes('Hello world'))!;
     const backend = new MemoryBackend();
-    backend.rows.set(known.hash, known.markerPayload.replace('Hello world', 'Hola mundo'));
+    if (browserHolds) backend.rows.set(known.hash, known.markerPayload.replace('Hello world', 'Hola mundo'));
 
     const calls: string[] = [];
     const fetchImpl = (async (url: string) =>
@@ -70,6 +72,7 @@ afterEach(() =>
 {
     Object.defineProperty(window, 'TranslateWP', { value: original, configurable: true, writable: true });
     document.body.innerHTML = '';
+    segmentRegistry.clear();
 });
 
 describe('a page that may hold a person\'s data', () =>
@@ -85,5 +88,32 @@ describe('a page that may hold a person\'s data', () =>
     {
         const { calls } = await run(false);
         expect(calls.some(url => url.includes('/v1/translation/cache/lookup'))).toBe(true);
+    });
+
+    it('on a page opened for the editor applies the site\'s stored texts in the browser, keeps them selectable, and sends nothing', async () =>
+    {
+        const { calls, texts } = await run(true, { requested_locale: 'es', site_texts: { 'Hello world': 'Hola mundo' } }, false);
+        expect(texts).toEqual(['Hola mundo', 'Order 4711 for Ana Berzina, Main Street 7']);
+        expect(segmentRegistry.all().map(segment => segment.sourceText)).toEqual(['Hello world']);
+        expect(calls).toEqual([]);
+    });
+
+    it('uses the stored texts only for the language they were stored in', async () =>
+    {
+        const { texts } = await run(true, { requested_locale: 'de', site_texts: { 'Hello world': 'Hallo Welt' } }, false);
+        expect(texts[0]).toBe('Hello world');
+    });
+
+    it('keeps what the browser already holds, such as a correction just saved, over the site\'s stored text', async () =>
+    {
+        const { texts, calls } = await run(true, { requested_locale: 'es', site_texts: { 'Hello world': 'Texto del sitio' } }, true);
+        expect(texts[0]).toBe('Hola mundo');
+        expect(calls).toEqual([]);
+    });
+
+    it('applies no stored texts on an ordinary visitor page that carries none', async () =>
+    {
+        const { texts } = await run(true, { requested_locale: 'es' }, false);
+        expect(texts[0]).toBe('Hello world');
     });
 });
