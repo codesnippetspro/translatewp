@@ -96,6 +96,27 @@ describe('Translations > Settings: who can manage translations', () =>
         expect(container.textContent).toContain('the settings and the Lexicon');
     });
 
+    it('with many users lists every one who can manage and finds the rest by search; adding one saves the whole list', async () =>
+    {
+        const users = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, name: `User ${String(i + 1).padStart(2, '0')}`, email: `u${i + 1}@example.com`, role: 'editor', granted: [3, 27].includes(i + 1) }));
+        mockGet.mockReset().mockResolvedValue({ ...card, users });
+        const container = await render();
+        const labels = () => Array.from(container.querySelectorAll('li label')).map(label => label.textContent);
+
+        expect(container.querySelector('[data-users-summary]')?.textContent).toBe('2 of 40 users can manage translations');
+        expect(labels()).toEqual(['User 03 (u3@example.com)', 'User 27 (u27@example.com)']);
+
+        const search = container.querySelector('input[type="search"]') as HTMLInputElement;
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        await act(async () => { setValue.call(search, 'User 1'); search.dispatchEvent(new Event('input', { bubbles: true })); });
+        expect(labels()).toHaveLength(12);
+        expect(labels().slice(0, 2)).toEqual(['User 03 (u3@example.com)', 'User 27 (u27@example.com)']);
+
+        const twelve = Array.from(container.querySelectorAll('li')).find(item => item.textContent?.startsWith('User 12'))?.querySelector('input') as HTMLInputElement;
+        await act(async () => { twelve.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+        expect(mockSaveUsers.mock.calls[0][0]).toEqual([3, 12, 27]);
+    });
+
     it('shows the network value read-only when the network locks it', async () =>
     {
         mockGet.mockResolvedValue({ ...card, editable: false });

@@ -1,4 +1,4 @@
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { useState } from '@wordpress/element';
 import { CheckboxControl } from '@wordpress/components';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,10 @@ import { getTranslationManagers, saveRolePermissions, saveTranslationManagers, t
 import { ManagedByNetworkNote } from '@/shared/components/managedByNetwork';
 import { Table, TableCell, TableHeaderRow, TableRow } from '@/shared/components/form/table';
 import { canAdminister } from '@/shared/lib/access';
+import { CHECKBOX_GRID_LIMIT } from '@/shared/components/form/checkboxGrid';
+import { formatNumber } from '@/shared/lib/formatNumber';
+
+const USER_MATCHES = 10;
 
 const QUERY_KEY = ['translationManagers'];
 
@@ -34,6 +38,13 @@ export const WhoCanManage = () =>
 
     const roleList = data?.roleList ?? [];
     const users: TranslationManager[] = data?.users ?? [];
+    const [userSearch, setUserSearch] = useState('');
+    const userNeedle = userSearch.trim().toLocaleLowerCase();
+    const matches = userNeedle === '' ? [] : users
+        .filter(user => !user.granted && `${user.name} ${user.email}`.toLocaleLowerCase().includes(userNeedle))
+        .slice(0, USER_MATCHES);
+    // Granted users always stay listed; past the limit the others are found by search.
+    const shownUsers = users.length > CHECKBOX_GRID_LIMIT ? [...users.filter(user => user.granted), ...matches] : users;
     const editable = data?.editable !== false;
     const busy = saveRoles.isPending || saveUsers.isPending;
     const holds = (key: CapabilityKey, role: string): boolean => data?.roles?.[key]?.[role] === true;
@@ -111,8 +122,27 @@ export const WhoCanManage = () =>
                 <div className="flex flex-col gap-2">
                     <span className="text-sm font-bold text-translatewp-neutral!">{__('Also these users', 'translate')}</span>
                     <p className="text-sm text-translatewp-muted! m-0">{__('Whatever their role, they can manage the settings and the Lexicon.', 'translate')}</p>
+                    {users.length > CHECKBOX_GRID_LIMIT && (
+                        <>
+                            <span className="text-sm text-translatewp-neutral!" data-users-summary>
+                                {sprintf(
+                                    /* translators: 1: users granted, 2: users who could be granted. */
+                                    __('%1$s of %2$s users can manage translations', 'translate'),
+                                    formatNumber(users.filter(user => user.granted).length), formatNumber(users.length)
+                                )}
+                            </span>
+                            <input
+                                type="search"
+                                className="w-full rounded-sm border border-translatewp-border px-3 py-2"
+                                placeholder={__('Find a user to add', 'translate')}
+                                aria-label={__('Find a user to add', 'translate')}
+                                value={userSearch}
+                                onChange={event => setUserSearch(event.target.value)}
+                            />
+                        </>
+                    )}
                     <ul className="flex flex-col gap-2 m-0 p-0 list-none">
-                        {users.map(user => (
+                        {shownUsers.map(user => (
                             <li key={user.id} className="m-0">
                                 <CheckboxControl
                                     __nextHasNoMarginBottom
@@ -124,6 +154,9 @@ export const WhoCanManage = () =>
                             </li>
                         ))}
                     </ul>
+                    {users.length > CHECKBOX_GRID_LIMIT && userNeedle !== '' && matches.length === 0 && (
+                        <p className="text-sm text-translatewp-muted! m-0">{__('No other user matches.', 'translate')}</p>
+                    )}
                 </div>
             )}
             {failed && <p className="text-sm text-translatewp-error m-0" role="alert">{__('The change could not be saved. Try again.', 'translate')}</p>}
