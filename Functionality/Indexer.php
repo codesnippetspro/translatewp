@@ -1912,7 +1912,6 @@ class Indexer {
 		$indexed   = [];
 		$progress  = [];
 		$languages = [];
-		$fill      = FillCursor::running_pass( $this->queue );
 
 		// Progress counts the pages indexing covers, once each per language. A
 		// page only a visitor opened (miss rows alone, no index or read row)
@@ -1953,9 +1952,6 @@ class Indexer {
 				$progress[ $language ]['dead']++;
 			} elseif ( ! empty( $row['translated'] ) ) {
 				$progress[ $language ]['translated']++;
-				if ( isset( $fill['ready'][ $language ] ) && $row['object_id'] > 0 && self::MISS_OBJECT_TYPE !== $row['object_type'] ) {
-					++$fill['ready'][ $language ];
-				}
 			}
 		}
 
@@ -2010,7 +2006,7 @@ class Indexer {
 			'scheduledTasksLate' => $this->scheduled_tasks_late( $counts ),
 			'lastRun'            => $this->last_drain_run(),
 			'failed'             => $this->failed_items_for_status(),
-			'fill'               => $fill,
+			'fill'               => FillCursor::coverage( $this->queue, $rows ),
 		];
 	}
 

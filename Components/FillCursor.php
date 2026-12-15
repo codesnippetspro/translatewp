@@ -119,22 +119,52 @@ class FillCursor {
 		return self::live_reads( $queue ) > 0;
 	}
 
-	/** @return array{pages: int, ready: array<string, int>}|null */
-	public static function running_pass( IndexQueue $queue ): ?array {
+	/** @return array{pages: int, ready: array<string, int>, running: bool}|null */
+	public static function coverage( IndexQueue $queue, array $rows ): ?array {
 		if ( ! self::on() ) {
 			return null;
 		}
-		$pass      = self::state()['pass'];
 		$languages = Indexer::target_languages( null );
-		sort( $languages );
-		if ( ! $languages || ( ! empty( $pass['walked'] ) && $pass['languages'] === $languages
-			&& 0 === $queue->live_push_rows( Indexer::FILL_PURPOSE ) && 0 === self::live_reads( $queue ) ) ) {
+		if ( ! $languages ) {
 			return null;
+		}
+		sort( $languages );
+		$pass    = self::state()['pass'];
+		$running = empty( $pass['walked'] ) || $pass['languages'] !== $languages
+			|| $queue->live_push_rows( Indexer::FILL_PURPOSE ) > 0 || self::live_reads( $queue ) > 0;
+
+		$ready      = array_fill_keys( $languages, 0 );
+		$translated = array_fill_keys( Indexer::indexable_post_types(), [] );
+		foreach ( $rows as $row ) {
+			if ( $row['translated'] && isset( $translated[ $row['object_type'] ], $ready[ $row['language'] ] ) && $row['object_id'] > 0 ) {
+				$translated[ $row['object_type'] ][ $row['object_id'] ][ $row['language'] ] = true;
+			}
+		}
+		foreach ( $translated as $type => $pages ) {
+			if ( ! $pages ) {
+				continue;
+			}
+			$published = get_posts(
+				[
+					'post_type'      => $type,
+					'post_status'    => 'publish',
+					'post__in'       => array_keys( $pages ),
+					'posts_per_page' => -1,
+					'fields'         => 'ids',
+					'orderby'        => 'none',
+				]
+			);
+			foreach ( $published as $id ) {
+				foreach ( array_keys( $pages[ $id ] ) as $language ) {
+					++$ready[ $language ];
+				}
+			}
 		}
 
 		return [
-			'pages' => Serveability::published_pages(),
-			'ready' => array_fill_keys( $languages, 0 ),
+			'pages'   => Serveability::published_pages(),
+			'ready'   => $ready,
+			'running' => $running,
 		];
 	}
 

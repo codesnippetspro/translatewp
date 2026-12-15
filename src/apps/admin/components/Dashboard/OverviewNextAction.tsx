@@ -239,7 +239,7 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
         staleCount,
         lexiconRefresh: lexiconRefreshNextAction(refresh),
         firstPassDone: status?.firstPassDone ?? false,
-        fill: status?.fill ? languages.map(({ locale }) => siteProgress(status, locale)) : undefined,
+        fill: status?.fill ? { running: status.fill.running, rows: siteProgress(status) } : undefined,
         languages,
     });
 

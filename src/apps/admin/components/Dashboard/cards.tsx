@@ -181,8 +181,8 @@ export const IndexingSummary = ({ liveStatus }: { liveStatus?: IndexStatus }) =>
         return () => { cancelled = true; };
     }, []);
 
-    const rows = Object.entries(status?.languages ?? {})
-        .map(([locale, row]) => ({ locale, name: nameOf(locale), ...siteProgress(status, locale), dead: row.dead }))
+    const rows = siteProgress(status)
+        .map(row => ({ ...row, name: nameOf(row.locale), dead: status?.languages[row.locale]?.dead ?? 0 }))
         .sort(indexingOrder);
 
     return (

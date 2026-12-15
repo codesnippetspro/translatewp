@@ -1,12 +1,13 @@
 import type { IndexStatus } from '@/apps/admin/components/Translations/Indexing/extractionDriver';
 
-export const siteProgress = (status: IndexStatus | null | undefined, locale: string) =>
+export const siteProgress = (status: IndexStatus | null | undefined, locales = Object.keys(status?.languages ?? {})) =>
 {
     const fill = status?.fill;
-    const ready = fill?.ready[locale];
-    if (fill && ready !== undefined) {
-        return { ready: Math.min(ready, fill.pages), total: fill.pages };
+    if (fill) {
+        return Object.entries(fill.ready).map(([locale, ready]) => ({ locale, ready, total: fill.pages }));
     }
-    const row = status?.languages[locale];
-    return { ready: row?.ready ?? 0, total: row?.readyTotal ?? row?.total ?? 0 };
+    return locales.map(locale => {
+        const row = status?.languages[locale];
+        return { locale, ready: row?.ready ?? 0, total: row?.readyTotal ?? row?.total ?? 0 };
+    });
 };

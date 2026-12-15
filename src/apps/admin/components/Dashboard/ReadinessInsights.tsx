@@ -28,26 +28,22 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 	unconfirmed: boolean;
 }) => {
 	const configured = useAdminSettingsStore(state => state.persistedSettings['languages.list']);
-	const languages = configured.filter(language => !language.default && language.active);
+	const locales = configured.filter(language => !language.default && language.active).map(language => language.locale);
 	const defaultLanguage = configured.find(language => language.default);
-	const rows = languages.map(language => ({
-		locale: language.locale,
-		name: nameOf(language.locale),
-		...siteProgress(status, language.locale),
-	}));
+	const rows = siteProgress(status, locales).map(row => ({ ...row, name: nameOf(row.locale) }));
 	const total = rows.reduce((sum, row) => sum + row.total, 0);
-	const filling = (status?.fill ?? null) !== null;
+	const publishedCoverage = Boolean(status?.fill);
 	const overviewLocales = new Set([...rows].sort(byMostLeft).slice(0, PREVIEW_COUNT).map(row => row.locale));
-	const overviewLanguages = languages.filter(language => overviewLocales.has(language.locale));
+	const overviewLanguages = rows.filter(language => overviewLocales.has(language.locale));
 	const ready = rows.reduce((sum, row) => sum + row.ready, 0);
-	const activeLocales = new Set(languages.map(language => language.locale));
+	const activeLocales = new Set(rows.map(language => language.locale));
 	const failures = new Set((status?.failed ?? [])
 		.filter(item => activeLocales.has(item.language))
 		.map(item => `${item.url}|${item.language}`)).size;
 	const readable = Boolean(status);
 	const indexingUrl = buildAdminUrl('', 'indexing');
 	const summaries = [
-		{ label: __('Active translation languages', 'translate'), value: languages.length },
+		{ label: __('Active translation languages', 'translate'), value: rows.length },
 		{ label: __('Pages read', 'translate'), value: status?.read?.pages },
 		{ label: __('Source segments found', 'translate'), value: status?.read?.segments },
 		{ label: __('Lexicon terms', 'translate'), value: data.lexiconSummary?.total },
@@ -96,7 +92,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 					</p>}
 					{readable && total > 0 && <InsightGauge value={readinessPercent(ready, total)}
 						label={sprintf(
-							filling
+							publishedCoverage
 								// translators: 1: ready page translations, 2: page translations of the whole site.
 								? __('%1$s of %2$s page translations are ready.', 'translate')
 								// translators: 1: ready page translations, 2: tracked page translations.
@@ -108,7 +104,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 					</p>}
 					{readable && <LanguageProgress rows={rows} />}
 					<p className="m-0 text-xs text-translatewp-muted">
-						{filling
+						{publishedCoverage
 							? __('Published pages in active languages, including pages not yet read.', 'translate')
 							: __('Active languages only. Pages outside the index are not measured.', 'translate')}
 					</p>
@@ -132,17 +128,17 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 					</p>}
 				</Card>
 			</div>
-			{readable && pages && pages.pages.length > 0 && languages.length > 0 && (
+			{readable && pages && pages.pages.length > 0 && rows.length > 0 && (
 				<details className="rounded-lg border border-translatewp-border bg-white p-5">
 					<summary className="cursor-pointer font-semibold">
 						{__('Page-by-language overview', 'translate')}
 					</summary>
-					{languages.length > PREVIEW_COUNT && (
+					{rows.length > PREVIEW_COUNT && (
 						<p className="m-0! mt-2! text-sm text-translatewp-muted">
 							{sprintf(
 								// translators: 1: languages shown, 2: all active languages.
 								__('Most pages left · %1$s of %2$s languages', 'translate'),
-								formatNumber(PREVIEW_COUNT), formatNumber(languages.length)
+								formatNumber(PREVIEW_COUNT), formatNumber(rows.length)
 							)}
 						</p>
 					)}

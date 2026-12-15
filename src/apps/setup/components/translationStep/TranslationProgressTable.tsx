@@ -119,13 +119,12 @@ export const TranslationProgressTable = ({ languages: chosen, action = null }: {
     const indexedPages = (data?.pages.pages ?? []).filter(page => page.indexed !== false);
     const pages = indexedPages.length ? indexedPages : spinePages;
     const cells = pages.flatMap(page => languages.map(locale => translationCellState(page.languages[locale])));
-    // The same figure the Overview shows for the same status.
     const summary = readinessSummary(live.status ?? data?.status, pages, languages);
     const unconfirmed = live.unconfirmed || summary.unconfirmed;
     // Before any count is confirmed, a failed refresh says nothing about readiness.
     const percent = summary.percent;
     const finished = indexedPages.length > 0 && cells.every(state => state === 'translated' || state === 'failed');
-    const fillRunning = (live.status?.fill ?? null) !== null;
+    const fillRunning = live.status?.fill?.running;
 
     // The finish moment is stored once, so a later visit shows the run's own
     // duration and not the time since the languages were saved.
@@ -191,8 +190,8 @@ export const TranslationProgressTable = ({ languages: chosen, action = null }: {
                     <strong>{__('You can finish setup now.', 'translate')}</strong>
                     {' '}
                     {finished
-                        ? __('The Indexing tab on the Dashboard lists every page and its translations.', 'translate')
-                        : __('The Indexing tab on the Dashboard shows progress for every page. Translation time depends on how much content your site has.', 'translate')}
+                        ? __('The Indexing tab on the Dashboard lists pages as they are read.', 'translate')
+                        : __('The Indexing tab on the Dashboard shows progress as pages are read. Translation time depends on how much content your site has.', 'translate')}
                 </p>
                 {action && <div className='shrink-0 self-center'>{action}</div>}
             </div>

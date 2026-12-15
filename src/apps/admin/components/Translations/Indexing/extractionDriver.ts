@@ -158,7 +158,7 @@ export type IndexStatus = {
     pins: PinnedObject[];
     /** Set by the live readiness hook when its last refresh failed; the counts are the last confirmed ones. */
     unconfirmed?: boolean;
-    fill?: { pages: number; ready: Record<string, number> } | null;
+    fill?: { pages: number; ready: Record<string, number>; running: boolean } | null;
 };
 
 export const setPins = async (objectIds: string[]): Promise<{ pins: PinnedObject[] }> =>

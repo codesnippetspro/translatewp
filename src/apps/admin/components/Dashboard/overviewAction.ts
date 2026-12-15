@@ -49,7 +49,7 @@ export type OverviewActionInput = {
     staleCount: number;
     lexiconRefresh?: string | null;
     firstPassDone: boolean;
-    fill?: { ready: number; total: number }[];
+    fill?: { running: boolean; rows: { ready: number; total: number }[] };
     languages: OverviewLanguageStatus[];
 };
 
@@ -126,13 +126,16 @@ export function resolveOverviewAction(input: OverviewActionInput): OverviewActio
         };
     }
 
+    const inFlight = input.languages.filter(language => language.total > 0 && !language.readyComplete);
     if (input.firstPassDone && input.fill) {
-        const ready = sum(input.fill, language => language.ready);
-        const total = sum(input.fill, language => language.total);
-        if (ready < total) return { kind: 'fillingSite', ready, total };
+        const ready = sum(input.fill.rows, language => language.ready);
+        const total = sum(input.fill.rows, language => language.total);
+        if (ready < total) {
+            if (input.fill.running) return { kind: 'fillingSite', ready, total };
+            if (inFlight.length > 0) return { kind: 'translating', count: total - ready };
+        }
     }
 
-    const inFlight = input.languages.filter(language => language.total > 0 && !language.readyComplete);
     if (inFlight.length > 0) {
         if (!input.firstPassDone) {
             return { kind: 'readiness' };
