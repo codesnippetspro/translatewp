@@ -36,7 +36,7 @@ jest.mock('@/shared/components/drawer', () => ({
 }));
 
 jest.mock('@/shared/components/form/multiselect', () => ({
-    Multiselect: () => null,
+    Multiselect: ({ value }: { value: string[] }) => <div data-multiselect-value>{value.join(',')}</div>,
 }));
 
 import { AddLexiconDrawer } from '@/apps/admin/components/Lexicon/AddLexiconDrawer';
@@ -113,5 +113,36 @@ describe('AddLexiconDrawer', () =>
             'Filter categories',
             'No categories available',
         ]));
+    });
+});
+
+describe('AddLexiconDrawer languages', () =>
+{
+    const LOCALES = ['de', 'fr', 'it', 'es', 'nl', 'pl', 'sv', 'da', 'fi', 'cs', 'lv', 'el', 'pt'];
+    const original = mockSettingsState.settings['languages.list'];
+    afterEach(() => { mockSettingsState.settings['languages.list'] = original; });
+
+    it('a few languages stay a grid of checkboxes, All translations first', async () =>
+    {
+        mockSettingsState.settings['languages.list'] = [{ locale: 'de', active: true }, { locale: 'fr', active: true }];
+        const element = await renderDrawer();
+        expect(element.querySelector('[data-lexicon-languages-picker]')).toBeNull();
+        const labels = Array.from(element.querySelectorAll('label')).map(label => label.textContent);
+        expect(labels.slice(labels.indexOf('All translations'), labels.indexOf('All translations') + 3)).toEqual(['All translations', 'German', 'French']);
+    });
+
+    it('many languages become a searchable list with All translations and a count of the chosen', async () =>
+    {
+        mockSettingsState.settings['languages.list'] = LOCALES.map(locale => ({ locale, active: true }));
+        const element = await renderDrawer();
+        const picker = element.querySelector('[data-lexicon-languages-picker]') as HTMLElement;
+        expect(picker.textContent).toContain('13 of 13 languages chosen');
+        expect(picker.querySelector('[data-multiselect-value]')?.textContent).toBe(LOCALES.join(','));
+
+        const all = picker.querySelector('input[type="checkbox"]') as HTMLInputElement;
+        await act(async () => { all.click(); });
+        expect(picker.textContent).toContain('0 of 13 languages chosen');
+        await act(async () => { all.click(); });
+        expect(picker.textContent).toContain('13 of 13 languages chosen');
     });
 });

@@ -14,7 +14,7 @@ import { useAdminSettingsStore, type TranslationsSettings as TranslationsSetting
 import { getWordPressPostTypesQueryOptions, getWordPressCategoriesQueryOptions } from '@/shared/query-options/wordpress';
 import { Multiselect } from '@/shared/components/form/multiselect';
 import { formatNumber } from '@/shared/lib/formatNumber';
-import { CheckboxGrid } from "@/shared/components/form/checkboxGrid";
+import { CheckboxGrid, CHECKBOX_GRID_LIMIT } from "@/shared/components/form/checkboxGrid";
 import { ManagedByNetwork } from "@/shared/components/managedByNetwork";
 import { ProMarker } from '@/shared/components/pro/ProMarker';
 import { ProLock } from '@/shared/components/pro/ProLock';
@@ -23,7 +23,6 @@ import { WhoCanManage } from '@/apps/admin/components/Translations/Settings/WhoC
 import { managerCan } from '@/shared/lib/access';
 import { nameList } from '@/shared/lib/nameList';
 
-const CATEGORY_GRID_LIMIT = 12;
 
 const ToggleLabel = ({ title, description }: { title: string; description: string }) => (
     <div className='flex flex-col gap-1'>
@@ -124,7 +123,7 @@ export const TranslationsSettings = () =>
             {!settings.translate_all_content && (
                 <>
                     <CheckboxGrid label={__('Post types to exclude', 'translate')} options={postTypes ?? []} selected={settings.post_types} onChange={(value) => updateSetting('post_types', value as string[])} />
-                    {(categories?.length ?? 0) > CATEGORY_GRID_LIMIT ? (
+                    {(categories?.length ?? 0) > CHECKBOX_GRID_LIMIT ? (
                         <div className="flex flex-col gap-4">
                             <span className="text-sm font-bold text-translatewp-neutral">{__('Categories to exclude', 'translate')}</span>
                             <Multiselect

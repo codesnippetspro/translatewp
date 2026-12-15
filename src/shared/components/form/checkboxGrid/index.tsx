@@ -9,6 +9,9 @@ export interface CheckboxGridProps {
     onChange: (value: string[]) => void;
 }
 
+/** Past this many options a grid of checkboxes is replaced by a searchable list that shows what is chosen. */
+export const CHECKBOX_GRID_LIMIT = 12;
+
 export const CheckboxGrid = ({ label, options, selected, columns = 2, help, onChange }: CheckboxGridProps) =>
 {
     const handleChange = (value: string) => {
