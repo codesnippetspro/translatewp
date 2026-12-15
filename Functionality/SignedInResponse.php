@@ -22,6 +22,9 @@ class SignedInResponse {
 
 	private static ?bool $applies = null;
 
+	/** Part of the response already left the buffer, so its end is not the whole page. */
+	private bool $streamed = false;
+
 	/**
 	 * The response headers so far; headers_list() unless a test sets it.
 	 *
@@ -90,20 +93,26 @@ class SignedInResponse {
 
 	public function start(): void {
 		if ( self::is_active() ) {
+			$this->streamed = false;
 			ob_start( [ $this, 'filter' ] );
 		}
 	}
 
 	/**
-	 * The output handler. Only a whole HTML page handed over in one final call is
-	 * translated; anything flushed, cleaned or not a page passes as it came.
+	 * The output handler. Only a whole HTML page that reaches the end of the
+	 * buffer is translated: cleaned output is dropped, flushed output passes as
+	 * it came and leaves the rest untranslated, and so does anything not a page.
 	 */
 	public function filter( string $chunk, int $phase ): string {
 		if ( $phase & PHP_OUTPUT_HANDLER_CLEAN ) {
 			return '';
 		}
-		$whole = ( $phase & PHP_OUTPUT_HANDLER_START ) && ( $phase & PHP_OUTPUT_HANDLER_FINAL );
-		if ( ! $whole || ! self::is_document( $chunk ) || ! self::html_response() ) {
+		if ( ! ( $phase & PHP_OUTPUT_HANDLER_FINAL ) ) {
+			$this->streamed = true;
+
+			return $chunk;
+		}
+		if ( $this->streamed || ! self::is_document( $chunk ) || ! self::html_response() ) {
 			return $chunk;
 		}
 
