@@ -17,6 +17,7 @@ import { HeadTitleTranslator } from '@/shared/lib/translations/headTitle';
 import { HydrationStore } from '@/shared/lib/translations/hydrationStore';
 import { scheduleHydration } from '@/shared/lib/translations/hydrationScheduler';
 import { isPersonalPage } from '@/shared/lib/translations/personalPage';
+import { loadAddress } from '@/shared/lib/loadAddress';
 import { MissReportCoalescer } from '@/shared/lib/translations/MissReportCoalescer';
 import { TranslationSession } from '@/shared/lib/translations/TranslationSession';
 import { resolveFrontendSlot, updateFrontendPageState } from '@/shared/host/frontend';
@@ -175,6 +176,12 @@ export const TranslateWP = () =>
         const address = target.pathname + target.search + target.hash;
         if (address === window.location.pathname + window.location.search + window.location.hash)
         {
+            return;
+        }
+        // A page the site translated holds no originals to switch from; the new address is loaded instead.
+        if (window.TranslateWP.context.server_translated)
+        {
+            loadAddress(address);
             return;
         }
         if (history === 'push')

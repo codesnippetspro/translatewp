@@ -1,5 +1,7 @@
 import { useEffect, useState } from '@wordpress/element';
 
+import { loadAddress } from '@/shared/lib/loadAddress';
+
 // A signed-in administrator's edit mode for the public page. Outside it the
 // switcher is only a language control; inside it the floating switcher can be
 // dragged and the editor actions are offered. Visitors never enter it.
@@ -11,6 +13,14 @@ export const editMode = {
     set(next: boolean): void
     {
         if (editing === next) return;
+        // The editor needs the page as written; a page the site translated is loaded again untranslated.
+        if (next && window.TranslateWP?.context?.server_translated)
+        {
+            const url = new URL(window.location.href);
+            url.searchParams.set(EDIT_MODE_PARAM, '1');
+            loadAddress(url.toString());
+            return;
+        }
         editing = next;
         for (const listener of listeners) listener();
     },

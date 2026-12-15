@@ -99,21 +99,11 @@ class CrawlerResponse {
 	public function render( string $html ): string {
 		$html    = PageLinks::localize( $html );
 		$locale  = LanguageUrl::requested_locale();
-		$is_404  = function_exists( 'is_404' ) && is_404();
-		// A listing's queried object is a term or a post type, whose id is no post's.
-		$listing = ! $is_404 && RequestedPage::is_listing();
-		$post_id = $is_404 ? Indexer::NOT_FOUND_OBJECT_ID : ( $listing ? 0 : (int) get_queried_object_id() );
-		$source  = $is_404 ? home_url( '/' . Indexer::NOT_FOUND_PATH . '/' ) : RequestedPage::source_address();
+		[ 'post_id' => $post_id, 'source' => $source, 'listing' => $listing ] = self::requested_page();
 
 		$map = self::page_map( $post_id, $source, $locale, $listing );
 		if ( $map ) {
-			// Alt text and the description tags are Pro translations; a Terrestrial crawler page keeps them as written.
-			$pro        = ProEligibility::unlocks_pro_features();
-			$attributes = $pro
-				? PageTextTranslator::TRANSLATED_ATTRIBUTES
-				: array_values( array_diff( PageTextTranslator::TRANSLATED_ATTRIBUTES, [ 'alt' ] ) );
-			$meta       = $pro ? PageTextTranslator::TRANSLATED_META : [ 'og:title', 'twitter:title' ];
-			$translated = PageTextTranslator::translate( $html, $map, $attributes, $meta );
+			$translated = self::translate_page( $html, $map );
 			$rule  = self::coverage_rule( $translated );
 			$texts = $listing ? [] : static fn (): array => CrawlerTranslation::read_texts( $post_id, $translated['missing_texts'] );
 			$kept  = in_array( $rule, [ self::RULE_COMPLETE, self::RULE_TOLERATED ], true );
@@ -130,6 +120,35 @@ class CrawlerResponse {
 		}
 
 		return $this->original_page( $html, $source );
+	}
+
+	/**
+	 * The page being served: its post id, source address and whether it is a listing.
+	 *
+	 * @return array{post_id: int, source: string, listing: bool}
+	 */
+	public static function requested_page(): array {
+		$is_404 = function_exists( 'is_404' ) && is_404();
+		// A listing's queried object is a term or a post type, whose id is no post's.
+		$listing = ! $is_404 && RequestedPage::is_listing();
+
+		return [
+			'post_id' => $is_404 ? Indexer::NOT_FOUND_OBJECT_ID : ( $listing ? 0 : (int) get_queried_object_id() ),
+			'source'  => $is_404 ? home_url( '/' . Indexer::NOT_FOUND_PATH . '/' ) : RequestedPage::source_address(),
+			'listing' => $listing,
+		];
+	}
+
+	/** PageTextTranslator::translate() with the attributes and head tags the site's plan translates. */
+	public static function translate_page( string $html, array $map ): array {
+		// Alt text and the description tags are Pro translations; a Terrestrial page keeps them as written.
+		$pro        = ProEligibility::unlocks_pro_features();
+		$attributes = $pro
+			? PageTextTranslator::TRANSLATED_ATTRIBUTES
+			: array_values( array_diff( PageTextTranslator::TRANSLATED_ATTRIBUTES, [ 'alt' ] ) );
+		$meta       = $pro ? PageTextTranslator::TRANSLATED_META : [ 'og:title', 'twitter:title' ];
+
+		return PageTextTranslator::translate( $html, $map, $attributes, $meta );
 	}
 
 	/**

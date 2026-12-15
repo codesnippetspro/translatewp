@@ -1,4 +1,8 @@
+import { loadAddress } from '@/shared/lib/loadAddress';
+
 import { editMode, enterEditModeFromUrl, EDIT_MODE_PARAM } from '../editMode';
+
+jest.mock('@/shared/lib/loadAddress', () => ({ loadAddress: jest.fn() }));
 
 // Settings > Switcher links to the site with ?twp-edit=1 so an administrator
 // lands on the page already in edit mode.
@@ -39,5 +43,34 @@ describe('the edit mode link from Settings', () =>
         enterEditModeFromUrl(true);
 
         expect(editMode.get()).toBe(false);
+    });
+});
+
+describe('edit mode on a page the site translated', () =>
+{
+    afterEach(() =>
+    {
+        delete (window as { TranslateWP?: unknown }).TranslateWP;
+        jest.mocked(loadAddress).mockClear();
+        editMode.set(false);
+    });
+
+    it('loads the page again as written, with the edit parameter, instead of editing the translation', () =>
+    {
+        (window as { TranslateWP?: unknown }).TranslateWP = { context: { server_translated: true } };
+        window.history.replaceState(null, '', '/de/about/?keep=yes');
+        editMode.set(true);
+
+        expect(editMode.get()).toBe(false);
+        expect(loadAddress).toHaveBeenCalledWith('http://localhost/de/about/?keep=yes&twp-edit=1');
+    });
+
+    it('enters edit mode in place on a page the browser translates', () =>
+    {
+        (window as { TranslateWP?: unknown }).TranslateWP = { context: { server_translated: false } };
+        editMode.set(true);
+
+        expect(editMode.get()).toBe(true);
+        expect(loadAddress).not.toHaveBeenCalled();
     });
 });
