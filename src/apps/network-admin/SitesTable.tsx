@@ -1,5 +1,5 @@
 import { SelectControl } from '@wordpress/components';
-import { useState } from '@wordpress/element';
+import { useCallback, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { ArrowRight, CircleCheck } from 'lucide-react';
 
@@ -16,9 +16,10 @@ const byName = (a: NetworkSubsite, b: NetworkSubsite) => a.name.localeCompare(b.
 export const SitesTable = ({ subsites }: { subsites: NetworkSubsite[] }) =>
 {
     const [filter, setFilter] = useState<SiteFilter>('all');
+    const keep = useCallback((site: NetworkSubsite) => filter === 'all' || (filter === 'unconnected' ? !site.connected : !site.setupEnded), [filter]);
     const { shown, filters, pager } = useFullList({
         items: subsites,
-        keep: site => filter === 'all' || (filter === 'unconnected' ? !site.connected : !site.setupEnded),
+        keep,
         searchText: site => `${site.name} ${site.url}`,
         sorts: [
             { value: 'name', label: __('Name A–Z', 'translate'), compare: byName },

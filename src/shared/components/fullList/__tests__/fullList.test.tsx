@@ -63,6 +63,19 @@ test('a longer list sorts, finds and pages, and says when nothing matches', () =
 	expect(container.textContent).toContain('No matching items');
 });
 
+test('a list that shrinks under the page being read shows its last page instead of an empty one', () => {
+	act(() => root.render(<FullList items={items(25)} {...list} />));
+	const next = () => Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Next') as HTMLButtonElement;
+	act(() => next().click());
+	act(() => next().click());
+	expect(container.textContent).toContain('21–25 of 25');
+
+	act(() => root.render(<FullList items={items(14)} {...list} />));
+	expect(rows()).toHaveLength(4);
+	expect(container.textContent).toContain('11–14 of 14');
+	expect(next().disabled).toBe(true);
+});
+
 test('a preview shows the first items in their order and opens every item', () => {
 	act(() => root.render(
 		<Preview items={items(7)} count={4} rowKey={item => item.id} renderItem={item => item.name}
