@@ -276,7 +276,7 @@ describe('the Overview next action, resolved and rendered', () =>
         }));
         mockLanguages = [{ locale: 'en-us', slug: 'en', active: true, default: true }, ...['de', 'fr', 'it', 'es'].map(locale => ({ locale, slug: locale, active: true, default: false }))];
         container = await render();
-        expect(textOf(container)).toContain('Applying your change to 4 languages: 20 of 40 page translations');
+        expect(textOf(container)).toContain('Applying your change to German, French, Italian and 1 more: 20 of 40 page translations');
     });
 
     const linkTo = (container: HTMLElement, hash: string) =>

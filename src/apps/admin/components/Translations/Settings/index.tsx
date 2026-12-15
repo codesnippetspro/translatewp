@@ -137,7 +137,7 @@ export const TranslationsSettings = () =>
                             {categoryList?.complete === false && (
                                 <p className="m-0! text-sm text-translatewp-muted">
                                     {sprintf(
-                                        // translators: %s: number of categories listed.
+                                        /* translators: %s: number of categories listed. */
                                         __('Showing the first %s categories, A to Z. Categories after them cannot be chosen here.', 'translate'),
                                         formatNumber(categoryList.options.length)
                                     )}

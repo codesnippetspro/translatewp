@@ -418,12 +418,9 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                     <div className="flex flex-col gap-1" role="status">
                         <span className="text-sm font-semibold text-translatewp-neutral">
                             {sprintf(
-                                /* translators: 1: language names or a language count, 2: page translations done, 3: page translations in total. */
+                                /* translators: 1: language names, 2: page translations done, 3: page translations in total. */
                                 __('Applying your change to %1$s: %2$d of %3$d page translations', 'translate'),
-                                action.locales.length > 3
-                                    /* translators: %d: number of languages. */
-                                    ? sprintf(_n('%d language', '%d languages', action.locales.length, 'translate'), action.locales.length)
-                                    : action.locales.map(languageName).join(', '),
+                                nameList(action.locales.map(languageName)),
                                 action.done,
                                 action.total
                             )}
