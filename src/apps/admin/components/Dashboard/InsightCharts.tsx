@@ -2,6 +2,7 @@ import { __, sprintf } from '@wordpress/i18n';
 
 import type { DashboardMetrics } from '@/shared/api/admin';
 import { Card } from '@/shared/components/adminSurface';
+import { formatNumber } from '@/shared/lib/formatNumber';
 
 const FULL_PERCENT = 100;
 const CHART_WIDTH = 600;
@@ -9,7 +10,6 @@ const CHART_HEIGHT = 160;
 const CHART_PADDING = 12;
 const HISTORY_LIMIT = 14;
 
-export const formatMetric = (value: number) => new Intl.NumberFormat().format(value);
 
 export const InsightGauge = ({ value, label }: { value: number; label: string }) => {
 	const percent = Math.max(0, Math.min(FULL_PERCENT, value));
@@ -87,7 +87,7 @@ export const UsageHistory = ({ data }: { data: DashboardMetrics }) => {
 									<span>{sprintf(
 										// translators: 1: minimum chart scale value, 2: maximum chart scale value.
 										__('Chart runs from %1$s to %2$s', 'translate'),
-										formatMetric(minimum), formatMetric(maximum)
+										formatNumber(minimum), formatNumber(maximum)
 									)}</span>
 								</div>
 								<svg viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`} aria-hidden="true"
@@ -134,7 +134,7 @@ export const UsageHistory = ({ data }: { data: DashboardMetrics }) => {
 										<tbody>{points.map((point, index) => (
 											<tr key={index}>
 												<th scope="row" className="text-start font-normal">{point.period}</th>
-												<td className="text-end">{formatMetric(point[chart.key])}</td>
+												<td className="text-end">{formatNumber(point[chart.key])}</td>
 											</tr>
 										))}</tbody>
 									</table>
