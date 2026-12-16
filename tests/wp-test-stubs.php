@@ -1392,18 +1392,22 @@ function get_posts( array $args = [] ) {
 		return $objects;
 	}
 
-	if ( 'twp_index_item' === $post_type ) {
+	if ( 'twp_index_item' === $post_type || isset( $args['post__in'] ) || isset( $args['has_password'] ) || isset( $args['meta_query'] ) ) {
 		$inserted = $GLOBALS[ wp_test_blog_store( 'wp_test_inserted_posts' ) ] ?? [];
+		if ( isset( $args['post__in'] ) ) {
+			$ids = array_values( array_intersect( $ids, $args['post__in'] ) );
+		}
 		if ( isset( $args['translatewp_after_id'] ) ) {
 			$ids = array_values( array_filter( $ids, static fn ( int $post_id ): bool => $post_id > (int) $args['translatewp_after_id'] ) );
 		}
 		$ids      = array_values(
 			array_filter(
 				$ids,
-				static function ( int $post_id ) use ( $inserted ): bool {
+				static function ( int $post_id ) use ( $inserted, $post_type, $args ): bool {
 					foreach ( $inserted as $post ) {
 						if ( (int) $post['ID'] === $post_id ) {
-							return 'twp_index_item' === (string) ( $post['post_type'] ?? '' );
+							return $post_type === (string) ( $post['post_type'] ?? 'post' )
+								&& ( ! isset( $args['has_password'] ) || $args['has_password'] === ( '' !== (string) ( $post['post_password'] ?? '' ) ) );
 						}
 					}
 
@@ -1450,7 +1454,9 @@ function get_posts( array $args = [] ) {
 
 		$meta_query = (array) ( $args['meta_query'] ?? [] );
 		if ( $meta_query ) {
-			$GLOBALS['wp_test_queue_meta_queries'] = (int) ( $GLOBALS['wp_test_queue_meta_queries'] ?? 0 ) + 1;
+			if ( 'twp_index_item' === $post_type ) {
+				$GLOBALS['wp_test_queue_meta_queries'] = (int) ( $GLOBALS['wp_test_queue_meta_queries'] ?? 0 ) + 1;
+			}
 			$ids = array_values(
 				array_filter(
 					$ids,

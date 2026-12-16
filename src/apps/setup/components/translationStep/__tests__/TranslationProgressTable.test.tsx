@@ -132,7 +132,7 @@ describe('TranslationProgressTable', () =>
         const callout = container.querySelector('[data-finish-callout]');
 
         expect(callout?.getAttribute('role')).toBe('note');
-        expect(callout?.textContent).toContain('You can finish setup now. The Indexing tab on the Dashboard shows progress for every page.');
+        expect(callout?.textContent).toContain('You can finish setup now. The Indexing tab on the Dashboard shows progress as pages are read.');
         expect(callout?.textContent).toContain('Translation time depends on how much content your site has.');
     });
 
@@ -173,6 +173,20 @@ describe('TranslationProgressTable', () =>
 
         expect(container.textContent).toContain('Your translations are ready');
         expect(container.querySelector('[data-translation-percent]')?.textContent).toBe('100%');
+    });
+
+    it.each([true, false])('distinguishes setup completion from background work, running: %s', async running =>
+    {
+        const data = response(true);
+        data.pages.pages[1].languages.fr = row('indexed', 'done');
+        const status = { ...data.status, fill: { pages: 33, running, ready: { de: 2, fr: 1 } } };
+        const container = await renderTable({ ...data, status });
+
+        expect(container.querySelector('[data-translation-percent]')?.textContent).toBe('100%');
+        expect(container.querySelector('h3')?.textContent).toBe(running ? 'Your main pages are translated' : 'Your translations are ready');
+        expect(container.querySelector('[data-fill-follows]')?.textContent).toBe(running
+            ? 'The rest of your site is translated in the background. You can leave this page.' : undefined);
+        expect(container.textContent).toContain('The Indexing tab on the Dashboard lists pages as they are read.');
     });
 
     it('reaches 100% when the only pages left over failed', async () =>

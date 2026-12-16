@@ -2006,6 +2006,7 @@ class Indexer {
 			'scheduledTasksLate' => $this->scheduled_tasks_late( $counts ),
 			'lastRun'            => $this->last_drain_run(),
 			'failed'             => $this->failed_items_for_status(),
+			'fill'               => FillCursor::coverage( $this->queue, $rows ),
 		];
 	}
 

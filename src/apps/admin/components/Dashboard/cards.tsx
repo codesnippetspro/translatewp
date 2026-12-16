@@ -11,6 +11,7 @@ import type { Language } from '@/shared/components/languageTable';
 import { Card, Section } from '@/shared/components/adminSurface';
 import { Preview, PREVIEW_COUNT } from '@/shared/components/fullList';
 import { ManagedByNetwork } from '@/shared/components/managedByNetwork';
+import { siteProgress } from '@/apps/admin/components/Dashboard/siteProgress';
 
 const nameOf = (locale: string) => getLanguageNameFromLocale(locale, true) || getLanguageNameFromLocale(locale) || locale;
 
@@ -180,8 +181,8 @@ export const IndexingSummary = ({ liveStatus }: { liveStatus?: IndexStatus }) =>
         return () => { cancelled = true; };
     }, []);
 
-    const rows = Object.entries(status?.languages ?? {})
-        .map(([locale, row]) => ({ locale, name: nameOf(locale), ready: row.ready ?? 0, total: row.readyTotal ?? row.total, dead: row.dead }))
+    const rows = siteProgress(status)
+        .map(row => ({ ...row, name: nameOf(row.locale), dead: status?.languages[row.locale]?.dead ?? 0 }))
         .sort(indexingOrder);
 
     return (
