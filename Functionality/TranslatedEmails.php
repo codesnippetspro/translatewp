@@ -47,7 +47,6 @@ class TranslatedEmails {
 	public const RELEASE_LIMIT    = 200;
 	public const RELEASE_SECONDS  = 5;
 
-	private const CHOICE_COOKIE = 'translatewp_last_choice';
 
 	/**
 	 * Looks texts up: fn( string[] $texts, string $locale ): array|\WP_Error.
@@ -137,16 +136,10 @@ class TranslatedEmails {
 
 	/**
 	 * The translation language of the visitor behind this request, '' for the
-	 * site's language: the language folder of the address, or else the
-	 * language they last chose (the checkout's own calls carry no folder).
+	 * site's language (LanguageUrl::visitor_locale), when it is one the site translates into.
 	 */
 	public function visitor_locale(): string {
-		$locale = LanguageUrl::requested_locale();
-		if ( '' === $locale && isset( $_COOKIE[ self::CHOICE_COOKIE ] ) ) {
-			$locale = sanitize_text_field( wp_unslash( $_COOKIE[ self::CHOICE_COOKIE ] ) );
-		}
-
-		return $this->translation_locale( $locale );
+		return $this->translation_locale( LanguageUrl::visitor_locale() );
 	}
 
 	/**

@@ -45,6 +45,10 @@ $queue->enqueue_push(
 	]
 );
 for ( $attempt = 0; $attempt < IndexQueue::MAX_ATTEMPTS; $attempt++ ) {
+	// A failed push waits before its next try; the wait is over before each attempt here.
+	foreach ( get_posts( [ 'post_type' => IndexQueue::POST_TYPE, 'post_status' => 'private', 'posts_per_page' => -1, 'fields' => 'ids' ] ) as $waiting ) {
+		delete_post_meta( (int) $waiting, '_twp_held_until' );
+	}
 	$claimed = $queue->claim_batch( IndexQueue::STAGE_PUSH, 10 );
 	assert_true( 1 === count( $claimed ), 'The push row must be claimable on attempt ' . ( $attempt + 1 ) );
 	$queue->fail( (int) $claimed[0]['id'], 'rate_limited' );

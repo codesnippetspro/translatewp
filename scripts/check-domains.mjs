@@ -1,16 +1,17 @@
 import { spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { readDenyList } from './deny-list.mjs';
 
 const args = process.argv.slice(2);
 const shipped = args.includes('--shipped');
 const rootIndex = args.indexOf('--root');
 const root = resolve(rootIndex < 0 ? '.' : args[rootIndex + 1]);
-const host = (prefix, suffix) => `${prefix ? `${prefix}.` : ''}translatewp.${suffix}`;
-const allowed = new Set([
-    ...['', 'www', 'app', 'api', 'admin', 'analytics'].map(prefix => host(prefix, 'ai')),
-    ...shipped || args.includes('--public') ? [] : ['', 'app', 'api', 'admin'].map(prefix => host(prefix, 'zip')),
-]);
+const denyIndex = args.indexOf('--deny-file');
+const denyFile = denyIndex < 0 ? '' : args[denyIndex + 1];
+if (denyIndex >= 0 && (!denyFile || denyFile.startsWith('--'))) throw new Error('--deny-file needs a file');
+const denied = readDenyList(denyFile);
+const allowed = new Set(['', 'www', 'app', 'api', 'admin', 'analytics'].map(prefix => `${prefix ? `${prefix}.` : ''}translatewp.ai`));
 const fileExtensions = new Set(['php', 'js', 'css', 'json', 'tsx', 'ts', 'pot', 'asset']);
 const codeSymbol = /^(?:(?:window|globalThis|self)\.(?:TranslateWP|translatewp)\.(?:host|frontend|options|context|settingsUrl|canManage|can|languages|inUse|status)(?:\.[a-zA-Z0-9_]+)*|TranslateWP\.(?:options|context|frontend|settingsUrl|canManage|can)(?:\.[a-zA-Z0-9_]+)*|translatewp\.(?:(?:frontend\.)?slot(?:\.[a-zA-Z0-9-]+)*|frontend\.slotsChanged|admin\.pricingScheduler|languages|inUse|status))$/;
 const normalize = text => text.replace(/\0/g, '').replace(/\\u([a-f0-9]{4})|\\x([a-f0-9]{2})/gi, (_, unicode, hex) => String.fromCharCode(parseInt(unicode || hex, 16)))
@@ -37,8 +38,8 @@ for (const file of files) {
     const bytes = readFileSync(path);
     const text = normalize(bytes.toString('utf8'));
     text.split('\n').forEach((line, index) => {
-        if (shipped && /\.(?:up\.railway\.app|trycloudflare\.com|ngrok(?:-free)?\.(?:app|io))\b/i.test(line)) {
-            console.error(`${file}:${index + 1}: internal service host in customer package`);
+        if (denied.patterns.some(pattern => pattern.test(line)) || denied.literals.some(value => line.includes(value))) {
+            console.error(`${file}:${index + 1}: denied host`);
             failures += 1;
         }
         for (const match of line.matchAll(pattern)) {

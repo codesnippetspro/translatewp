@@ -14,6 +14,7 @@ import { useAdminSettingsStore } from '@/apps/admin/stores/settingsStore';
 export const LanguagesSetup = () =>
 {
     const languages = useAdminSettingsStore(state => state.settings['languages.list']);
+    const savedLanguages = useAdminSettingsStore(state => state.persistedSettings['languages.list']);
     const setSetting = useAdminSettingsStore(state => state.setSetting);
     const isLoading = useAdminSettingsStore(state => state.isLoading);
 
@@ -202,6 +203,7 @@ export const LanguagesSetup = () =>
                         onEditLanguage={handleEditLanguage}
                         onDeleteLanguage={handleDeleteLanguage}
                         onAddLanguage={handleAddLanguage}
+                        saved={savedLanguages}
                     />
                 )}
             </section>

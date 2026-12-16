@@ -34,8 +34,8 @@ describe('ScheduledTasksLateNotice', () =>
     {
         render(<ScheduledTasksLateNotice late={true} onSyncNow={() => {}} isSyncing={false} />);
 
-        expect(container.textContent).toContain('Scheduled tasks are running late');
-        expect(container.textContent).toContain('indexed as pages are viewed');
+        expect(container.textContent).toContain('not running its scheduled tasks on time');
+        expect(container.textContent).toContain('Ask your web host');
 
         const syncNow = Array.from(container.querySelectorAll('button'))
             .find(button => button.textContent?.trim() === 'Sync now');

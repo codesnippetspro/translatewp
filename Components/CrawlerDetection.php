@@ -43,7 +43,11 @@ class CrawlerDetection {
 		return (bool) apply_filters( 'translatewp_is_crawler', $is_crawler, $user_agent );
 	}
 
+	/** A signed-in person is never taken for a crawler, whatever the browser says. */
 	public static function is_crawler_request(): bool {
+		if ( is_user_logged_in() ) {
+			return false;
+		}
 		$user_agent = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
 
 		return self::is_crawler( $user_agent );

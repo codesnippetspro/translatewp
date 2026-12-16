@@ -1,6 +1,6 @@
 import { switchRollbackTarget, type SwitchOutcome } from '@/apps/translatewp/switchRollback';
 import { applyDocumentLanguage } from '@/shared/lib/languages/textDirection';
-import { localizeUrl, requestedLocaleOfPath } from '@/shared/lib/languages/languageUrl';
+import { localizeCurrentUrl, localizeUrl, requestedLocaleOfPath } from '@/shared/lib/languages/languageUrl';
 import { createPortal, lazy, Suspense, useEffect, useMemo, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
@@ -16,6 +16,8 @@ import { CacheFirstTranslator } from '@/shared/lib/translations/CacheFirstTransl
 import { HeadTitleTranslator } from '@/shared/lib/translations/headTitle';
 import { HydrationStore } from '@/shared/lib/translations/hydrationStore';
 import { scheduleHydration } from '@/shared/lib/translations/hydrationScheduler';
+import { isPersonalPage } from '@/shared/lib/translations/personalPage';
+import { loadAddress } from '@/shared/lib/loadAddress';
 import { MissReportCoalescer } from '@/shared/lib/translations/MissReportCoalescer';
 import { TranslationSession } from '@/shared/lib/translations/TranslationSession';
 import { resolveFrontendSlot, updateFrontendPageState } from '@/shared/host/frontend';
@@ -23,6 +25,8 @@ import { addAction, removeAction } from '@wordpress/hooks';
 import type { AppliedSegment } from '@/shared/lib/translations/segmentRegistry';
 import { effectivePlacement, livePlacement, mountPlacement, resolvePlacementTarget, unmountPlacement } from '@/apps/translatewp/inlinePlacement';
 import { AdminChunkBoundary, diagnoseSwitcher, warnSwitcherHidden } from '@/apps/translatewp/switcherDiagnostic';
+import { pageOverflow, placementCollides } from '@/apps/translatewp/placementCollision';
+import { SWITCHER_MOBILE_WIDTH } from '@/shared/lib/switcherPosition';
 import { managerCan, opensEditMode } from '@/apps/translatewp/managerAccess';
 import { reportServiceBlocked } from '@/shared/api/wordpress';
 import { watchServiceBlock } from '@/shared/lib/translations/serviceBlock';
@@ -168,10 +172,16 @@ export const TranslateWP = () =>
     // Back never lands on an address that moves the visitor forward again.
     function setLanguageAddress(locale: string | null, history: 'push' | 'replace'): void
     {
-        const target = new URL(localizeUrl(window.location.href, locale ?? defaultLocale, languages, window.TranslateWP.context.home_url));
+        const target = new URL(localizeCurrentUrl(window.location.href, locale ?? defaultLocale, languages, window.TranslateWP.context.home_url, window.TranslateWP.context.alternates));
         const address = target.pathname + target.search + target.hash;
         if (address === window.location.pathname + window.location.search + window.location.hash)
         {
+            return;
+        }
+        // The site translates this person's pages, so the new address is loaded instead of switching in place.
+        if (window.TranslateWP.context.server_translates)
+        {
+            loadAddress(address, history === 'replace');
             return;
         }
         if (history === 'push')
@@ -461,7 +471,7 @@ export const TranslateWP = () =>
 
     useEffect(() =>
     {
-        if (!languages.length)
+        if (!languages.length || isPersonalPage())
         {
             return;
         }
@@ -528,6 +538,8 @@ export const TranslateWP = () =>
     // switcher at all.
     const [placedHost, setPlacedHost] = useState<HTMLElement | null>(null);
     const [anchorMissing, setAnchorMissing] = useState(false);
+    const [remount, setRemount] = useState(0);
+    const overflowBefore = useRef(0);
     // A placement the Pro editor just saved moves the switcher at once.
     const [placementVersion, setPlacementVersion] = useState(livePlacement.version());
     useEffect(() => livePlacement.subscribe(() => setPlacementVersion(livePlacement.version())), []);
@@ -545,7 +557,7 @@ export const TranslateWP = () =>
             if (placement && !live)
             {
                 setAnchorMissing(true);
-                void fetch(`${window.TranslateWP.context.translation_base_url}/anchor-missing`, {
+                if (!isPersonalPage()) void fetch(`${window.TranslateWP.context.translation_base_url}/anchor-missing`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     keepalive: true,
@@ -558,6 +570,7 @@ export const TranslateWP = () =>
         host.className = 'translatewp-no-translate twp-placed';
         host.setAttribute('data-twp-switcher', '');
         host.setAttribute('data-twp-placed', placement?.kind === 'zone' ? placement.zone : (placement?.position ?? 'anchor'));
+        overflowBefore.current = pageOverflow();
         mountPlacement(target, host);
         setPlacedHost(host);
         return () =>
@@ -567,8 +580,48 @@ export const TranslateWP = () =>
         };
     // Runs on load and again for each placement the editor applies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [placementVersion]);
+    }, [placementVersion, remount]);
     const hideFloating = anchorMissing && (switcher?.anchor_fallback ?? 'floating') === 'none';
+
+    // On a phone or tablet width a placed switcher that lands on its neighbours,
+    // or widens the page, is taken out again and the floating one shows; a wide
+    // screen puts the placement back.
+    const [crowded, setCrowded] = useState(false);
+    const crowdedRef = useRef(false);
+    useEffect(() =>
+    {
+        crowdedRef.current = false;
+        setCrowded(false);
+        if (!placedHost) return;
+        let timer = 0;
+        const check = (): void =>
+        {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() =>
+            {
+                if (window.innerWidth > SWITCHER_MOBILE_WIDTH)
+                {
+                    if (!crowdedRef.current) return;
+                    crowdedRef.current = false;
+                    setCrowded(false);
+                    setRemount(count => count + 1);
+                }
+                else if (!crowdedRef.current && placementCollides(placedHost, overflowBefore.current))
+                {
+                    crowdedRef.current = true;
+                    unmountPlacement(placedHost);
+                    setCrowded(true);
+                }
+            }, 250);
+        };
+        check();
+        window.addEventListener('resize', check);
+        return () =>
+        {
+            window.clearTimeout(timer);
+            window.removeEventListener('resize', check);
+        };
+    }, [placedHost]);
 
     useEffect(() => () =>
     {
@@ -606,7 +659,7 @@ export const TranslateWP = () =>
 
     const placeholders = switcherHosts()
         .filter(placeholder => placeholder !== placedHost);
-    if (placedHost) placeholders.push(placedHost);
+    if (placedHost && !crowded) placeholders.push(placedHost);
     const FrontendEditor = managerCan().edit ? resolveFrontendSlot('frontendEditor') : null;
 
     const viewProps: SwitcherViewProps = {

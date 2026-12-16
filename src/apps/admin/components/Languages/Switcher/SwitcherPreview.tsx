@@ -4,7 +4,7 @@ import { useState } from '@wordpress/element';
 import { SwitcherView } from '@/apps/translatewp/SwitcherView';
 import type { LanguageItem, PublicSwitcherSettings } from '@/apps/translatewp/types';
 import { useAdminSettingsStore } from '@/apps/admin/stores/settingsStore';
-import { renderedSwitcherType } from '@/apps/admin/components/Languages/Switcher/renderedType';
+import { renderedSwitcherType, sitePlacedInPage } from '@/apps/admin/components/Languages/Switcher/renderedType';
 
 const BUSY_BACKGROUND = [
     'radial-gradient(circle at 18% 30%, rgba(250, 204, 21, 0.85) 0 14%, transparent 15%)',
@@ -23,7 +23,7 @@ const FALLBACK_LANGUAGES: LanguageItem[] = [{ locale: 'en_US', slug: 'en', activ
 export const SwitcherPreview = ({ previewLoading = false }: { previewLoading?: boolean } = {}) =>
 {
     const stored = useAdminSettingsStore(state => state.settings['languages.switcher']);
-    const switcher = { ...stored, type: renderedSwitcherType(stored.type) };
+    const switcher = { ...stored, type: sitePlacedInPage(stored) ? 'dropdown' as const : renderedSwitcherType(stored.type) };
     const list = useAdminSettingsStore(state => state.settings['languages.list']);
     const [isOpen, setIsOpen] = useState(false);
 

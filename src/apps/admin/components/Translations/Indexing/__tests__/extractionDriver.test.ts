@@ -15,7 +15,6 @@ import { TranslationCacheClient } from '@/shared/lib/translations/TranslationCac
 import type { TranslateWPAiSettings } from '@/shared/types';
 import golden from '../../../../../../../tests/fixtures/translation-fingerprint-golden.json';
 import {
-    activeLanguageLocales,
     defaultLocale,
     extractFailedPageAgain,
     searchContent,
@@ -24,7 +23,8 @@ import {
     extractRowItems,
     readAdminExtractionConfig,
     runExtractionLoop,
-    runIndexSite,
+    runReadSite,
+    runReadSiteAgain,
     type ExtractRow,
     type IndexPhase,
     type IndexPushItem,
@@ -343,6 +343,34 @@ describe('extractRowItems', () =>
         const items = await extractRowItems(ROW);
         expect(items.map(item => item.markerPayload).join('')).toContain('Protected content');
         expect(fetchMock).toHaveBeenNthCalledWith(2, ROW.url, expect.objectContaining({ credentials: 'same-origin' }));
+    });
+
+    it.each([401, 403])('never reads a shop page with the session when the public page returns %s', async status => {
+        const fetchMock = jest.fn().mockResolvedValue({ ok: false, status });
+        globalThis.fetch = fetchMock as unknown as typeof fetch;
+        await expect(extractRowItems({ ...ROW, anonymousOnly: true })).rejects.toThrow(`page_fetch_${status}`);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock).toHaveBeenCalledWith(ROW.url, expect.objectContaining({ credentials: 'omit' }));
+    });
+
+    it('reads a shop page past every cache, and leaves other pages to the browser cache', async () =>
+    {
+        const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200, text: async () => '<html><body><p>Your cart is empty</p></body></html>' });
+        globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+        await extractRowItems({ ...ROW, anonymousOnly: true });
+        await extractRowItems(ROW);
+
+        expect(fetchMock).toHaveBeenNthCalledWith(1, ROW.url, expect.objectContaining({ credentials: 'omit', cache: 'no-store' }));
+        expect(fetchMock.mock.calls[1][1]).not.toHaveProperty('cache');
+    });
+
+    it('does not retry a shop page with the session after a network error either', async () =>
+    {
+        const fetchMock = jest.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+        globalThis.fetch = fetchMock as unknown as typeof fetch;
+        await expect(extractRowItems({ ...ROW, anonymousOnly: true })).rejects.toThrow('Failed to fetch');
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('reports a non-HTML response as page_not_html', async () =>
@@ -675,22 +703,6 @@ describe('extractFailedPageAgain', () =>
     });
 });
 
-describe('activeLanguageLocales', () =>
-{
-    it('returns every active locale in list order, source included, from the store', () =>
-    {
-        expect(activeLanguageLocales()).toEqual(['en', 'es']);
-    });
-
-    it('returns an empty list before any language is set up', () =>
-    {
-        installAdminShape([]);
-
-        expect(() => activeLanguageLocales()).not.toThrow();
-        expect(activeLanguageLocales()).toEqual([]);
-    });
-});
-
 describe('defaultLocale', () =>
 {
     it('reads the source locale from the settings store', () =>
@@ -716,207 +728,98 @@ describe('defaultLocale', () =>
     });
 });
 
-describe('runIndexSite', () =>
+describe('runReadSiteAgain', () =>
 {
-    const statusWith = (pendingExtract: number): IndexStatus => ({
-        languages: {
-            de: {
-                total: pendingExtract,
-                done: 0,
-                dead: 0,
-                pending_extract: pendingExtract,
-                pending_push: 0,
-                complete: false,
-                reported: false,
-            },
-        },
-        drainScheduled: true,
-        scheduledTasksLate: false,
-        lastRun: null,
-        failed: [],
-        pins: [],
-    });
-
-    const item: IndexPushItem = {
-        groupId: 'group-1',
-        markerPayload: '⟪item_0001⟫Hello',
-        contextKey: 'body>p',
-        contextKind: 'text-flow',
-        cache: { siteId: 'site-1', hash: 'hash-1' },
-    };
-
-    it('queues the index, extracts in this tab, then syncs, in that order', async () =>
+    it('reads and starts translating without waiting for the status', async () =>
     {
         const paths: string[] = [];
         let claimCall = 0;
-        apiFetchMock.mockImplementation(async (options: { path: string }) =>
+        apiFetchMock.mockImplementation((options: { path: string }) =>
         {
             paths.push(options.path);
-            if (options.path.endsWith('/enqueue')) return { enqueued: 2, status: statusWith(2) };
+            if (options.path.endsWith('/status')) return new Promise(() => undefined);
+            if (options.path.endsWith('/read-site')) return Promise.resolve({ queued: 1 });
             if (options.path.endsWith('/claim-extract'))
             {
                 claimCall++;
-                return {
-                    rows: claimCall === 1
-                        ? [
-                            { ...ROW, id: '1', url: 'https://example.com/shop/' },
-                            { ...ROW, id: '2', url: 'https://example.com/about/' },
-                        ]
-                        : [],
-                };
+                return Promise.resolve({ rows: claimCall === 1 ? [{ ...ROW, id: '1' }] : [] });
             }
-            if (options.path.endsWith('/submit-extract')) return { stored: true };
-            if (options.path.endsWith('/sync-now')) return { status: statusWith(0) };
-            throw new Error(`Unexpected apiFetch path: ${options.path}`);
+            if (options.path.endsWith('/submit-extract')) return Promise.resolve({ stored: true });
+            if (options.path.endsWith('/start-translation')) return Promise.resolve({ queued: 1 });
+            return Promise.reject(new Error(`Unexpected apiFetch path: ${options.path}`));
         });
 
         const phases: IndexPhase[] = [];
-        const statuses: IndexStatus[] = [];
         let total = -1;
-        let unit = '';
-        const extract = jest.fn().mockResolvedValue([item]);
-
-        const progress = await runIndexSite({
+        const progress = await runReadSiteAgain({
             shouldContinue: () => true,
-            onStatus: snapshot => statuses.push(snapshot),
-            onPhase: current => phases.push(current),
-            onProgress: () => {},
-            onTotal: (count, countUnit) => { total = count; unit = countUnit; },
-            extract,
-        });
-
-        expect(phases).toEqual(['fetching', 'translating', 'done']);
-        expect(total).toBe(2);
-        expect(unit).toBe('pages');
-        expect(progress).toEqual(expect.objectContaining({ processed: 2, failed: 0 }));
-        expect(extract).toHaveBeenCalledTimes(2);
-        expect(statuses).toHaveLength(2);
-
-        const order = (suffix: string) => paths.findIndex(path => path.endsWith(suffix));
-        expect(order('/enqueue')).toBeLessThan(order('/claim-extract'));
-        expect(order('/claim-extract')).toBeLessThan(order('/sync-now'));
-    });
-
-    it('stops extraction cleanly and still syncs what was extracted', async () =>
-    {
-        const paths: string[] = [];
-        let claimCall = 0;
-        apiFetchMock.mockImplementation(async (options: { path: string }) =>
-        {
-            paths.push(options.path);
-            if (options.path.endsWith('/enqueue')) return { enqueued: 2, status: statusWith(2) };
-            if (options.path.endsWith('/claim-extract'))
-            {
-                claimCall++;
-                return { rows: claimCall === 1 ? [{ ...ROW, id: '1' }, { ...ROW, id: '2' }] : [] };
-            }
-            if (options.path.endsWith('/submit-extract')) return { stored: true };
-            if (options.path.endsWith('/sync-now')) return { status: statusWith(0) };
-            throw new Error(`Unexpected apiFetch path: ${options.path}`);
-        });
-
-        let keepGoing = true;
-        const extract = jest.fn().mockImplementation(async () =>
-        {
-            keepGoing = false;
-            return [item];
-        });
-
-        const phases: IndexPhase[] = [];
-        const progress = await runIndexSite({
-            shouldContinue: () => keepGoing,
             onStatus: () => {},
             onPhase: current => phases.push(current),
             onProgress: () => {},
-            onTotal: () => {},
-            extract,
+            onTotal: count => { total = count; },
+            extract: jest.fn().mockResolvedValue([]),
         });
 
-        expect(extract).toHaveBeenCalledTimes(1);
-        expect(progress).toEqual(expect.objectContaining({ processed: 1, failed: 0 }));
-        expect(phases).toEqual(['fetching', 'translating', 'done']);
-        expect(paths.some(path => path.endsWith('/sync-now'))).toBe(true);
-    });
-
-    const statusWithLanguages = (pendingByLanguage: Record<string, number>): IndexStatus => ({
-        languages: Object.fromEntries(
-            Object.entries(pendingByLanguage).map(([language, pendingExtract]) => [
-                language,
-                {
-                    total: pendingExtract,
-                    done: 0,
-                    dead: 0,
-                    pending_extract: pendingExtract,
-                    pending_push: 0,
-                    complete: false,
-                    reported: false,
-                },
-            ])
-        ),
-        drainScheduled: true,
-        scheduledTasksLate: false,
-        lastRun: null,
-        failed: [],
-        pins: [],
-    });
-
-    it('collapses the pending count to distinct pages when every target language agrees', async () =>
-    {
-        apiFetchMock.mockImplementation(async (options: { path: string }) =>
-        {
-            if (options.path.endsWith('/enqueue'))
-            {
-                return { enqueued: 81, status: statusWithLanguages({ 'en-us': 27, de: 27, it: 27 }) };
-            }
-            if (options.path.endsWith('/claim-extract')) return { rows: [] };
-            if (options.path.endsWith('/sync-now')) return { status: statusWithLanguages({}) };
-            throw new Error(`Unexpected apiFetch path: ${options.path}`);
-        });
-
-        let total = -1;
-        let unit = '';
-
-        await runIndexSite({
-            shouldContinue: () => true,
-            onStatus: () => {},
-            onPhase: () => {},
-            onProgress: () => {},
-            onTotal: (count, countUnit) => { total = count; unit = countUnit; },
-        });
-
-        expect(total).toBe(27);
-        expect(unit).toBe('pages');
-    });
-
-    it('falls back to a row count when target languages disagree on what is pending', async () =>
-    {
-        apiFetchMock.mockImplementation(async (options: { path: string }) =>
-        {
-            if (options.path.endsWith('/enqueue'))
-            {
-                return { enqueued: 40, status: statusWithLanguages({ de: 27, it: 13 }) };
-            }
-            if (options.path.endsWith('/claim-extract')) return { rows: [] };
-            if (options.path.endsWith('/sync-now')) return { status: statusWithLanguages({}) };
-            throw new Error(`Unexpected apiFetch path: ${options.path}`);
-        });
-
-        let total = -1;
-        let unit = '';
-
-        await runIndexSite({
-            shouldContinue: () => true,
-            onStatus: () => {},
-            onPhase: () => {},
-            onProgress: () => {},
-            onTotal: (count, countUnit) => { total = count; unit = countUnit; },
-        });
-
-        expect(total).toBe(40);
-        expect(unit).toBe('rows');
+        expect(progress.processed).toBe(1);
+        expect(total).toBe(1);
+        expect(phases).toEqual(['fetching', 'done', 'translating', 'done']);
+        expect(paths.filter(path => path.endsWith('/start-translation'))).toHaveLength(1);
     });
 });
 
+describe('runReadSite status', () =>
+{
+    const routes = (status: () => Promise<unknown>): string[] =>
+    {
+        const paths: string[] = [];
+        apiFetchMock.mockImplementation((options: { path: string }) =>
+        {
+            paths.push(options.path);
+            if (options.path.endsWith('/status')) return status();
+            if (options.path.endsWith('/read-site')) return Promise.resolve({ queued: 3 });
+            if (options.path.endsWith('/claim-extract')) return Promise.resolve({ rows: [] });
+            return Promise.reject(new Error(`Unexpected apiFetch path: ${options.path}`));
+        });
+        return paths;
+    };
+
+    it('ignores a status that arrives after the run ended', async () =>
+    {
+        let answerStatus: (status: unknown) => void = () => undefined;
+        routes(() => new Promise(resolve => { answerStatus = resolve; }));
+        const statuses: unknown[] = [];
+        const totals: number[] = [];
+
+        await runReadSite({
+            shouldContinue: () => true,
+            onStatus: status => statuses.push(status),
+            onPhase: () => {},
+            onProgress: () => {},
+            onTotal: total => totals.push(total),
+        });
+        answerStatus({ read: { pages: 0, pending: 9, failed: 0, segments: 0 } });
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(statuses).toHaveLength(0);
+        expect(totals).toEqual([3]);
+    });
+
+    it('fetches no status when the caller polls it', async () =>
+    {
+        const paths = routes(() => Promise.resolve({}));
+
+        await runReadSite({
+            shouldContinue: () => true,
+            onStatus: () => {},
+            onPhase: () => {},
+            onProgress: () => {},
+            onTotal: () => {},
+            statusPolled: true,
+        });
+
+        expect(paths.filter(path => path.endsWith('/status'))).toHaveLength(0);
+    });
+});
 
 describe('identifier round trips', () =>
 {

@@ -5,19 +5,24 @@ import { __, sprintf } from '@wordpress/i18n';
 
 import { getStaleTranslations } from '@/shared/api/admin';
 import { applyLocalizerNowMutationOptions } from '@/shared/mutation-options/admin';
+import { lexiconRefreshQueryOptions } from '@/shared/lib/lexiconRefresh';
 import { getLanguageNameFromLocale } from '@/shared/lib/languages';
 import { ConfirmDialog } from '@/shared/components/confirmDialog';
 import { useConfirmDialog } from '@/shared/components/confirmDialog/useConfirmDialog';
 
 import { useAdminSettingsStore, type TranslationsSettings as TranslationsSettingsType } from '@/apps/admin/stores/settingsStore';
 import { getWordPressPostTypesQueryOptions, getWordPressCategoriesQueryOptions } from '@/shared/query-options/wordpress';
-import { CheckboxGrid } from "@/shared/components/form/checkboxGrid";
+import { Multiselect } from '@/shared/components/form/multiselect';
+import { formatNumber } from '@/shared/lib/formatNumber';
+import { CheckboxGrid, CHECKBOX_GRID_LIMIT } from "@/shared/components/form/checkboxGrid";
 import { ManagedByNetwork } from "@/shared/components/managedByNetwork";
 import { ProMarker } from '@/shared/components/pro/ProMarker';
 import { ProLock } from '@/shared/components/pro/ProLock';
 import { getProState, isProActive } from '@/shared/lib/pro/proState';
 import { WhoCanManage } from '@/apps/admin/components/Translations/Settings/WhoCanManage';
 import { managerCan } from '@/shared/lib/access';
+import { nameList } from '@/shared/lib/nameList';
+
 
 const ToggleLabel = ({ title, description }: { title: string; description: string }) => (
     <div className='flex flex-col gap-1'>
@@ -48,7 +53,8 @@ export const TranslationsSettings = () =>
     };
 
     const { data: postTypes } = useQuery(getWordPressPostTypesQueryOptions);
-    const { data: categories } = useQuery(getWordPressCategoriesQueryOptions);
+    const { data: categoryList } = useQuery(getWordPressCategoriesQueryOptions);
+    const categories = categoryList?.options;
 
     // The date, time and unit toggles are a version, not part of the
     // translation fingerprint. Saving them changes nothing until the pages
@@ -61,9 +67,10 @@ export const TranslationsSettings = () =>
         queryFn: getStaleTranslations,
         refetchInterval: 30000,
     });
-    const staleLocalizer = stale?.localizer ?? {};
+    const { data: refresh } = useQuery(lexiconRefreshQueryOptions());
+    const staleLocalizer = refresh?.engine === true ? {} : stale?.localizer ?? {};
     const stalePages = Object.values(staleLocalizer).reduce((sum, count) => sum + count, 0);
-    const staleLanguages = Object.keys(staleLocalizer).map(locale => getLanguageNameFromLocale(locale)).join(', ');
+    const staleLanguages = nameList(Object.keys(staleLocalizer).map(locale => getLanguageNameFromLocale(locale) || locale));
     const applyLocalizerMutation = useMutation({
         ...applyLocalizerNowMutationOptions(),
         onSuccess: async (result) => {
@@ -116,7 +123,29 @@ export const TranslationsSettings = () =>
             {!settings.translate_all_content && (
                 <>
                     <CheckboxGrid label={__('Post types to exclude', 'translate')} options={postTypes ?? []} selected={settings.post_types} onChange={(value) => updateSetting('post_types', value as string[])} />
-                    <CheckboxGrid label={__('Categories to exclude', 'translate')} options={categories ?? []} selected={settings.categories} onChange={(value) => updateSetting('categories', value as string[])} />
+                    {(categories?.length ?? 0) > CHECKBOX_GRID_LIMIT ? (
+                        <div className="flex flex-col gap-4">
+                            <span className="text-sm font-bold text-translatewp-neutral">{__('Categories to exclude', 'translate')}</span>
+                            <Multiselect
+                                options={categories ?? []}
+                                value={settings.categories}
+                                onChange={(value) => updateSetting('categories', value)}
+                                placeholder={__('Find a category', 'translate')}
+                                noOptionsText={__('No matching categories', 'translate')}
+                            />
+                            {categoryList?.complete === false && (
+                                <p className="m-0! text-sm text-translatewp-muted">
+                                    {sprintf(
+                                        /* translators: %s: number of categories listed. */
+                                        __('Showing the first %s categories, A to Z. Categories after them cannot be chosen here.', 'translate'),
+                                        formatNumber(categoryList.options.length)
+                                    )}
+                                </p>
+                            )}
+                        </div>
+                    ) : (
+                        <CheckboxGrid label={__('Categories to exclude', 'translate')} options={categories ?? []} selected={settings.categories} onChange={(value) => updateSetting('categories', value as string[])} />
+                    )}
                     <hr className="border-translatewp-border" />
                 </>
             )}

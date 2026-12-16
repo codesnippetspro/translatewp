@@ -6,6 +6,8 @@ use TranslateWP\Components\LanguageUrl;
 use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\Audience;
 use TranslateWP\Components\Options;
+use TranslateWP\Components\RequestedPage;
+use TranslateWP\Components\Serveability;
 use TranslateWP\Components\TextDirection;
 use TranslateWP\Components\TranslationUrl;
 
@@ -66,12 +68,17 @@ class SEO {
             return;
         }
 
+        $default_locale = $this->default_locale();
+        $withdrawn      = $this->withdrawn_locales( $languages, $default_locale );
         foreach ( $languages as $language ) {
             if ( ! is_array( $language ) || empty( $language['active'] ) || empty( $language['locale'] ) ) {
                 continue;
             }
 
             $locale = (string) $language['locale'];
+            if ( in_array( $locale, $withdrawn, true ) ) {
+                continue;
+            }
             printf(
                 '<link rel="alternate" hreflang="%s" href="%s" />' . "\n",
                 esc_attr( $this->hreflang( $locale ) ),
@@ -79,7 +86,6 @@ class SEO {
             );
         }
 
-        $default_locale = $this->default_locale();
         if ( '' !== $default_locale && ! empty( $seo['include_x_default'] ?? true ) ) {
             printf(
                 '<link rel="alternate" hreflang="x-default" href="%s" />' . "\n",
@@ -136,6 +142,22 @@ class SEO {
         }
     }
 
+    /** The translated languages a crawler would not be served on this page. */
+    private function withdrawn_locales( array $languages, string $default_locale ): array {
+        $post_id = get_queried_object_id();
+        if ( ! is_singular() || $post_id <= 0 ) {
+            return [];
+        }
+        $locales = [];
+        foreach ( $languages as $language ) {
+            if ( is_array( $language ) && ! empty( $language['active'] ) && ! empty( $language['locale'] ) && $default_locale !== (string) $language['locale'] ) {
+                $locales[] = (string) $language['locale'];
+            }
+        }
+
+        return Serveability::withdrawn( [ [ (string) get_post_type( $post_id ), $post_id, (string) get_post_field( 'post_modified_gmt', $post_id ) ] ], $locales )[ $post_id ] ?? [];
+    }
+
     private function is_supported_page(): bool {
         // A page left out of translation has no translated versions to point
         // at, and neither has a visitor the role restriction leaves out.
@@ -143,17 +165,11 @@ class SEO {
             return false;
         }
 
-        return is_singular() || is_front_page() || is_home();
+        return ! is_404() && ! is_search();
     }
 
     private function current_content_url(): string {
-        $post_id = get_queried_object_id();
-        if ( $post_id > 0 ) {
-            $permalink = get_permalink( $post_id );
-            return is_string( $permalink ) ? $permalink : '';
-        }
-
-        return home_url( '/' );
+        return RequestedPage::source_address();
     }
 
     private function hreflang( string $locale ): string {

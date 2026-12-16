@@ -157,17 +157,6 @@ class SwitcherPlacement {
 		return in_array( $value, self::ANCHOR_FALLBACKS, true ) ? $value : 'floating';
 	}
 
-	public static function save_anchor_fallback( string $value ): void {
-		$value = sanitize_key( $value );
-		if ( ! in_array( $value, self::ANCHOR_FALLBACKS, true ) ) {
-			return;
-		}
-		$switcher = Options::get( 'languages.switcher', [] );
-		$switcher = is_array( $switcher ) ? $switcher : [];
-		$switcher[ self::ANCHOR_FALLBACK_KEY ] = $value;
-		Options::update( 'languages.switcher', $switcher );
-	}
-
 	public static function page_placement( int $post_id ): ?array {
 		if ( $post_id <= 0 ) {
 			return null;

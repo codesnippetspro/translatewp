@@ -63,6 +63,15 @@ assert_true( [] === plugin_events( 1 ), 'deactivation left events scheduled: ' .
 assert_true( in_array( 'woocommerce_cleanup_sessions', uninstall_test_scheduled( 1 ), true ), 'deactivation unscheduled an event of another plugin' );
 assert_true( 1 === did_action( 'TranslateWP/deactivation' ), 'deactivation must still fire TranslateWP/deactivation' );
 
+// --- the claims and the hold on background work only describe work in flight: they go, the saved settings stay ---
+update_option( 'twp_px_claims_0123456789abcdef0123', '{"hash":2000000000}', false );
+update_option( 'translatewp_background_hold', 2000000000, false );
+update_option( 'translatewp_advanced', [ 'delete_on_uninstall' => false ] );
+Lyfecycle::deactivate( false );
+assert_true( false === get_option( 'twp_px_claims_0123456789abcdef0123', false ), 'deactivation must clear the dedupe claims' );
+assert_true( false === get_option( 'translatewp_background_hold', false ), 'deactivation must clear the hold on background work' );
+assert_true( [ 'delete_on_uninstall' => false ] === get_option( 'translatewp_advanced' ), 'deactivation must keep the saved settings' );
+
 // --- a held email the mailer refuses is kept and logged ---
 $GLOBALS['uninstall_test_mails']       = [];
 $GLOBALS['uninstall_test_mail_result'] = false;
@@ -81,9 +90,17 @@ $GLOBALS['uninstall_test_get_sites']   = [];
 foreach ( [ 1, 100, 101, 150 ] as $blog_id ) {
 	schedule_on( $blog_id );
 }
+foreach ( [ 1, 100, 101, 150 ] as $blog_id ) {
+	switch_to_blog( $blog_id );
+	update_option( 'twp_px_claims_0123456789abcdef0123', '{"hash":2000000000}', false );
+	restore_current_blog();
+}
 Lyfecycle::deactivate( true );
 foreach ( [ 1, 100, 101, 150 ] as $blog_id ) {
 	assert_true( [] === plugin_events( $blog_id ), "network deactivation left events on blog {$blog_id}: " . implode( ', ', plugin_events( $blog_id ) ) );
+	switch_to_blog( $blog_id );
+	assert_true( false === get_option( 'twp_px_claims_0123456789abcdef0123', false ), "network deactivation left the dedupe claims on blog {$blog_id}" );
+	restore_current_blog();
 }
 assert_true( [] !== $GLOBALS['uninstall_test_get_sites'], 'network deactivation did not list the sites' );
 foreach ( $GLOBALS['uninstall_test_get_sites'] as $args ) {
@@ -96,8 +113,19 @@ assert_true( 1 === get_current_blog_id(), 'network deactivation must end on the 
 $GLOBALS['uninstall_test_cron'] = [];
 schedule_on( 5 );
 schedule_on( 6 );
+foreach ( [ 5, 6 ] as $blog_id ) {
+	switch_to_blog( $blog_id );
+	update_option( 'twp_px_claims_0123456789abcdef0123', '{"hash":2000000000}', false );
+	restore_current_blog();
+}
 switch_to_blog( 5 );
 Lyfecycle::deactivate( false );
+restore_current_blog();
+switch_to_blog( 5 );
+assert_true( false === get_option( 'twp_px_claims_0123456789abcdef0123', false ), 'deactivation on one site must clear its dedupe claims' );
+restore_current_blog();
+switch_to_blog( 6 );
+assert_true( false !== get_option( 'twp_px_claims_0123456789abcdef0123', false ), 'deactivation on one site must keep the claims of another site' );
 restore_current_blog();
 assert_true( [] === plugin_events( 5 ), 'deactivation on one site left its events: ' . implode( ', ', plugin_events( 5 ) ) );
 assert_true( 6 === count( plugin_events( 6 ) ), 'deactivation on one site unscheduled the events of another site' );

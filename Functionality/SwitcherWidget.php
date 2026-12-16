@@ -3,7 +3,7 @@
 namespace TranslateWP\Functionality;
 
 /**
- * Classic widget printing the same inert switcher placeholder.
+ * Classic widget printing the same switcher as the Elementor widget: the inert placeholder, or the stand-in inside Elementor's editor.
  */
 class SwitcherWidget extends \WP_Widget {
 
@@ -32,7 +32,7 @@ class SwitcherWidget extends \WP_Widget {
 	public function widget( $args, $instance ) {
 		unset( $instance );
 		echo $args['before_widget'] ?? ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-		echo SwitcherSurfaces::PLACEHOLDER; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		echo ElementorSwitcher::markup(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts.
 		echo $args['after_widget'] ?? ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	}
 

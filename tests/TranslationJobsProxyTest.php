@@ -393,6 +393,34 @@ $wrong_kind = $jobs->push_batch(
 );
 assert_wp_error_code( $wrong_kind, 'fingerprint_mismatch' );
 
+// The address prompt is chosen by the context key, so a visitor cannot ask for it under an ordinary kind and its ordinary hash.
+$posts_before_slug = count( $GLOBALS['wp_test_remote_posts'] );
+foreach ( [ 'seo:slug', 'SEO:Slug' ] as $slug_key ) {
+	$slug_under_ordinary_kind = $jobs->push_batch(
+		make_request(
+			'POST',
+			[
+				'jobId'      => $job_id,
+				'closeInput' => false,
+				'items'      => [
+					[
+						'groupId'       => 'grp_00000001',
+						'markerPayload' => '⟪item_0001⟫Hello',
+						'contextKey'    => $slug_key,
+						'contextKind'   => 'text-flow',
+						'cache'         => [
+							'siteId' => '00000000-0000-4000-8000-000000000001',
+							'hash'   => $valid_hash,
+						],
+					],
+				],
+			]
+		)
+	);
+	assert_wp_error_code( $slug_under_ordinary_kind, 'invalid_parameter' );
+}
+assert_true( count( $GLOBALS['wp_test_remote_posts'] ) === $posts_before_slug, 'A slug prompt disguised as an ordinary kind is not forwarded upstream' );
+
 $non_string_group = $jobs->push_batch(
 	make_request(
 		'POST',

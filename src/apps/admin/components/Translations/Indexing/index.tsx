@@ -7,7 +7,6 @@ import { CircleCheck, Search, X } from 'lucide-react';
 
 import {
     defaultLocale,
-    fetchIndexStatus,
     runExtractionLoop,
     runReadSiteAgain,
     searchContent,
@@ -20,17 +19,23 @@ import {
     type PinnedObject,
     type SearchResult,
 } from '@/apps/admin/components/Translations/Indexing/extractionDriver';
+import { fetchSharedIndexStatus } from '@/apps/admin/components/Translations/Indexing/sharedStatusRequest';
 import { elapsedLabel, indexFailureMessage, indexProgressMessage } from '@/apps/admin/components/Translations/Indexing/indexProgressMessage';
 import { ScheduledTasksLateNotice } from '@/apps/admin/components/Translations/Indexing/ScheduledTasksLateNotice';
 import { ScanProgressBar } from '@/shared/components/ScanProgressBar';
 import { RetranslatePages } from '@/apps/admin/components/Translations/Indexing/RetranslatePages';
+import { SearchEngineOutcomes } from '@/apps/admin/components/Translations/Indexing/SearchEngineOutcomes';
 import { useTranslationReadiness } from '@/shared/hooks/useTranslationReadiness';
 import { ConfirmDialog } from '@/shared/components/confirmDialog';
 import { useConfirmDialog } from '@/shared/components/confirmDialog/useConfirmDialog';
 import { Table, TableCell, TableHeaderRow, TableRow } from '@/shared/components/form/table';
+import { useFullList } from '@/shared/components/fullList';
 
 const STATUS_POLL_MS = 5000;
 const WAITING_READ_RETRY_MS = 30000;
+
+const languageName = (locale: string) => getLanguageNameFromLocale(locale) || locale;
+const pagesLeft = (count: { ready?: number; readyTotal?: number; total: number }) => (count.readyTotal ?? count.total) - (count.ready ?? 0);
 
 export const LanguagesIndexing = () =>
 {
@@ -55,6 +60,10 @@ export const LanguagesIndexing = () =>
     const extractingRef = useRef(false);
     const waitingReadStartedAtRef = useRef(0);
     const waitingReadStoppedRef = useRef(false);
+    const unknownWaitingReadRef = useRef(false);
+    const waitingReadRunRef = useRef<Promise<void> | null>(null);
+    const stopCountRef = useRef(0);
+    const mountedRef = useRef(true);
     const pinSelectRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() =>
@@ -72,18 +81,33 @@ export const LanguagesIndexing = () =>
         return () => window.clearInterval(timer);
     }, [isRunning]);
 
-    const refreshStatus = async () =>
+    // A refresh asked for while a status request runs shares that request, also
+    // across leaving and reopening the tab; one that finishes after the tab
+    // closed starts none.
+    const refreshStatus = async (): Promise<void> =>
     {
+        if (!mountedRef.current)
+        {
+            return;
+        }
+
         try
         {
-            const nextStatus = await fetchIndexStatus();
+            const nextStatus = await fetchSharedIndexStatus();
+            if (!mountedRef.current)
+            {
+                return;
+            }
             setStatus(nextStatus);
             setPinsState(nextStatus.pins ?? []);
             setStatusFailed(false);
         }
         catch
         {
-            setStatusFailed(true);
+            if (mountedRef.current)
+            {
+                setStatusFailed(true);
+            }
         }
     };
 
@@ -174,25 +198,34 @@ export const LanguagesIndexing = () =>
 
     useEffect(() =>
     {
-        void refreshStatus();
-        const interval = window.setInterval(() => void refreshStatus(), STATUS_POLL_MS);
+        mountedRef.current = true;
+        let stopped = false;
+        let timer: number | undefined;
+        const poll = async () =>
+        {
+            await refreshStatus();
+            if (!stopped)
+            {
+                timer = window.setTimeout(() => void poll(), STATUS_POLL_MS);
+            }
+        };
+        void poll();
 
         return () =>
         {
-            window.clearInterval(interval);
+            stopped = true;
+            window.clearTimeout(timer);
             extractingRef.current = false;
+            mountedRef.current = false;
         };
     }, []);
 
     const handleIndexSite = async () =>
     {
-        // Until the status has loaded, whether the site was read is unknown,
-        // so the read cannot start and skip the confirmation below.
-        if (status === null || statusFailed) { return; }
-
-        // On a site that has been read, a full re-read asks first and
-        // says what it does and what it may cost.
-        if ((status?.read?.pages ?? 0) > 0)
+        // On a site that has been read, or while the status has not loaded and
+        // that is unknown, a full re-read asks first and says what it does and
+        // what it may cost.
+        if (status === null || statusFailed || (status.read?.pages ?? 0) > 0)
         {
             const confirmed = await requestConfirmation({
                 title: __('Read your whole site again?', 'translate'),
@@ -202,6 +235,18 @@ export const LanguagesIndexing = () =>
             if (!confirmed) { return; }
         }
 
+        // A read of waiting pages that started while the dialog was open
+        // finishes first: one tab never runs two extraction loops. A Stop
+        // pressed, or the tab closed, during that wait cancels this read too.
+        const stopsBeforeWait = stopCountRef.current;
+        while (waitingReadRunRef.current)
+        {
+            await waitingReadRunRef.current;
+        }
+        if (stopCountRef.current !== stopsBeforeWait || !mountedRef.current) { return; }
+
+        // A full read covers whatever was waiting to be read.
+        unknownWaitingReadRef.current = true;
         extractingRef.current = true;
         setIsRunning(true);
         setStatusFailed(false);
@@ -217,6 +262,7 @@ export const LanguagesIndexing = () =>
                 onPhase: setPhase,
                 onProgress: setProgress,
                 onTotal: (total, unit) => { setTotalPages(total); setTotalUnit(unit); },
+                statusPolled: true,
             });
         }
         catch
@@ -263,24 +309,31 @@ export const LanguagesIndexing = () =>
 
     // Pages queued to be read again, and language rows sent back to
     // extraction, are extracted as soon as this tab is open; a stopped or
-    // unclaimable run is not retried in a loop.
+    // unclaimable run is not retried in a loop. While the status cannot load,
+    // what waits is unknown, so the tab claims whatever the queue hands out,
+    // once.
     const waitingReads = (status?.read?.pending ?? 0)
         + Object.values(status?.languages ?? {}).reduce((sum, count) => sum + (count.pending_extract ?? 0), 0);
     useEffect(() =>
     {
-        if (isRunning || extractingRef.current || waitingReads < 1 || waitingReadStoppedRef.current
+        const unknownWaiting = statusFailed && !unknownWaitingReadRef.current;
+        if (isRunning || extractingRef.current || waitingReadStoppedRef.current
+            || (waitingReads < 1 && !unknownWaiting)
             || Date.now() - waitingReadStartedAtRef.current < WAITING_READ_RETRY_MS)
         {
             return;
         }
 
-        void handleReadWaitingPages();
-    }, [waitingReads, isRunning]);
+        unknownWaitingReadRef.current = unknownWaitingReadRef.current || unknownWaiting;
+        waitingReadRunRef.current = handleReadWaitingPages()
+            .finally(() => { waitingReadRunRef.current = null; });
+    }, [waitingReads, statusFailed, isRunning]);
 
     const handleStopIndexing = () =>
     {
         extractingRef.current = false;
         waitingReadStoppedRef.current = true;
+        stopCountRef.current++;
     };
 
     const handleSyncNow = async () =>
@@ -314,6 +367,17 @@ export const LanguagesIndexing = () =>
     const targetLocales = useMemo(() => activeLocales.filter(locale => locale !== defaultLocale()), [activeLocales]);
     const languagesReady = activeLocales.length > 0;
     const languages = Object.entries(status?.languages ?? {});
+    const languageList = useFullList({
+        items: languages,
+        searchText: ([language]) => languageName(language),
+        sorts: [
+            { value: 'left', label: __('Most pages left', 'translate'), compare: ([a, left], [b, right]) => pagesLeft(right) - pagesLeft(left) || languageName(a).localeCompare(languageName(b)) },
+            { value: 'failed', label: __('Most failed', 'translate'), compare: ([a, left], [b, right]) => right.dead - left.dead || languageName(a).localeCompare(languageName(b)) },
+            { value: 'name', label: __('Language A–Z', 'translate'), compare: ([a], [b]) => languageName(a).localeCompare(languageName(b)) },
+        ],
+        searchLabel: __('Find a language', 'translate'),
+        noMatch: __('No matching languages', 'translate'),
+    });
     const statusLocales = useMemo(() => Object.keys(status?.languages ?? {}), [status]);
     const availableSearchResults = searchResults.filter(
         result => !pins.some(pin => pin.id === result.id)
@@ -353,7 +417,6 @@ export const LanguagesIndexing = () =>
                         variant="primary"
                         className="rounded-sm!"
                         onClick={isRunning ? handleStopIndexing : () => void handleIndexSite()}
-                        disabled={!isRunning && (status === null || statusFailed)}
                     >
                         {isRunning
                             ? __('Stop', 'translate')
@@ -469,6 +532,7 @@ export const LanguagesIndexing = () =>
                 </p>
             )}
 
+            {languageList.filters}
             {languages.length > 0 && (
                 <Table
                     header={<TableHeaderRow>
@@ -478,7 +542,7 @@ export const LanguagesIndexing = () =>
                         <TableCell variant="header">{__('State', 'translate')}</TableCell>
                     </TableHeaderRow>}
                 >
-                    {languages.map(([language, count]) =>
+                    {languageList.shown.map(([language, count]) =>
                     {
                         const finished = count.ready ?? 0;
 
@@ -487,7 +551,7 @@ export const LanguagesIndexing = () =>
                                 <TableCell variant="row-header">
                                     <span className="flex items-center gap-2">
                                         {getCountryFlagFromLocale(language)}
-                                        <span>{getLanguageNameFromLocale(language) || language}</span>
+                                        <span>{languageName(language)}</span>
                                     </span>
                                 </TableCell>
                                 <TableCell>
@@ -516,6 +580,9 @@ export const LanguagesIndexing = () =>
                     })}
                 </Table>
             )}
+            {languageList.pager}
+
+            <SearchEngineOutcomes />
 
             <RetranslatePages
                 targetLocales={targetLocales}

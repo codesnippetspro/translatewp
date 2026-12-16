@@ -3,91 +3,12 @@
 namespace TranslateWP\Components;
 
 class Sites {
-    private const REGISTER_TIMEOUT_SECONDS = 15;
     private const STATUS_PROBE_PATH = '/v1/site/job-events';
 
     public static function registered_id(): string {
         $id = Options::get( 'site.id', '' );
 
         return is_string( $id ) ? $id : '';
-    }
-
-	public static function registered_id_for_blog( int $blog_id ): string {
-		if ( $blog_id < 1 ) {
-			return '';
-		}
-
-		if ( ! is_multisite() || get_current_blog_id() === $blog_id ) {
-			return self::registered_id();
-		}
-
-		if ( null === get_site( $blog_id ) ) {
-			return '';
-		}
-
-		switch_to_blog( $blog_id );
-		try {
-			return self::registered_id();
-		} finally {
-			restore_current_blog();
-		}
-	}
-
-    /**
-     * Register this site with the TranslateWP API.
-     *
-     * @return string|\WP_Error API-issued Site UUID, or error when registration fails.
-     */
-    public static function register( int $timeout_seconds = self::REGISTER_TIMEOUT_SECONDS ) {
-        $home_url = home_url();
-        $host     = (string) wp_parse_url( $home_url, PHP_URL_HOST );
-
-        if ( '' === $host || '' === $home_url ) {
-            return new \WP_Error(
-                'site_register_failed',
-                'Site registration unavailable',
-                [ 'status' => 503 ]
-            );
-        }
-
-        $response = wp_remote_post(
-            RemoteApi::endpoint( '/v1/sites/register' ),
-            [
-                'method'  => 'POST',
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                ],
-                'body'    => wp_json_encode(
-                    [
-						'host'    => $host,
-						'homeUrl' => $home_url,
-					]
-                ),
-                'timeout' => $timeout_seconds,
-            ]
-        );
-
-        if ( is_wp_error( $response ) ) {
-            return new \WP_Error(
-                'site_register_failed',
-                'Site registration unavailable',
-                [ 'status' => 503 ]
-            );
-        }
-
-        $status  = (int) wp_remote_retrieve_response_code( $response );
-        $payload = json_decode( (string) wp_remote_retrieve_body( $response ), true );
-        $id      = is_array( $payload ) ? (string) ( $payload['id'] ?? '' ) : '';
-
-        if ( 201 !== $status || '' === $id ) {
-            return new \WP_Error(
-                'site_register_failed',
-                'Site registration unavailable',
-                [ 'status' => 503 ]
-            );
-        }
-
-        return $id;
     }
 
     public static function bootstrap_existing_install(): void {
@@ -161,10 +82,7 @@ class Sites {
             return strtolower( trim( $url ) );
         }
 
-        $host = strtolower( (string) ( $parts['host'] ?? '' ) );
-        if ( 0 === strpos( $host, 'www.' ) ) {
-            $host = substr( $host, 4 );
-        }
+        $host = self::canonical_host( $parts );
 
         $path = untrailingslashit( (string) ( $parts['path'] ?? '' ) );
 
@@ -178,14 +96,7 @@ class Sites {
     }
 
     /**
-     * Previous-site claim. When the site already holds credentials, the
-     * reconnect redirect carries the previous site id and a signature over the
-     * previous site id, the current canonical address and a timestamp, made
-     * with the held token. The service verifies it against that site's secret
-     * and, on owner approval, re-references the same site row; a site it does
-     * not recognise for the account falls through to a plain new-site connect.
-     * The parameter names live in one place so the contract can be adjusted
-     * without touching the connect flow.
+     * Claim parameters for reconnecting a previously connected site.
      *
      * @return array<string,string> Claim parameters, or an empty array when
      *                               there is no previous site to claim.
@@ -215,11 +126,9 @@ class Sites {
     }
 
     /**
-     * Canonical address the service signs, per the connect contract: the host
-     * with a leading www removed and the port kept, then the path and query
-     * with trailing slashes stripped and the scheme dropped. The plugin sends
-     * the full new home URL in the claim; the service canonicalises it the same
-     * way to check the signature.
+     * Canonical address used in the claim signature: the host with a leading
+     * www removed and the port kept, then the path and query with trailing
+     * slashes stripped and the scheme dropped.
      */
     public static function canonical_claim_url( string $url ): string {
         $parts = wp_parse_url( $url );
@@ -227,10 +136,7 @@ class Sites {
             return strtolower( trim( $url ) );
         }
 
-        $host = strtolower( (string) ( $parts['host'] ?? '' ) );
-        if ( 0 === strpos( $host, 'www.' ) ) {
-            $host = substr( $host, 4 );
-        }
+        $host = self::canonical_host( $parts );
         if ( isset( $parts['port'] ) && '' !== (string) $parts['port'] ) {
             $host .= ':' . (int) $parts['port'];
         }
@@ -239,6 +145,13 @@ class Sites {
         $query = isset( $parts['query'] ) && '' !== $parts['query'] ? '?' . $parts['query'] : '';
 
         return $host . $path . $query;
+    }
+
+    /** The host of parsed URL parts, lower case, without a leading www. */
+    private static function canonical_host( array $parts ): string {
+        $host = strtolower( (string) ( $parts['host'] ?? '' ) );
+
+        return 0 === strpos( $host, 'www.' ) ? substr( $host, 4 ) : $host;
     }
 
     private static function base64url( string $binary ): string {

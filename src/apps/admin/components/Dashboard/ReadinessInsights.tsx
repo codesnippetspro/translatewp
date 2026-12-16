@@ -7,10 +7,18 @@ import type { DashboardMetrics, IndexPagesResponse } from '@/shared/api/admin';
 import { Card } from '@/shared/components/adminSurface';
 import { getLanguageNameFromLocale } from '@/shared/lib/languages/languageName';
 import { CardLink } from './cards';
-import { formatMetric, InsightGauge, InsightProgress } from './InsightCharts';
+import { formatNumber } from '@/shared/lib/formatNumber';
+import { InsightGauge } from './InsightCharts';
+import { PREVIEW_COUNT } from '@/shared/components/fullList';
+import { byMostLeft, LanguageProgress } from './LanguageProgress';
+import { siteProgress } from '@/apps/admin/components/Dashboard/siteProgress';
 
 const FULL_PERCENT = 100;
+const ALMOST_FULL = 99;
 const PREVIEW_PAGES = 8;
+/** Never a full ring while a page translation is left, however close. */
+export const readinessPercent = (ready: number, total: number) => (ready < total ? Math.min(ALMOST_FULL, ready / total * FULL_PERCENT) : FULL_PERCENT);
+
 const nameOf = (locale: string) => getLanguageNameFromLocale(locale) || locale;
 
 export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
@@ -20,23 +28,22 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 	unconfirmed: boolean;
 }) => {
 	const configured = useAdminSettingsStore(state => state.persistedSettings['languages.list']);
-	const languages = configured.filter(language => !language.default && language.active);
+	const locales = configured.filter(language => !language.default && language.active).map(language => language.locale);
 	const defaultLanguage = configured.find(language => language.default);
-	const rows = languages.map(language => ({
-		locale: language.locale,
-		ready: status?.languages[language.locale]?.ready ?? 0,
-		total: status?.languages[language.locale]?.readyTotal ?? 0,
-	}));
+	const rows = siteProgress(status, locales).map(row => ({ ...row, name: nameOf(row.locale) }));
 	const total = rows.reduce((sum, row) => sum + row.total, 0);
+	const publishedCoverage = Boolean(status?.fill);
+	const overviewLocales = new Set([...rows].sort(byMostLeft).slice(0, PREVIEW_COUNT).map(row => row.locale));
+	const overviewLanguages = rows.filter(language => overviewLocales.has(language.locale));
 	const ready = rows.reduce((sum, row) => sum + row.ready, 0);
-	const activeLocales = new Set(languages.map(language => language.locale));
+	const activeLocales = new Set(rows.map(language => language.locale));
 	const failures = new Set((status?.failed ?? [])
 		.filter(item => activeLocales.has(item.language))
 		.map(item => `${item.url}|${item.language}`)).size;
 	const readable = Boolean(status);
 	const indexingUrl = buildAdminUrl('', 'indexing');
 	const summaries = [
-		{ label: __('Active translation languages', 'translate'), value: languages.length },
+		{ label: __('Active translation languages', 'translate'), value: rows.length },
 		{ label: __('Pages read', 'translate'), value: status?.read?.pages },
 		{ label: __('Source segments found', 'translate'), value: status?.read?.segments },
 		{ label: __('Lexicon terms', 'translate'), value: data.lexiconSummary?.total },
@@ -68,7 +75,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 				{summaries.map(item => (
 					<div key={item.label} className="rounded-lg border border-translatewp-border bg-white p-5">
 						<div className="text-3xl font-semibold text-translatewp-neutral">
-							{item.value === undefined ? __('Unavailable', 'translate') : formatMetric(item.value)}
+							{item.value === undefined ? __('Unavailable', 'translate') : formatNumber(item.value)}
 						</div>
 						<p className="mb-0! mt-2! text-sm text-translatewp-muted">{item.label}</p>
 					</div>
@@ -83,30 +90,23 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 							? __('Readiness could not be refreshed. Counts shown are from the last check.', 'translate')
 							: __('Readiness could not be refreshed.', 'translate')}
 					</p>}
-					{readable && total > 0 && <InsightGauge value={ready / total * FULL_PERCENT}
+					{readable && total > 0 && <InsightGauge value={readinessPercent(ready, total)}
 						label={sprintf(
-							// translators: 1: ready page translations, 2: tracked page translations.
-							__('%1$s of %2$s indexed page translations are ready.', 'translate'),
-							formatMetric(ready), formatMetric(total)
+							publishedCoverage
+								// translators: 1: ready page translations, 2: page translations of the whole site.
+								? __('%1$s of %2$s page translations are ready.', 'translate')
+								// translators: 1: ready page translations, 2: tracked page translations.
+								: __('%1$s of %2$s indexed page translations are ready.', 'translate'),
+							formatNumber(ready), formatNumber(total)
 						)} />}
 					{readable && total === 0 && <p className="m-0 text-sm">
 						{__('No indexed page translations to measure yet.', 'translate')}
 					</p>}
-					{readable && rows.map(row => (
-						<div key={row.locale} className="flex flex-col gap-2">
-							<div className="flex justify-between gap-3 text-sm">
-								<span>{nameOf(row.locale)}</span>
-								<span>{sprintf(
-									// translators: 1: ready pages, 2: tracked pages for a language.
-									__('%1$s / %2$s ready', 'translate'),
-									formatMetric(row.ready), formatMetric(row.total)
-								)}</span>
-							</div>
-							<InsightProgress value={row.ready} total={row.total} label={nameOf(row.locale)} />
-						</div>
-					))}
+					{readable && <LanguageProgress rows={rows} />}
 					<p className="m-0 text-xs text-translatewp-muted">
-						{__('Active languages only. Pages outside the index are not measured.', 'translate')}
+						{publishedCoverage
+							? __('Published pages in active languages, including pages not yet read.', 'translate')
+							: __('Active languages only. Pages outside the index are not measured.', 'translate')}
 					</p>
 				</Card>
 				<Card title={__('Needs attention', 'translate')}
@@ -116,7 +116,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 							className="flex justify-between gap-3 py-3">
 							<dt className="text-sm">{item.label}</dt>
 							<dd className="m-0 text-xl font-semibold">
-								{readable ? formatMetric(item.value) : __('Unavailable', 'translate')}
+								{readable ? formatNumber(item.value) : __('Unavailable', 'translate')}
 							</dd>
 						</div>)}
 					</dl>
@@ -128,18 +128,27 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 					</p>}
 				</Card>
 			</div>
-			{readable && pages && pages.pages.length > 0 && languages.length > 0 && (
+			{readable && pages && pages.pages.length > 0 && rows.length > 0 && (
 				<details className="rounded-lg border border-translatewp-border bg-white p-5">
 					<summary className="cursor-pointer font-semibold">
 						{__('Page-by-language overview', 'translate')}
 					</summary>
+					{rows.length > PREVIEW_COUNT && (
+						<p className="m-0! mt-2! text-sm text-translatewp-muted">
+							{sprintf(
+								// translators: 1: languages shown, 2: all active languages.
+								__('Most pages left · %1$s of %2$s languages', 'translate'),
+								formatNumber(PREVIEW_COUNT), formatNumber(rows.length)
+							)}
+						</p>
+					)}
 					<div className="mt-4 overflow-x-auto">
 						<table className="w-full text-start text-sm">
 							<caption className="sr-only">
 								{__('Translation status by page and language', 'translate')}
 							</caption>
 							<thead><tr><th scope="col" className="p-2 text-start">{__('Page', 'translate')}</th>
-								{languages.map(language => <th key={language.locale} scope="col" className="p-2">
+								{overviewLanguages.map(language => <th key={language.locale} scope="col" className="p-2">
 									{nameOf(language.locale)}
 								</th>)}
 							</tr></thead>
@@ -150,7 +159,7 @@ export const ReadinessInsights = ({ data, status, pages, unconfirmed }: {
 											{page.title || page.url}
 										</a>
 									</th>
-									{languages.map(language => {
+									{overviewLanguages.map(language => {
 										const translation = page.languages[language.locale];
 										return <td key={language.locale} className="p-2 text-center">
 											{translation ? pageStatuses[translation.status] : __('Not started', 'translate')}

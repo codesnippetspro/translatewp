@@ -149,6 +149,7 @@ class Transparency extends BaseApiEndpoints {
 
 		$allowed_kinds = [
 			'quota_block',
+			'rate_limit_block',
 			'provider_error',
 			'timeout',
 			'cancelled',

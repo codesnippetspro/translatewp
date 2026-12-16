@@ -79,6 +79,20 @@ $event  = $events[0] ?? [];
 assert_true( 1 === count( $events ), 'an older event still passes' );
 assert_true( null === ( $event['reasonCode'] ?? null ) && null === ( $event['pageUrl'] ?? null ) && false === ( $event['resolved'] ?? null ), 'missing fields read as null and not resolved' );
 
+// --- the hourly limit event is its own kind; a kind the plugin does not know stays unknown ---
+$events = job_events_from_service(
+	[
+		array_merge( $base, [ 'id' => 'h1', 'kind' => 'rate_limit_block', 'reasonCode' => 'hourly_limit', 'detail' => [ 'scope' => 'hour', 'retryAfterSeconds' => 1800 ] ] ),
+		array_merge( $base, [ 'id' => 'q1', 'kind' => 'quota_block' ] ),
+		array_merge( $base, [ 'id' => 'u1', 'kind' => 'a_future_kind' ] ),
+	]
+);
+assert_true( 'rate_limit_block' === ( $events[0]['kind'] ?? null ), 'the hourly limit event keeps its own kind, got ' . wp_json_encode( $events[0]['kind'] ?? null ) );
+assert_true( 'hourly_limit' === ( $events[0]['reasonCode'] ?? null ), 'its reason code survives' );
+assert_true( ! array_key_exists( 'detail', $events[0] ?? [] ), 'the hourly event keeps the service detail with the service' );
+assert_true( 'quota_block' === ( $events[1]['kind'] ?? null ), 'the allowance event keeps its kind' );
+assert_true( 'unknown' === ( $events[2]['kind'] ?? null ), 'a kind the plugin does not know reads as unknown' );
+
 unset( $GLOBALS['wp_test_remote_get_response'] );
 
 if ( $failures > 0 ) {

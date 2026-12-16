@@ -172,6 +172,22 @@ describe('the network Settings scope section', () =>
         expect(submitted.at(-1)).toMatchObject({ exception: ['locked'] });
     });
 
+    it('with many subsites each choice is a searchable list with a count, and choosing all submits every subsite', async () =>
+    {
+        const subsites = Array.from({ length: 200 }, (_, i) => ({ id: i + 1, name: `Site ${i + 1}` }));
+        const container = await render({ ...networkAdminData, scope: { ...networkAdminData.scope, subsites } } as NetworkAdminData);
+        const appearance = groupCard(container, 'switcher_appearance');
+
+        expect(appearance.querySelectorAll('input[type="checkbox"][data-exception-site]')).toHaveLength(0);
+        const picker = appearance.querySelector('[data-exception-picker]') as HTMLElement;
+        expect(picker.textContent).toContain('0 of 200 subsites chosen');
+
+        await act(async () => { button(picker, 'Choose all subsites')!.click(); });
+        expect(picker.textContent).toContain('200 of 200 subsites chosen');
+        await act(async () => { button(appearance, 'Unlock for chosen subsites')!.click(); });
+        expect(submitted.at(-1)?.['sites[]']).toHaveLength(200);
+    });
+
     it('clears every exception of a group after an in-product confirmation, without ticking subsites', async () =>
     {
         const container = await render();

@@ -1,9 +1,10 @@
 import { EntryType, type EntryTypeValue } from '@/shared/lib/translations/constants';
+import { withSourceEdges } from '@/shared/lib/translations/translationWhitespace';
 
 /**
  * Represents a single extractable / translatable unit from the DOM.
- * 
- * Immutable by design. Translations produce new entries rather than mutating originals, keeping extraction and application separate.
+ *
+ * Immutable; translations return new entries.
  */
 export class TranslatableEntry
 {
@@ -50,7 +51,7 @@ export class TranslatableEntry
             type:           this.type,
             node:           this.node,
             attributeName:  this.attributeName,
-            value:          translatedValue,
+            value:          withSourceEdges(this.value, translatedValue),
         });
     }
 

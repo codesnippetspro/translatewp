@@ -1,6 +1,9 @@
+import { EntryType } from '@/shared/lib/translations/constants';
+import { TranslatableEntry } from '@/shared/lib/translations/TranslatableEntry';
 import {
     hasTranslatableWhitespaceText,
     trimTranslationWhitespace,
+    withSourceEdges,
 } from '@/shared/lib/translations/translationWhitespace';
 
 const PARITY_CASES = [
@@ -24,5 +27,35 @@ describe('translationWhitespace parity', () =>
     {
         const value = 'Hello \u00A0 world';
         expect(trimTranslationWhitespace(value)).toBe(value);
+    });
+});
+
+describe('translations keep the source text edges, as the server writes them', () =>
+{
+    const { cases } = jest.requireActual('../../../../../tests/fixtures/whitespace-edges.json') as { cases: Array<{ source: string; translation: string; expected: string }> };
+
+    it.each(cases)('$source + $translation', ({ source, translation, expected }) =>
+    {
+        expect(withSourceEdges(source, translation)).toBe(expected);
+    });
+
+    it('a text node and an attribute written in the browser get the same edges', () =>
+    {
+        for (const { source, translation, expected } of cases)
+        {
+            const text = new TranslatableEntry({ id: 't', type: EntryType.TEXT, node: document.createTextNode(source), attributeName: null, value: source });
+            const attribute = new TranslatableEntry({ id: 'a', type: EntryType.ATTRIBUTE, node: document.createElement('img'), attributeName: 'alt', value: source });
+            expect(text.withTranslation(translation).value).toBe(expected);
+            expect(attribute.withTranslation(translation).value).toBe(expected);
+        }
+    });
+
+    it('putting the original back leaves it as it was', () =>
+    {
+        for (const value of ['  Hello\n', '\u00a0Hello\u2003', 'Hello\n\nworld'])
+        {
+            const entry = new TranslatableEntry({ id: 't', type: EntryType.TEXT, node: document.createTextNode(value), attributeName: null, value });
+            expect(entry.withTranslation(entry.value).value).toBe(value);
+        }
     });
 });

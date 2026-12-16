@@ -70,6 +70,8 @@ function seed_network( ?bool $network_flag, array $blog_flags, ?string $activati
 		update_option( 'translatewp_languages', [ 'list' => [ 'fr' ] ] );
 		update_option( 'translatewp_readiness_reconcile_cursor', $blog_id );
 		update_option( '_transient_twp_ready_home', 1 );
+		update_option( 'twp_px_claims_0123456789abcdef0123', '{"hash":2000000000}', false );
+		update_option( 'translatewp_background_hold', 2000000000, false );
 		update_option( 'woocommerce_version', '9.0.0' );
 		if ( array_key_exists( $blog_id, $blog_flags ) ) {
 			update_option( 'translatewp_advanced', [ 'delete_on_uninstall' => $blog_flags[ $blog_id ] ] );
@@ -86,6 +88,11 @@ function seed_network( ?bool $network_flag, array $blog_flags, ?string $activati
 
 function blog_options( int $blog_id ): array {
 	return 1 === $blog_id ? $GLOBALS['uninstall_test_options'] : ( $GLOBALS['uninstall_test_blog_options'][ $blog_id ] ?? [] );
+}
+
+/** The options a delete that keeps the data still removes: the claims in flight and the hold on background work. */
+function without_runtime( array $options ): array {
+	return array_diff_key( $options, array_flip( [ 'twp_px_claims_0123456789abcdef0123', 'translatewp_background_hold' ] ) );
 }
 
 function plugin_rows( array $options ): array {
@@ -127,7 +134,8 @@ $before       = snapshot();
 $site_options = $GLOBALS['uninstall_test_site_options'];
 Lyfecycle::uninstall();
 foreach ( BLOGS as $blog_id ) {
-	assert_true( $before[ $blog_id ] === blog_options( $blog_id ), "network default off: blog {$blog_id} lost options " . implode( ', ', array_keys( array_diff_key( $before[ $blog_id ], blog_options( $blog_id ) ) ) ) );
+	assert_true( without_runtime( $before[ $blog_id ] ) === blog_options( $blog_id ), "network default off: blog {$blog_id} lost options " . implode( ', ', array_keys( array_diff_key( without_runtime( $before[ $blog_id ] ), blog_options( $blog_id ) ) ) ) );
+	assert_true( false === ( blog_options( $blog_id )['twp_px_claims_0123456789abcdef0123'] ?? false ) && ! isset( blog_options( $blog_id )['translatewp_background_hold'] ), "network default off: blog {$blog_id} kept its dedupe claims or the hold on background work" );
 	$tables = uninstall_test_wpdb( $blog_id );
 	assert_true( 2 === $tables->count_type( 'lexicon' ) && 3 === $tables->count_type( 'translatewp_metric' ), "network default off: blog {$blog_id} lost Lexicon or metric posts" );
 	assert_true( 0 === $tables->count_type( 'twp_index_item' ), "network default off: blog {$blog_id} kept index queue posts" );
@@ -156,7 +164,7 @@ seed_network( null, [ 1 => true, 2 => true, 3 => true ], 'network' );
 $before = snapshot();
 Lyfecycle::uninstall();
 foreach ( BLOGS as $blog_id ) {
-	assert_true( $before[ $blog_id ] === blog_options( $blog_id ), "no network default: blog {$blog_id} lost options" );
+	assert_true( without_runtime( $before[ $blog_id ] ) === blog_options( $blog_id ), "no network default: blog {$blog_id} lost options" );
 }
 
 // --- activated on single sites of a network: only the sites whose own setting is on, never a network option ---
@@ -167,7 +175,7 @@ Lyfecycle::uninstall();
 assert_true( [] === plugin_rows( blog_options( 3 ) ), 'single-site activation: the blog with the setting on kept ' . implode( ', ', plugin_rows( blog_options( 3 ) ) ) );
 assert_true( 0 === uninstall_test_wpdb( 3 )->count_type( 'lexicon' ), 'single-site activation: the blog with the setting on kept Lexicon posts' );
 foreach ( [ 1, 2 ] as $blog_id ) {
-	assert_true( $before[ $blog_id ] === blog_options( $blog_id ), "single-site activation: blog {$blog_id} lost options" );
+	assert_true( without_runtime( $before[ $blog_id ] ) === blog_options( $blog_id ), "single-site activation: blog {$blog_id} lost options" );
 	assert_true( 2 === uninstall_test_wpdb( $blog_id )->count_type( 'lexicon' ), "single-site activation: blog {$blog_id} lost Lexicon posts" );
 }
 assert_true( $site_options === $GLOBALS['uninstall_test_site_options'], 'single-site activation: network options changed' );
@@ -183,7 +191,7 @@ $before       = snapshot();
 $site_options = $GLOBALS['uninstall_test_site_options'];
 Lyfecycle::uninstall();
 foreach ( BLOGS as $blog_id ) {
-	assert_true( $before[ $blog_id ] === blog_options( $blog_id ), "an older install with no network default must keep blog {$blog_id}, whatever its own row says" );
+	assert_true( without_runtime( $before[ $blog_id ] ) === blog_options( $blog_id ), "an older install with no network default must keep blog {$blog_id}, whatever its own row says" );
 }
 assert_true( $site_options === $GLOBALS['uninstall_test_site_options'], 'an older install with no network default must keep the network options' );
 

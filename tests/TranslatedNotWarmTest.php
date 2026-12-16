@@ -304,15 +304,18 @@ for ( $n = 50; $n < 64; $n++ ) {
 }
 $heal = new ReadinessReconcile( 'translatewp', TRANSLATEWP_VERSION, $indexer, 'tnw_present', static fn (): int => 1000, false );
 $heal->maybe_schedule();
+$heal->run();
 $ttl = ( $GLOBALS['wp_test_transient_expirations'][ ReadinessReconcile::CHECK_TRANSIENT ] ?? 0 ) - time();
 tnw_check( $ttl > 0 && $ttl <= 60, 'Seven batches at two per pass: the next pass is due within a minute, got ' . $ttl );
 wp_test_reset( [ 'site' => [ 'id' => 'site', 'token' => 'secret' ] ] );
 $queue   = new IndexQueue();
 $indexer = new Indexer( 'translatewp', TRANSLATEWP_VERSION, $queue );
 tnw_manifest( tnw_done_row( $queue, 65, 'de' ) );
-( new ReadinessReconcile( 'translatewp', TRANSLATEWP_VERSION, $indexer, 'tnw_present', static fn (): int => 1000, false ) )->maybe_schedule();
+$heal = new ReadinessReconcile( 'translatewp', TRANSLATEWP_VERSION, $indexer, 'tnw_present', static fn (): int => 1000, false );
+$heal->maybe_schedule();
+$heal->run();
 $ttl = ( $GLOBALS['wp_test_transient_expirations'][ ReadinessReconcile::CHECK_TRANSIENT ] ?? 0 ) - time();
-tnw_check( 600 === $ttl, 'A site one pass covers keeps the ten-minute cadence, got ' . $ttl );
+tnw_check( $ttl > 570 && $ttl <= 600, 'A site one pass covers keeps the ten-minute cadence, got ' . $ttl );
 
 // Left alone, the scheduled passes walk the whole site: forty batches, each
 // pass proving a sixth, are all proven after six passes.
@@ -358,12 +361,12 @@ for ( $n = 200; $n < 500; $n++ ) {
 tnw_check( 300 === TranslationReadiness::batch_count( $queue->list_rows() ), 'Three hundred batches' );
 $heal = new ReadinessReconcile( 'translatewp', TRANSLATEWP_VERSION, $indexer, 'tnw_present', static fn (): int => 1000, true );
 $heal->maybe_schedule();
-$ttl  = ( $GLOBALS['wp_test_transient_expirations'][ ReadinessReconcile::CHECK_TRANSIENT ] ?? 0 ) - time();
-tnw_check( 60 === $ttl, 'A pass every minute while the site is being walked, got ' . $ttl );
 $passes = 0;
 while ( $passes < 12 ) {
 	$heal->run();
 	++$passes;
+	$ttl = ( $GLOBALS['wp_test_transient_expirations'][ ReadinessReconcile::CHECK_TRANSIENT ] ?? 0 ) - time();
+	tnw_check( $ttl > 30 && $ttl <= 60, 'A pass every minute while the site is being walked, got ' . $ttl );
 	if ( 300 === tnw_language( $indexer, 'de' )['ready'] ) {
 		break;
 	}

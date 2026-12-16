@@ -31,7 +31,11 @@ jest.mock('@/shared/api/admin', () => ({
     updateAdminData: jest.fn(() => Promise.resolve({ success: true, revision: 2 })),
     getSettingsRevision: jest.fn(() => Promise.resolve({ revision: 1 })),
     getRetranslationEstimate: jest.fn(() => Promise.resolve(null)),
+    getLexiconRefresh: jest.fn(),
 }));
+
+const lexiconRefresh = () => (jest.requireMock('@/shared/api/admin') as { getLexiconRefresh: jest.Mock }).getLexiconRefresh;
+const retranslationEstimate = () => (jest.requireMock('@/shared/api/admin') as { getRetranslationEstimate: jest.Mock }).getRetranslationEstimate;
 
 const flush = async (ms = 0) =>
 {
@@ -80,6 +84,9 @@ describe('settings save on change', () =>
         jest.useFakeTimers();
         (updateAdminData as jest.Mock).mockReset();
         (updateAdminData as jest.Mock).mockResolvedValue({ success: true, revision: 2 });
+        lexiconRefresh().mockReset();
+        lexiconRefresh().mockResolvedValue({ engine: false, plan: null, run: null });
+        retranslationEstimate().mockClear();
         useAdminSettingsStore.setState({ isInitialized: false, staleSettings: false, saveFailed: false, savedAt: null } as never);
     });
 
@@ -148,6 +155,23 @@ describe('settings save on change', () =>
 
         expect(updateAdminData).not.toHaveBeenCalled();
         expect(useAdminSettingsStore.getState().settings['translations.style']).toEqual(saved);
+        expect(useAdminSettingsStore.getState().hasChanges).toBe(false);
+    });
+
+    it('with the engine on, a style change saves at once without asking or estimating a retranslation', async () =>
+    {
+        lexiconRefresh().mockResolvedValue({ engine: true, plan: null, run: null });
+        await renderAdmin();
+
+        act(() =>
+        {
+            useAdminSettingsStore.getState().setSetting('translations.style', previous => ({ ...previous, type: 'legal' }));
+        });
+        await flush(1000);
+
+        expect(document.body.textContent).not.toContain('Translate the site again');
+        expect(retranslationEstimate()).not.toHaveBeenCalled();
+        expect(updateAdminData).toHaveBeenCalledWith('translations.style', expect.objectContaining({ type: 'legal' }), 1);
         expect(useAdminSettingsStore.getState().hasChanges).toBe(false);
     });
 

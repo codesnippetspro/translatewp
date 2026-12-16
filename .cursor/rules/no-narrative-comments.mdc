@@ -15,5 +15,3 @@ Do not write:
 Before writing a comment, try to make it unnecessary: a named constant, a better
 name, a smaller unit. Match the comment density of the surrounding file; when in
 doubt, omit it.
-
-Rationale belongs in the commit message or `AGENTS.md`, not in the code.

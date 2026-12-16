@@ -1,10 +1,11 @@
 import { confirmRetranslation, contextChangedSinceLoad, isRestartedSetup } from '@/apps/setup/hooks/retranslationGate';
 import { useConfirmStore } from '@/apps/setup/stores/confirmStore';
 
-const mockApi = { getRetranslationEstimate: jest.fn(), getQuota: jest.fn() };
+const mockApi = { getRetranslationEstimate: jest.fn(), getQuota: jest.fn(), getLexiconRefresh: jest.fn() };
 
 jest.mock('@/shared/api/admin', () => ({
     getRetranslationEstimate: (...args: unknown[]) => mockApi.getRetranslationEstimate(...args),
+    getLexiconRefresh: () => mockApi.getLexiconRefresh(),
 }));
 jest.mock('@/shared/api/quota', () => ({
     getQuota: (...args: unknown[]) => mockApi.getQuota(...args),
@@ -12,6 +13,8 @@ jest.mock('@/shared/api/quota', () => ({
 
 describe('a restarted wizard says what a new context costs', () =>
 {
+    beforeEach(() => { mockApi.getLexiconRefresh.mockResolvedValue({ engine: false, plan: null, run: null }); });
+
     afterEach(() =>
     {
         delete (window as { setupData?: unknown }).setupData;
@@ -52,5 +55,15 @@ describe('a restarted wizard says what a new context costs', () =>
     it('lets the action run when no dialog host is mounted', async () =>
     {
         await expect(confirmRetranslation('finish')).resolves.toBe(true);
+    });
+
+    it('asks nothing when the engine proposes the change as a refresh instead', async () =>
+    {
+        mockApi.getLexiconRefresh.mockResolvedValue({ engine: true, plan: null, run: null });
+        const request = jest.fn().mockResolvedValue(false);
+        useConfirmStore.setState({ request });
+
+        await expect(confirmRetranslation('style')).resolves.toBe(true);
+        expect(request).not.toHaveBeenCalled();
     });
 });

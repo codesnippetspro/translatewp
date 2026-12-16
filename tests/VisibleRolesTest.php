@@ -79,14 +79,6 @@ ready_site( true, [ 'editor', 'nope', 'author' ], 0, [] );
 assert_true( [ 'editor', 'author' ] === Audience::visible_roles(), 'Unknown roles are dropped when read' );
 assert_true( isset( Audience::role_names()['subscriber'] ), 'The site roles are offered by slug' );
 
-// --- the admin app reads the roles from the plugin ---
-ready_site( true, [], 0, [] );
-$admin = new \TranslateWP\Functionality\Endpoints\Admin( 'translatewp', TRANSLATEWP_VERSION );
-$roles = $admin->get_roles( null );
-assert_true( is_array( $roles ) && 'Editor' === ( $roles['editor'] ?? null ), 'get-roles returns slug => name' );
-$registered = array_map( static fn( $route ) => $route->getPath(), $admin->define_endpoints() );
-assert_true( in_array( 'get-roles', $registered, true ), 'get-roles is a registered admin route' );
-
 if ( $failures > 0 ) {
 	fwrite( STDERR, "VisibleRolesTest: {$failures} failure(s)\n" );
 	exit( 1 );

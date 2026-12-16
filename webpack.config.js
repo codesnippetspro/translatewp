@@ -10,7 +10,8 @@ module.exports = {
         admin: path.resolve(__dirname, 'src/entry-points/admin.tsx'),
         'network-admin': path.resolve(__dirname, 'src/entry-points/networkAdmin.tsx'),
         translatewp: path.resolve(__dirname, 'src/entry-points/translatewp.tsx'),
-        editor: path.resolve(__dirname, 'src/entry-points/editor.tsx')
+        editor: path.resolve(__dirname, 'src/entry-points/editor.tsx'),
+        'elementor-preview': path.resolve(__dirname, 'src/entry-points/elementorPreview.tsx')
     },
     watchOptions: {
         ignored: ['**/build/**', '**/node_modules/**', '**/.git/**'],

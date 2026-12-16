@@ -2,39 +2,13 @@
 
 namespace TranslateWP\Functionality\Endpoints;
 
-use PluboRoutes\Middleware\SchemaValidator;
-
 /**
  * Base class for all API endpoint groups
  * Provides common functionality for endpoint registration and management
  */
 abstract class BaseApiEndpoints {
 
-    // HTTP Status Code Constants.
-    const HTTP_OK = 200;
-    const HTTP_CREATED = 201;
-    const HTTP_NO_CONTENT = 204;
-    const HTTP_BAD_REQUEST = 400;
-    const HTTP_UNAUTHORIZED = 401;
-    const HTTP_FORBIDDEN = 403;
-    const HTTP_NOT_FOUND = 404;
-    const HTTP_METHOD_NOT_ALLOWED = 405;
-    const HTTP_NOT_ACCEPTABLE = 406;
-    const HTTP_UNSUPPORTED_MEDIA_TYPE = 415;
     const HTTP_UNPROCESSABLE_ENTITY = 422;
-    const HTTP_INTERNAL_SERVER_ERROR = 500;
-    const HTTP_BAD_GATEWAY = 502;
-    const HTTP_SERVICE_UNAVAILABLE = 503;
-
-    // Common Error Codes.
-    const ERROR_VALIDATION_FAILED = 'validation_failed';
-    const ERROR_INVALID_PARAMETER = 'invalid_parameter';
-    const ERROR_MISSING_PARAMETER = 'missing_parameter';
-    const ERROR_PERMISSION_DENIED = 'permission_denied';
-    const ERROR_NOT_FOUND = 'not_found';
-    const ERROR_ALREADY_EXISTS = 'already_exists';
-    const ERROR_SERVER_ERROR = 'server_error';
-    const ERROR_EXTERNAL_API_ERROR = 'external_api_error';
 
     protected $plugin_name;
     protected $plugin_version;
@@ -86,13 +60,6 @@ abstract class BaseApiEndpoints {
         }
 
         return $schema;
-    }
-
-    /**
-     * Create schema validator middleware
-     */
-    protected function create_schema_validator( $schema_file ) {
-        return new SchemaValidator( $this->load_schema( $schema_file ) );
     }
 
     /**
@@ -233,42 +200,5 @@ abstract class BaseApiEndpoints {
         ];
 
         return new \WP_Error( $status_code, $message, $response_data );
-    }
-
-    /**
-     * Handle exceptions with standardized error responses
-     */
-    protected function handle_exception( \Exception $e, $operation = 'operation' ) {
-        $this->log_endpoint_activity(
-            "Exception in {$operation}",
-            [
-				'error' => $e->getMessage(),
-				'file' => $e->getFile(),
-				'line' => $e->getLine(),
-			]
-        );
-
-        return $this->error_response(
-            self::HTTP_INTERNAL_SERVER_ERROR,
-            self::ERROR_SERVER_ERROR,
-            "Failed to {$operation}",
-            [ 'message' => $e->getMessage() ]
-        );
-    }
-
-    /**
-     * Check if user has specific capability
-     */
-    protected function check_user_capability( $capability, $error_message = 'Insufficient permissions' ) {
-        if ( ! current_user_can( $capability ) ) {
-            return $this->error_response(
-                self::HTTP_FORBIDDEN,
-                self::ERROR_PERMISSION_DENIED,
-                $error_message,
-                [ 'required_capability' => $capability ]
-            );
-        }
-
-        return null;
     }
 }

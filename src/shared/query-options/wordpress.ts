@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { getWordPressPostTypes, getWordPressCategories, getWordPressLexiconCategories, getWordPressLexiconTerms, getWordPressRoles } from "@/shared/api/wordpress";
+import { getWordPressPostTypes, getWordPressCategories, getWordPressLexiconCategories, getWordPressLexiconTerms } from "@/shared/api/wordpress";
 
 export const getWordPressPostTypesQueryOptions = queryOptions({
     queryKey: ['getWordPressPostTypes'],
@@ -13,24 +13,18 @@ export const getWordPressPostTypesQueryOptions = queryOptions({
     }
 });
 
-export const getWordPressRolesQueryOptions = queryOptions({
-    queryKey: ['getWordPressRoles'],
-    queryFn: async () => {
-        const roles = await getWordPressRoles() as Record<string, string>;
-
-        return Object.entries(roles).map(([value, label]) => ({ label, value })) as { label: string; value: string }[];
-    }
-});
+// WordPress sends a category name with its HTML entities encoded (&amp;).
+const plainText = (html: string): string => new DOMParser().parseFromString(html, 'text/html').documentElement.textContent ?? html;
 
 export const getWordPressCategoriesQueryOptions = queryOptions({
     queryKey: ['getWordPressCategories'],
     queryFn: async () => {
-        const categories = await getWordPressCategories() as any[];
+        const { categories, complete } = await getWordPressCategories();
 
-        return categories.map((category: { id: number; name: string }) => ({
-            label: category.name,
-            value: String(category.id)
-        })) as { label: string; value: string }[];
+        return {
+            options: categories.map(category => ({ label: plainText(category.name), value: String(category.id) })),
+            complete,
+        };
     }
 });
 

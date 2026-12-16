@@ -369,6 +369,11 @@ class ProEligibility {
 			return self::state_from_error( $response );
 		}
 
+		if ( is_array( $response ) ) {
+			EngineSwitch::observe( $response );
+			EngineSignature::observe( $response );
+		}
+
 		return self::parse( is_array( $response ) ? $response : [] );
 	}
 

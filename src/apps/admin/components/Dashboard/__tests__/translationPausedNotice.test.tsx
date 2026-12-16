@@ -50,6 +50,26 @@ describe('the Overview says when translation is paused', () =>
         expect(container.querySelector('a')?.getAttribute('href')).toBe('https://portal.example/upgrade');
     });
 
+    it('says the hourly limit is the cause, with no allowance link, when the latest event is an hourly block', async () =>
+    {
+        (window as { translatewpPro?: unknown }).translatewpPro = { upgradeUrl: 'https://portal.example/upgrade' };
+        mockApi.getJobEvents.mockResolvedValue({ events: [{ id: '1', siteId: 's', accountId: 'a', kind: 'rate_limit_block', occurredAt: '2026-09-14T12:00:00.000Z' }] });
+        const container = await render();
+        expect(container.textContent).toContain('Translation is paused for about an hour');
+        expect(container.textContent).toContain('reached its hourly limit');
+        expect(container.textContent).not.toContain('allowance');
+        expect(container.querySelector('a')).toBeNull();
+    });
+
+    it('keeps the allowance wording and link for a quota block', async () =>
+    {
+        (window as { translatewpPro?: unknown }).translatewpPro = { upgradeUrl: 'https://portal.example/upgrade' };
+        mockApi.getJobEvents.mockResolvedValue({ events: [{ id: '1', siteId: 's', accountId: 'a', kind: 'quota_block', occurredAt: '2026-09-14T12:00:00.000Z' }] });
+        const container = await render();
+        expect(container.textContent).toContain('allowance for this period is used up');
+        expect(container.textContent).not.toContain('about an hour');
+    });
+
     it('shows nothing when the latest event is something else or there is none', async () =>
     {
         mockApi.getJobEvents.mockResolvedValue({ events: [{ id: '1', siteId: 's', accountId: 'a', kind: 'provider_error', occurredAt: '2026-09-14T12:00:00.000Z' }] });

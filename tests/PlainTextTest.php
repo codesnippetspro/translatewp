@@ -21,6 +21,9 @@ assert_true( "Chef\u{2019}s table" === PlainText::decode( 'Chef&#8217;s table' )
 assert_true( '<b>bold</b>' === PlainText::decode( '&lt;b&gt;bold&lt;/b&gt;' ), 'decoding never adds markup of its own' );
 assert_true( 'Fern & Finch' === PlainText::blog_name( (object) [ 'blogname' => 'Fern &amp; Finch' ] ), 'a blog name decodes' );
 assert_true( '' === PlainText::blog_name( (object) [] ), 'a site without a name is empty' );
+assert_true( 'Fresh bread every day' === PlainText::collapse( "  Fresh  bread\n\tevery \r\n day \n" ), 'runs of spaces, tabs and line breaks become one space and the ends are trimmed' );
+assert_true( '' === PlainText::collapse( " \n\t " ), 'whitespace alone collapses to nothing' );
+assert_true( "a\xC3  b" === PlainText::collapse( "  a\xC3  b  " ), 'text that is not valid UTF-8 is only trimmed' );
 
 // Every title read in shipped code goes through PlainText, so an encoded title
 // can never reach the admin app again.

@@ -156,13 +156,17 @@ class TranslateWP extends Script {
 						'page_placement'  => SwitcherPlacement::page_placement( get_queried_object_id() ),
 						// The translation language the address names, '' on a plain address.
 						'requested_locale' => LanguageUrl::requested_locale(),
+						'personal'         => \TranslateWP\Components\PersonalRequest::current(),
+						'server_translates' => \TranslateWP\Functionality\SignedInResponse::serves_user(),
 						'orbital'          => (bool) ( ProEligibility::cached()['entitled'] ?? false ),
 						'can_administer'   => \TranslateWP\Components\Access::can_administer(),
 						// The site name as document titles print it.
 						'site_name'        => PlainText::decode( (string) get_bloginfo( 'name', 'display' ) ),
 					],
                     $this->setup_notice(),
+                    \TranslateWP\Components\TranslatedAddresses::page_context(),
                     self::opens_edit_mode() ? [
+						'site_texts'        => (object) \TranslateWP\Functionality\SignedInResponse::editor_texts(),
 						'page_object'       => self::page_object(),
 						'settings_revision' => \TranslateWP\Functionality\Endpoints\Admin::settings_revision_value(),
 						'pro'               => [
@@ -176,7 +180,7 @@ class TranslateWP extends Script {
                 ),
 				'options'   => $this->get_frontend_options(),
 				'settingsUrl' => \TranslateWP\Components\Access::can( \TranslateWP\Components\Access::SETTINGS ) ? admin_url( 'admin.php?page=translatewp-settings#switcher' ) : '',
-			] + self::manager_flags(),
+			] + self::page_manager_flags(),
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
         ) . ';';
     }
@@ -221,13 +225,25 @@ class TranslateWP extends Script {
         return [
             'type' => $type,
             'id'   => (string) $id,
-            'url'  => (string) get_permalink( $id ),
+            'url'  => \TranslateWP\Components\LanguageUrl::source( (string) get_permalink( $id ) ),
         ];
+    }
+
+    private static function page_manager_flags(): array {
+        $flags = self::manager_flags();
+        if ( \TranslateWP\Components\PersonalRequest::shop_screen() ) {
+            return [
+                'can'       => array_fill_keys( array_keys( $flags['can'] ), false ),
+                'canManage' => false,
+            ];
+        }
+
+        return $flags;
     }
 
     /** Edit mode opens for editing, retranslating or the switcher settings. */
     private static function opens_edit_mode(): bool {
-        $flags = self::manager_flags()['can'];
+        $flags = self::page_manager_flags()['can'];
 
         return $flags['edit'] || $flags['retranslate'] || $flags['settings'];
     }
@@ -248,7 +264,7 @@ class TranslateWP extends Script {
         ];
     }
 
-    public function get_frontend_options(): array {
+    public static function get_frontend_options(): array {
         $translation_settings   = array_merge(
             [
 				'auto_translate'            => true,

@@ -219,10 +219,6 @@ class Access {
 		return in_array( $path, self::DELEGATED_SETTINGS, true );
 	}
 
-	public static function is_readable_setting( string $path ): bool {
-		return self::is_delegated_setting( $path ) || in_array( $path, self::READ_ONLY_SETTINGS, true );
-	}
-
 	/**
 	 * Whether the current user may read a settings path: an administrator
 	 * any; Manage settings the delegated settings; Manage settings or the

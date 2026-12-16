@@ -162,31 +162,3 @@ export const LanguageMultiSelect = ({ selected, onChange, excludeLocales = [], p
         />
     </div>
 );
-
-interface LanguageMultiselectProps {
-    defaultValue?: string[];
-    value?: string[];
-    onChange: (value: string[]) => void;
-    placeholder?: string;
-    excludeLocales?: string[];
-    compact?: boolean;
-}
-
-/**
- * Controlled or uncontrolled wrapper for callers that own the selection as
- * `value` (the setup wizard's language step).
- */
-export const LanguageMultiselect = ({ defaultValue, value, onChange, placeholder, excludeLocales, compact }: LanguageMultiselectProps) =>
-{
-    const isControlled = value !== undefined;
-    const [internalSelected, setInternalSelected] = useState<string[]>(defaultValue ?? []);
-    const selected = isControlled ? value : internalSelected;
-
-    const handleChange = (next: string[]) =>
-    {
-        if (!isControlled) setInternalSelected(next);
-        onChange(next);
-    };
-
-    return <LanguageMultiSelect selected={selected} onChange={handleChange} placeholder={placeholder} excludeLocales={excludeLocales} compact={compact} />;
-};

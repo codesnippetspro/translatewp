@@ -7,6 +7,7 @@ use TranslateWP\Functionality\Endpoints\Management;
 use TranslateWP\Functionality\Endpoints\Admin;
 use TranslateWP\Functionality\Endpoints\Transparency;
 use TranslateWP\Functionality\Endpoints\LexiconCandidates;
+use TranslateWP\Functionality\Endpoints\Background;
 use TranslateWP\Functionality\Endpoints\Indexing;
 use TranslateWP\Functionality\Endpoints\KeepWarmEndpoints;
 use TranslateWP\Functionality\Endpoints\Connect as ConnectEndpoints;
@@ -45,6 +46,7 @@ class ApiEndpoints {
 
 		// Warm-up indexer endpoints.
 		new Indexing( $this->plugin_name, $this->plugin_version );
+		new Background( $this->plugin_name, $this->plugin_version );
 
 		// Portal connect endpoints.
 		new ConnectEndpoints( $this->plugin_name, $this->plugin_version );

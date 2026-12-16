@@ -472,7 +472,7 @@ assert_true(
 	'retranslate-page must bump the cache generation, got ' . TranslationStore::cache_generation() . ' from ' . $generation_before
 );
 
-// F37: the bump is scoped to the retranslated language. German advances; French,
+// The bump is scoped to the retranslated language. German advances; French,
 // never retranslated, stays on the site-wide fallback so its visitors keep the
 // warm local cache.
 assert_true(

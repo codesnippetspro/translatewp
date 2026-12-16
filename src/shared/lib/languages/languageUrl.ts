@@ -76,3 +76,35 @@ export const localizeUrl = (href: string, locale: string, languages: UrlLanguage
 
     return url.toString();
 };
+
+/**
+ * The address of the page on screen in the given language. A page with
+ * translated addresses is told by the server in `alternates`; any other page
+ * is the folder plus its path. The query and the fragment stay.
+ */
+export const localizeCurrentUrl = (
+    href: string,
+    locale: string,
+    languages: UrlLanguage[],
+    homeUrl: string,
+    alternates?: Record<string, string>,
+): string =>
+{
+    const alternate = alternates?.[locale];
+    if (!alternate) return localizeUrl(href, locale, languages, homeUrl);
+
+    try
+    {
+        const current = new URL(href);
+        const target = new URL(alternate);
+        target.search = current.search;
+        target.searchParams.delete(LANG_QUERY_PARAM);
+        target.hash = current.hash;
+
+        return target.toString();
+    }
+    catch
+    {
+        return localizeUrl(href, locale, languages, homeUrl);
+    }
+};

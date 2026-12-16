@@ -2,6 +2,7 @@ import { __ } from '@wordpress/i18n';
 
 import { getRetranslationEstimate } from '@/shared/api/admin';
 import { getQuota } from '@/shared/api/quota';
+import { engineRefreshes } from '@/shared/lib/lexiconRefresh';
 import { quotaCostSentence, retranslatedAgainSentence } from '@/shared/lib/retranslationScope';
 import { useConfirmStore } from '@/apps/setup/stores/confirmStore';
 
@@ -37,7 +38,7 @@ const CONFIRM_LABELS = {
 export const confirmRetranslation = async (action: keyof typeof LEADS): Promise<boolean> =>
 {
     const request = useConfirmStore.getState().request;
-    if (!request) {
+    if (!request || await engineRefreshes()) {
         return true;
     }
 

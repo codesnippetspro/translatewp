@@ -2,6 +2,7 @@ import { __, sprintf } from '@wordpress/i18n';
 
 import type { DashboardMetrics } from '@/shared/api/admin';
 import { Card } from '@/shared/components/adminSurface';
+import { formatNumber } from '@/shared/lib/formatNumber';
 
 const FULL_PERCENT = 100;
 const CHART_WIDTH = 600;
@@ -9,7 +10,6 @@ const CHART_HEIGHT = 160;
 const CHART_PADDING = 12;
 const HISTORY_LIMIT = 14;
 
-export const formatMetric = (value: number) => new Intl.NumberFormat().format(value);
 
 export const InsightGauge = ({ value, label }: { value: number; label: string }) => {
 	const percent = Math.max(0, Math.min(FULL_PERCENT, value));
@@ -52,10 +52,10 @@ export const UsageHistory = ({ data }: { data: DashboardMetrics }) => {
 		typeof point.reusePercent === 'number' ? [{ ...point, reusePercent: point.reusePercent }] : []
 	));
 	const charts = [
-		{ key: 'reusePercent' as const, title: __('Translation reuse over time', 'translate'),
-			unit: __('Reused translations (%)', 'translate'), line: true },
-		{ key: 'cachedHits' as const, title: __('Reused text over time', 'translate'),
-			unit: __('Cache hits', 'translate'), line: false },
+		{ key: 'reusePercent' as const, title: __('How much was reused, by day', 'translate'),
+			unit: __('Reused (%)', 'translate'), line: true },
+		{ key: 'cachedHits' as const, title: __('Texts reused, by day', 'translate'),
+			unit: __('Texts reused', 'translate'), line: false },
 	];
 
 	return (
@@ -75,10 +75,10 @@ export const UsageHistory = ({ data }: { data: DashboardMetrics }) => {
 				return (
 					<Card key={chart.key} title={chart.title} className="min-w-0">
 						{data.usageAvailable === false && (
-							<p className="m-0 text-sm">{__('Usage data is unavailable.', 'translate')}</p>
+							<p className="m-0 text-sm">{__('The usage numbers could not be loaded.', 'translate')}</p>
 						)}
 						{data.usageAvailable !== false && points.length === 0 && (
-							<p className="m-0 text-sm">{__('No daily history available yet.', 'translate')}</p>
+							<p className="m-0 text-sm">{__('No daily numbers yet.', 'translate')}</p>
 						)}
 						{data.usageAvailable !== false && points.length > 0 && (
 							<>
@@ -86,8 +86,8 @@ export const UsageHistory = ({ data }: { data: DashboardMetrics }) => {
 									<span>{chart.unit}</span>
 									<span>{sprintf(
 										// translators: 1: minimum chart scale value, 2: maximum chart scale value.
-										__('Scale: %1$s–%2$s', 'translate'),
-										formatMetric(minimum), formatMetric(maximum)
+										__('Chart runs from %1$s to %2$s', 'translate'),
+										formatNumber(minimum), formatNumber(maximum)
 									)}</span>
 								</div>
 								<svg viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`} aria-hidden="true"
@@ -113,11 +113,11 @@ export const UsageHistory = ({ data }: { data: DashboardMetrics }) => {
 									<span>{points[points.length - 1].period}</span>
 								</div>
 								<p className="m-0 text-xs text-translatewp-muted">
-									{__('Up to 14 daily values in UTC. Today is incomplete.', 'translate')}
+									{__('The last 14 days, in UTC time. Today is not finished yet.', 'translate')}
 								</p>
 								<details className="text-sm">
 									<summary className="cursor-pointer text-translatewp-primary">
-										{__('View daily values', 'translate')}
+										{__('Show the numbers for each day', 'translate')}
 									</summary>
 									<table className="w-full text-start">
 										<caption className="sr-only">{chart.title}</caption>
@@ -134,7 +134,7 @@ export const UsageHistory = ({ data }: { data: DashboardMetrics }) => {
 										<tbody>{points.map((point, index) => (
 											<tr key={index}>
 												<th scope="row" className="text-start font-normal">{point.period}</th>
-												<td className="text-end">{formatMetric(point[chart.key])}</td>
+												<td className="text-end">{formatNumber(point[chart.key])}</td>
 											</tr>
 										))}</tbody>
 									</table>

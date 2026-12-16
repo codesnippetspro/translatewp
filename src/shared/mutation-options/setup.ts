@@ -1,11 +1,4 @@
-import { finishSetup, saveSetupStep, scanContext, type SaveStepInput } from '@/shared/api/setup';
-
-export const scanContextMutationOptions = () =>
-{
-    return {
-        mutationFn: scanContext,
-    };
-};
+import { finishSetup, saveSetupStep, type SaveStepInput } from '@/shared/api/setup';
 
 export const saveSetupStepMutationOptions = () =>
 {

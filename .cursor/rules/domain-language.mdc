@@ -8,7 +8,7 @@ identifiers, and UI strings, and respect every `Avoid` list. Key rules:
 
 - **Site** is the API-issued UUID for metering and cache attribution — not a URL,
   domain, customer, or the old `siteId` URL hash.
-- **Usage** is observed metering, for ops only. Never call it "rate limit",
+- **Usage** is metering. Never call it "rate limit",
   "quota", or "budget".
 - Keep the switcher measurements distinct: **switcher offset** (distance from the
   window edge), **switcher icon size** (the graphic), **switcher padding** (space

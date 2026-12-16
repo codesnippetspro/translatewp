@@ -6,13 +6,11 @@ required final verification remain in force.
 
 # GitHub Copilot instructions — TranslateWP
 
-## HARD RULE: TranslateWP domains (TWP-243)
+## HARD RULE: TranslateWP domains
 
 Use only https://translatewp.ai/ and its www, app, api, admin and analytics
-subdomains for customer-visible product URLs. Internal environment domains are
-specified in the owner's private domain records; never commit them here or
-include them in customer packages. No other product domain may be introduced
-in code, configuration, metadata, documentation, links, emails, tests or examples.
+subdomains for customer-visible product URLs. No other product domain may be
+introduced in code, configuration, metadata, documentation, links, emails, tests or examples.
 Remove existing violations. A new domain requires an owner decision first.
 
 This file re-delivers the repository ruleset to Copilot. The canonical version is
@@ -53,7 +51,7 @@ React/TypeScript apps built with `@wordpress/scripts`.
   `CONTEXT.md` vocabulary (Site = UUID; Usage ≠ "rate limit"/"quota"). Translate
   whole sentences, no HTML inside strings, use `…`.
 - Comments state a current constraint only — no narration, no history, no
-  rationale. That belongs in the commit message.
+  rationale.
 
 ## Seams that must not be bypassed
 

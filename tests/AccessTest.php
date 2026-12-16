@@ -117,7 +117,6 @@ foreach ( [ 'translations.settings', 'translations.context', 'translations.style
 foreach ( [ 'languages.list', 'languages.seo', 'advanced', 'setup', 'site', 'ai.model' ] as $path ) {
 	assert_true( ! Access::is_delegated_setting( $path ), "{$path} stays with administrators" );
 }
-assert_true( Access::is_readable_setting( 'languages.list' ) && ! Access::is_readable_setting( 'advanced' ), 'a granted user can read the language list the settings are shown for, and nothing administrative' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "AccessTest: {$failures} assertion(s) failed\n" );

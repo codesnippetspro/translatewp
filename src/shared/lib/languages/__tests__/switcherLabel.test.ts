@@ -92,3 +92,16 @@ describe('regional names in the language catalogue', () =>
         expect(catalogue[locale].region).toBeUndefined();
     });
 });
+
+describe('switcherLabel with Code only', () =>
+{
+    it.each([['en', 'EN'], ['de', 'DE'], ['pt-br', 'PT-BR'], ['de-at', 'DE-AT'], ['es_419', 'ES-419']])('%s is %s', (locale, code) =>
+    {
+        expect(switcherLabel({ locale }, { regionalNames: 'code' })).toBe(code);
+    });
+
+    it('Code only shows the code even for a language with a custom label', () =>
+    {
+        expect(switcherLabel({ locale: 'pt-br', switcher_label: 'Brasil' }, { regionalNames: 'code' })).toBe('PT-BR');
+    });
+});

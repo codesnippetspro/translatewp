@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use TranslateWP\Components\Options;
 use TranslateWP\Components\SwitcherPlacement;
 
 require dirname( __DIR__ ) . '/vendor/autoload.php';
@@ -33,11 +34,11 @@ foreach ( [ 'prepend', 'append' ] as $legacy ) {
 	check_placement( $stored === SwitcherPlacement::sanitize( $stored ), "A stored {$legacy} anchor is still read" );
 }
 check_placement( 'floating' === SwitcherPlacement::anchor_fallback(), 'The anchor fallback shows the floating switcher by default' );
-SwitcherPlacement::save_anchor_fallback( 'none' );
+Options::update( 'languages.switcher', [ SwitcherPlacement::ANCHOR_FALLBACK_KEY => 'none' ] );
 check_placement( 'none' === SwitcherPlacement::anchor_fallback(), 'The anchor fallback can be set to no switcher' );
-SwitcherPlacement::save_anchor_fallback( 'sideways' );
-check_placement( 'none' === SwitcherPlacement::anchor_fallback(), 'An unknown fallback value is ignored' );
-SwitcherPlacement::save_anchor_fallback( 'floating' );
+Options::update( 'languages.switcher', [ SwitcherPlacement::ANCHOR_FALLBACK_KEY => 'sideways' ] );
+check_placement( 'floating' === SwitcherPlacement::anchor_fallback(), 'An unknown fallback value reads as the default' );
+Options::update( 'languages.switcher', [] );
 
 $anchor = [ 'kind' => 'anchor', 'selector' => 'body > main > article:nth-of-type(2)', 'position' => 'before' ];
 check_placement( $anchor === SwitcherPlacement::sanitize( $anchor ), 'An unrestricted anchor keeps its CSS path and position' );

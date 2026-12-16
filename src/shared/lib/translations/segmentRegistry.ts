@@ -1,6 +1,5 @@
 import { ContextGrouping, type ContextGroup } from '@/shared/lib/translations/ContextGrouping';
 import { TranslatableEntry } from '@/shared/lib/translations/TranslatableEntry';
-import { EntryType } from '@/shared/lib/translations/constants';
 
 // What the front-end editor works on. Every translated
 // group a signed-in administrator's page applied is recorded here with its
@@ -175,8 +174,6 @@ export const applyPayload = (segment: AppliedSegment, payload: string, write: (e
     });
     segment.translatedPayload = payload;
 };
-
-export const entryIsText = (entry: TranslatableEntry): boolean => entry.type === EntryType.TEXT;
 
 export const segmentRegistry = new SegmentRegistry();
 export default segmentRegistry;

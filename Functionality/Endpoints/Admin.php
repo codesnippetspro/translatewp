@@ -76,14 +76,6 @@ class Admin extends BaseApiEndpoints {
         );
         $get_post_types->useMiddleware( $cors );
 
-        $get_roles = new GetEndpoint(
-            $this->namespace,
-            'get-roles',
-            [ $this, 'get_roles' ],
-            [ $this, 'settings_permissions_check' ]
-        );
-        $get_roles->useMiddleware( $cors );
-
         $get_data = new GetEndpoint(
             $this->namespace,
             'get-data',
@@ -190,7 +182,6 @@ class Admin extends BaseApiEndpoints {
 			$switcher_position,
 			$service_blocked,
             $get_post_types,
-            $get_roles,
             $get_data,
             $update_data,
             $create_lexicon_term,
@@ -255,10 +246,6 @@ class Admin extends BaseApiEndpoints {
 
     public function get_post_types( $request ) {
         return get_post_types( [ 'public' => true ], 'objects' );
-    }
-
-    public function get_roles( $request ) {
-        return \TranslateWP\Components\Audience::role_names();
     }
 
     public function get_data( $request ) {
@@ -438,7 +425,7 @@ class Admin extends BaseApiEndpoints {
             // translation is made from, so it retranslates once; adding or
             // removing a translation language does not.
             if ( '' !== $previous_default && self::default_locale_of( $data ) !== $previous_default ) {
-                do_action( 'translatewp_translation_affecting_settings_saved' );
+                do_action( 'translatewp_default_language_moved' );
             }
         }
 
@@ -515,7 +502,7 @@ class Admin extends BaseApiEndpoints {
 
         $pages     = [];
         $languages = [];
-        foreach ( ( new IndexQueue() )->completed_rows() as $row ) {
+        foreach ( ( new IndexQueue() )->completed_rows( true ) as $row ) {
             $language = (string) $row['language'];
             if ( '' === $language ) {
                 continue;
@@ -914,7 +901,7 @@ class Admin extends BaseApiEndpoints {
 
 	private const SWITCHER_TRIGGERS       = [ 'name_flag', 'flag', 'icon' ];
 	private const SWITCHER_ICON_STYLES    = [ 'rectangle', 'square', 'circle' ];
-	private const SWITCHER_REGIONAL_NAMES = [ 'full', 'short' ];
+	private const SWITCHER_REGIONAL_NAMES = [ 'full', 'short', 'code' ];
 	private const SWITCHER_BACKGROUND_STYLES = [ 'solid', 'transparent', 'glass' ];
 	private const SWITCHER_COLOR_KEYS     = [ 'text_color', 'background_color', 'border_color', 'highlight_text', 'highlight_bg', 'loading_border_color' ];
 	private const SWITCHER_PIXEL_KEYS     = [ 'offset', 'icon_size', 'padding' ];
@@ -1195,7 +1182,7 @@ class Admin extends BaseApiEndpoints {
 		$profiles = [];
 		foreach ( \TranslateWP\Components\TranslationProxySettings::target_languages() as $language ) {
 			$profiles[ $language ] = \TranslateWP\Components\TranslationFingerprint::stable_stringify(
-				\TranslateWP\Components\TranslationFingerprint::model_profile( \TranslateWP\Components\TranslationProxySettings::ai_settings( $language ) )
+				\TranslateWP\Components\TranslationFingerprint::model_profile( \TranslateWP\Components\TranslationAiSettings::build( $language, false ) )
 			);
 		}
 		return $profiles;

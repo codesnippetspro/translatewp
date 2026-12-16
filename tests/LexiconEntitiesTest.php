@@ -5,24 +5,23 @@ declare(strict_types=1);
 use TranslateWP\Functionality\Endpoints\Admin;
 
 require dirname( __DIR__ ) . '/vendor/autoload.php';
+
+// Minimal WP_Query: returns the posts in $GLOBALS['wp_test_query_posts']. Declared before the shared doubles so this one is used.
+class WP_Query {
+	public array $posts = [];
+	public int $found_posts = 0;
+	public int $max_num_pages = 1;
+
+	public function __construct( array $args = [] ) {
+		$this->posts       = $GLOBALS['wp_test_query_posts'] ?? [];
+		$this->found_posts = count( $this->posts );
+	}
+}
+
 require_once __DIR__ . '/wp-test-stubs.php';
 
 if ( ! defined( 'TRANSLATEWP_VERSION' ) ) {
 	define( 'TRANSLATEWP_VERSION', '0.9.0' );
-}
-
-// Minimal WP_Query: returns the posts in $GLOBALS['wp_test_query_posts'].
-if ( ! class_exists( 'WP_Query' ) ) {
-	class WP_Query {
-		public array $posts = [];
-		public int $found_posts = 0;
-		public int $max_num_pages = 1;
-
-		public function __construct( array $args = [] ) {
-			$this->posts       = $GLOBALS['wp_test_query_posts'] ?? [];
-			$this->found_posts = count( $this->posts );
-		}
-	}
 }
 
 if ( ! function_exists( 'wp_get_post_terms' ) ) {

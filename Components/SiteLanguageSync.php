@@ -2,9 +2,12 @@
 
 namespace TranslateWP\Components;
 
+use TranslateWP\Functionality\Indexer;
+
 class SiteLanguageSync {
 
 	public const RETRY_HOOK = 'translatewp_language_sync_retry';
+	private const BAD_REQUEST = 400;
 	// Set while a save that should start translation waits on a retried sync.
 	private const START_PENDING_OPTION = 'translatewp_language_sync_start_pending';
 	private const RETRY_DELAY_SECONDS = 60;
@@ -26,12 +29,7 @@ class SiteLanguageSync {
 
 		$languages = self::active_languages_for_sync();
 
-		$response = SiteRequests::put(
-			'/v1/site/languages',
-			[
-				'languages' => $languages,
-			]
-		);
+		$response = self::send( $languages );
 
 		if ( ! is_wp_error( $response ) ) {
 			ActionLog::record( 'Language list sent to the service: ' . implode( ', ', array_map( static fn ( $language ) => (string) ( $language['locale'] ?? $language ), $languages ) ) );
@@ -68,15 +66,30 @@ class SiteLanguageSync {
 		wp_schedule_single_event( time() + self::RETRY_DELAY_SECONDS, self::RETRY_HOOK );
 	}
 
-	public static function retry_sync(): void {
-		$languages = self::active_languages_for_sync();
-
+	/**
+	 * Sends the languages with the spine catalog.
+	 */
+	private static function send( array $languages ) {
 		$response = SiteRequests::put(
 			'/v1/site/languages',
 			[
-				'languages' => $languages,
+				'languages'    => $languages,
+				'spineSources' => Indexer::spine_catalog(),
 			]
 		);
+		$refused  = is_wp_error( $response ) && self::BAD_REQUEST === (int) ( ( (array) $response->get_error_data() )['status'] ?? 0 );
+		if ( $refused ) {
+			ActionLog::record( 'The service did not take the list of spine pages; languages sent without it', 'warning' );
+			$response = SiteRequests::put( '/v1/site/languages', [ 'languages' => $languages ] );
+		}
+
+		return $response;
+	}
+
+	public static function retry_sync(): void {
+		$languages = self::active_languages_for_sync();
+
+		$response = self::send( $languages );
 
 		if ( is_wp_error( $response ) ) {
 			error_log( '[TranslateWP] Site language sync retry failed.' );

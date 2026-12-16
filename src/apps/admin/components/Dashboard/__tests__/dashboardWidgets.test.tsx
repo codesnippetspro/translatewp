@@ -81,9 +81,9 @@ describe('Dashboard widgets', () =>
         expect(html).not.toContain(EMPTY_TRANSLATIONS);
         expect(html).not.toContain(EMPTY_CONTENT);
         expect(html).not.toContain(EMPTY_LEXICON);
-        expect(html).toContain('Currently ready pages completed in the last 24 hours, counted once per language.');
+        expect(html).toContain('Pages whose translation finished in the last 24 hours. A page translated into two languages counts twice.');
         expect(html).toContain('>36%<');
-        expect(html).toContain('Share of lookups served from existing translations today and yesterday.');
+        expect(html).toContain('Share of translation requests answered with a translation you already had, today and yesterday.');
         expect(html).toContain('>240<');
         expect(html).toContain('The Lexicon fixes how a word or phrase is translated');
     });
@@ -97,21 +97,34 @@ describe('Dashboard widgets', () =>
                 { period: 'Sep 11', totalTokens: 10, cachedHits: 7, reusePercent: 70 },
             ],
         }} />);
-        const reuse = html.slice(html.indexOf('Translation reuse over time'), html.indexOf('Reused text over time'));
+        const reuse = html.slice(html.indexOf('How much was reused, by day'), html.indexOf('Texts reused, by day'));
 
         expect(reuse).toContain('Sep 11');
         expect(reuse).not.toContain('Sep 10');
         expect(reuse.match(/<circle/g)).toHaveLength(1);
-        expect(reuse).toContain('Scale: 0–100');
+        expect(reuse).toContain('Chart runs from 0 to 100');
 
         const quiet = renderToStaticMarkup(<UsageHistory data={{
             ...populatedMetrics,
             tokenTrend: [{ period: 'Sep 10', totalTokens: 0, cachedHits: 0, reusePercent: null }],
         }} />);
-        const quietReuse = quiet.slice(quiet.indexOf('Translation reuse over time'), quiet.indexOf('Reused text over time'));
+        const quietReuse = quiet.slice(quiet.indexOf('How much was reused, by day'), quiet.indexOf('Texts reused, by day'));
 
-        expect(quietReuse).toContain('No daily history available yet.');
+        expect(quietReuse).toContain('No daily numbers yet.');
         expect(quietReuse).not.toContain('<circle');
+    });
+
+    test('many languages show the four with most translations, a caption saying so, and a count of all', () =>
+    {
+        const languageUsage = ['de', 'fr', 'es', 'it', 'nl', 'pl'].map((locale, index) => ({ locale, name: locale, translations: 60 - index * 10, share: 10, barColor: '#000' }));
+        const html = renderToStaticMarkup(<DashboardMetricsContent data={{ ...populatedMetrics, languageUsage }} />);
+
+        expect(html).toContain('Most translations · 4 of 6 languages');
+        expect(html).toContain('View all 6 languages');
+        expect(html).not.toContain('Dutch');
+        expect(html).not.toContain('Polish');
+        // The View all button's tooltip warns that it renders on the server only in this static render.
+        expect(console).toHaveErrored();
     });
 
     test('links the Recent Lexicon Entries "View all" to the Lexicon page', () =>

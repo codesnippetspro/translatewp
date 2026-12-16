@@ -9,12 +9,6 @@ export interface PresetOption
     pro?: boolean;
 }
 
-// The presets a Terrestrial site may use; the rest are Orbital.
-export const FREE_PRESETS: Record<PresetKind, string[]> = {
-    style: ['neutral', 'marketing', 'technical'],
-    tone: ['neutral', 'friendly', 'professional', 'casual'],
-};
-
 // The preset lists live here once so the free control and the Pro panel (which
 // renders the same control through the host bridge) never drift apart.
 export const PRESET_OPTIONS: Record<PresetKind, PresetOption[]> = {

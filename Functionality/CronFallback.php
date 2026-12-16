@@ -3,6 +3,7 @@
 namespace TranslateWP\Functionality;
 
 use TranslateWP\Components\AdminNotices;
+use TranslateWP\Components\AfterResponse;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\SiteConnection;
 use TranslateWP\Components\TranslationStore;
@@ -23,9 +24,10 @@ use TranslateWP\Components\TranslationStore;
  * past by more than a minute) or store segments are waiting with no back-fill
  * scheduled, an ordinary front-end request runs one drain batch and one
  * back-fill batch - at most once per minute per site, after the response has
- * flushed so the visitor never waits - and an admin page load does the same
- * inline and shows a notice explaining that scheduled tasks are late and
- * indexing is now happening on page views.
+ * been sent so the visitor never waits (PHP-FPM and LiteSpeed; other servers
+ * leave it to the admin page load) - and an admin page load does the same
+ * inline and shows a notice explaining that scheduled tasks are late, that
+ * translating now moves with page views, and what to ask the host for.
  *
  * It never runs during the visitor miss-proxy REST call itself (those already
  * schedule and inline-drain their own rows), during WP-Cron, or during Ajax.
@@ -55,8 +57,17 @@ class CronFallback {
 	 */
 	private bool $announced_late = false;
 
-	public function __construct( $plugin_name = '', $plugin_version = '' ) {
+	/**
+	 * Runs work once the response has been sent to the visitor; null on a
+	 * server that cannot send the response before the request ends.
+	 *
+	 * @var callable|null fn( callable $work ): void
+	 */
+	private $after_response;
+
+	public function __construct( $plugin_name = '', $plugin_version = '', ?callable $after_response = null ) {
 		unset( $plugin_name, $plugin_version );
+		$this->after_response = $after_response ?? AfterResponse::runner();
 
 		add_action( 'template_redirect', [ $this, 'maybe_run_on_front_end' ] );
 		add_action( 'admin_init', [ $this, 'maybe_run_in_admin' ] );
@@ -65,24 +76,19 @@ class CronFallback {
 	}
 
 	/**
-	 * Front-end page view: run one drain and one back-fill batch after the
-	 * response is flushed (FPM), else inline. Never on background requests.
+	 * Front-end page view: run one drain and one back-fill batch once the
+	 * response has been sent. A visitor never waits for the queue, so a server
+	 * that cannot send the response first leaves the work to the admin page
+	 * load and to WP-Cron. Never on background requests.
 	 */
 	public function maybe_run_on_front_end(): void {
-		if ( $this->is_background_request() || ! $this->should_kick() ) {
+		if ( null === $this->after_response || $this->is_background_request() || ! $this->should_kick() ) {
 			return;
 		}
 
 		$this->throttle();
 		$this->announced_late = true;
-
-		if ( function_exists( 'fastcgi_finish_request' ) ) {
-			register_shutdown_function( [ $this, 'run_batch_after_flush' ] );
-
-			return;
-		}
-
-		$this->run_batch();
+		( $this->after_response )( [ $this, 'run_batch' ] );
 	}
 
 	/**
@@ -99,14 +105,6 @@ class CronFallback {
 		$this->run_batch();
 	}
 
-	public function run_batch_after_flush(): void {
-		if ( function_exists( 'fastcgi_finish_request' ) ) {
-			fastcgi_finish_request();
-		}
-
-		$this->run_batch();
-	}
-
 	/**
 	 * One push-drain batch and one back-fill batch through the handlers the
 	 * pipeline already registered. Overdue events are cleared first so a queue
@@ -114,7 +112,7 @@ class CronFallback {
 	 * to a fresh time only while work remains.
 	 */
 	public function run_batch(): void {
-		if ( ! SiteConnection::is_connected() ) {
+		if ( ! SiteConnection::is_connected() || \TranslateWP\Components\EngineSwitch::off() ) {
 			return;
 		}
 
@@ -127,7 +125,8 @@ class CronFallback {
 			do_action( ReadinessReconcile::HOOK );
 		}
 
-		if ( TranslationStore::has_pending_work() ) {
+		// A run of WP-Cron holds the lock for as long as it works, and the back-fill it may be running is off the schedule: not a second one beside it.
+		if ( TranslationStore::has_pending_work() && ! self::cron_is_running() ) {
 			$this->clear_if_late( TranslationStoreSync::BACKFILL_HOOK );
 			do_action( TranslationStoreSync::BACKFILL_HOOK );
 		}
@@ -155,7 +154,7 @@ class CronFallback {
 			'%s<p>%s</p></div>',
 			AdminNotices::open( 'notice-warning', self::DISMISS_ACTION ), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- attributes escaped in AdminNotices::open().
 			esc_html__(
-				'TranslateWP: scheduled tasks are running late on this site, so translations are being indexed as pages are viewed. Indexing keeps progressing this way, just more slowly than usual.',
+				'TranslateWP: this site is not running its scheduled tasks on time, so translations only move forward when someone visits a page. They still get finished, just more slowly. To fix it, ask your web host to make WordPress run its scheduled tasks every few minutes (a server cron job).',
 				'translate'
 			)
 		);
@@ -195,7 +194,10 @@ class CronFallback {
 
 		if ( TranslationStore::has_pending_work() ) {
 			$next = wp_next_scheduled( TranslationStoreSync::BACKFILL_HOOK );
-			if ( false === $next || (int) $next <= time() - self::OVERDUE_SECONDS ) {
+			// WP-Cron takes an event off the schedule while it runs it, so a
+			// back-fill that is running right now looks like none was left.
+			$unscheduled = false === $next && ! self::cron_is_running();
+			if ( $unscheduled || ( false !== $next && (int) $next <= time() - self::OVERDUE_SECONDS ) ) {
 				return true;
 			}
 		}
@@ -207,22 +209,26 @@ class CronFallback {
 		return false;
 	}
 
-	private static function queue_has_push_work(): bool {
-		foreach ( ( new IndexQueue() )->counts() as $count ) {
-			if ( (int) ( $count['pending_push'] ?? 0 ) > 0 ) {
-				return true;
-			}
-		}
+	/** WP-Cron holds the doing_cron lock for as long as a run lasts, and at most WP_CRON_LOCK_TIMEOUT. */
+	private static function cron_is_running(): bool {
+		$started = (float) get_transient( 'doing_cron' );
+		$timeout = defined( 'WP_CRON_LOCK_TIMEOUT' ) ? (int) WP_CRON_LOCK_TIMEOUT : 60;
 
-		return false;
+		return $started > 0 && $started + $timeout > microtime( true );
+	}
+
+	private static function queue_has_push_work(): bool {
+		return ( new IndexQueue() )->has_pending_push();
 	}
 
 	private function should_kick(): bool {
-		if ( ! $this->is_behind() ) {
+		// The throttle is read first: deciding whether the site is behind can
+		// walk the whole queue, and this runs on every page view.
+		if ( false !== get_transient( self::KICK_TRANSIENT ) ) {
 			return false;
 		}
 
-		return false === get_transient( self::KICK_TRANSIENT );
+		return $this->is_behind();
 	}
 
 	private function throttle(): void {

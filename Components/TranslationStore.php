@@ -32,7 +32,9 @@ class TranslationStore {
 	private const SCHEMA_VERSION = 1;
 
 	private const MAX_MAP_ENTRIES     = 400;
+	private const MAX_ADDRESS_ENTRIES = 20;
 	private const MAX_PENDING_HASHES  = 120;
+	private const TEXT_KEY_LENGTH     = 16;
 	private const MAX_TEXT_LENGTH     = 5000;
 	private const MAX_PAYLOAD_LENGTH  = 16384;
 	private const MAX_HASH_LENGTH     = 256;
@@ -56,6 +58,8 @@ class TranslationStore {
 	 */
 	private static array $read_cache = [];
 
+	private static ?array $scoped_reads = null;
+
 	/**
 	 * Record the source segments of one indexed URL and locale as pending
 	 * translation. Segments are [ hash, markerPayload ] pairs.
@@ -75,6 +79,7 @@ class TranslationStore {
 
 				$entry['source_lang'] = '' !== $source_lang ? $source_lang : (string) $entry['source_lang'];
 				$entry['url']         = $url;
+				$recorded             = [];
 
 				foreach ( $segments as $segment ) {
 					$hash    = isset( $segment['hash'] ) ? (string) $segment['hash'] : '';
@@ -85,18 +90,26 @@ class TranslationStore {
 						continue;
 					}
 
-					// Bounded pending list: the oldest hash gives way to the newcomer.
+					// Bounded pending list: the oldest hash of an earlier push gives way to the newcomer. A push never drops its own
+					// segments, so one page larger than the bound is still stored whole.
 					if ( ! isset( $entry['pending'][ $hash ] )
 						&& count( $entry['pending'] ) >= self::MAX_PENDING_HASHES ) {
-						$oldest = array_key_first( $entry['pending'] );
+						$oldest = array_key_first( array_diff_key( $entry['pending'], $recorded ) );
 						if ( null !== $oldest ) {
-							unset( $entry['pending'][ $oldest ] );
+							unset( $entry['pending'][ $oldest ], $entry['address_hashes'][ $oldest ], $entry['stale'][ $oldest ] );
 						}
 					}
 
 					$entry['pending'][ $hash ] = $payload;
+					$recorded[ $hash ]         = true;
+					if ( TranslationFingerprint::CONTEXT_KIND_ADDRESS === (string) ( $segment['kind'] ?? '' ) ) {
+						$entry['address_hashes'][ $hash ] = true;
+					} else {
+						unset( $entry['address_hashes'][ $hash ] );
+					}
 				}
 
+				self::mark_superseded( $entry, $recorded );
 				$entry['stored_at'] = self::now();
 				self::write_entry( $target, $locale, $entry );
 				self::enqueue_work( $target, $locale );
@@ -159,17 +172,20 @@ class TranslationStore {
 			static function () use ( $target, $locale, $translated, &$complete ): int {
 				$entry    = self::read_entry( $target, $locale );
 				$resolved = 0;
+				$released = [];
 
 				foreach ( $translated as $hash => $translated_payload ) {
 					if ( ! isset( $entry['pending'][ $hash ] ) ) {
 						continue;
 					}
 
-					self::merge_translated( $entry, (string) $entry['pending'][ $hash ], $translated_payload );
-					unset( $entry['pending'][ $hash ] );
-					TranslationProxyDedupe::release_segment( Sites::registered_id(), $locale, (string) $hash );
+					$merge = isset( $entry['address_hashes'][ $hash ] ) ? 'merge_address' : 'merge_translated';
+					self::$merge( $entry, (string) $entry['pending'][ $hash ], $translated_payload, $entry['stale'][ $hash ] ?? [] );
+					unset( $entry['pending'][ $hash ], $entry['address_hashes'][ $hash ], $entry['stale'][ $hash ] );
+					$released[] = (string) $hash;
 					$resolved++;
 				}
+				TranslationProxyDedupe::release_segments( Sites::registered_id(), $locale, $released );
 
 				if ( $resolved > 0 ) {
 					$entry['stored_at'] = self::now();
@@ -188,6 +204,42 @@ class TranslationStore {
 		}
 
 		return $resolved;
+	}
+
+	private static function text_key( string $source ): string {
+		return substr( hash( 'sha256', $source ), 0, self::TEXT_KEY_LENGTH );
+	}
+
+	/**
+	 * A result still awaited for a text that a later push asked for again under
+	 * another hash is out of date for that text: when it arrives it must not
+	 * replace what the later push stores. Hashes recorded together are one
+	 * request and never out of date against each other.
+	 *
+	 * @param array $entry    The entry being written.
+	 * @param array $recorded The hashes this push recorded, as keys.
+	 */
+	private static function mark_superseded( array &$entry, array $recorded ): void {
+		$entry['stale'] = array_diff_key( $entry['stale'] ?? [], $recorded );
+		if ( count( $entry['pending'] ) > count( $recorded ) ) {
+			$asked = [];
+			foreach ( array_keys( $recorded ) as $hash ) {
+				foreach ( TranslationMarkerPayload::parse( (string) $entry['pending'][ $hash ] ) as $source_text ) {
+					$asked[ self::text_key( $source_text ) ] = true;
+				}
+			}
+			foreach ( array_diff_key( $entry['pending'], $recorded ) as $hash => $payload ) {
+				foreach ( TranslationMarkerPayload::parse( (string) $payload ) as $source_text ) {
+					$key = self::text_key( $source_text );
+					if ( isset( $asked[ $key ] ) ) {
+						$entry['stale'][ $hash ][ $key ] = true;
+					}
+				}
+			}
+		}
+		if ( ! $entry['stale'] ) {
+			unset( $entry['stale'] );
+		}
 	}
 
 	/**
@@ -264,9 +316,49 @@ class TranslationStore {
 			return TranslationWhitespace::trim( (string) $map[ $source_string ] );
 		}
 
-		$needle = self::normalize( $source_string );
+		$needle = PlainText::collapse( $source_string );
 		foreach ( $map as $stored_source => $translated ) {
-			if ( self::normalize( (string) $stored_source ) === $needle ) {
+			if ( PlainText::collapse( (string) $stored_source ) === $needle ) {
+				return TranslationWhitespace::trim( (string) $translated );
+			}
+		}
+
+		return $string;
+	}
+
+	/**
+	 * The stored translation of the words of a page's address, from the store
+	 * of address wordings, which is never mixed into the page's own text.
+	 */
+	public static function translated_address( string $string, string $source_string, string $url, string $locale, int $post_id = 0 ): string {
+		if ( '' === trim( $source_string ) || '' === trim( $locale ) ) {
+			return $string;
+		}
+
+		$map = [];
+		foreach ( [ 0, $post_id > 0 ? $post_id : self::resolve_post_id( trim( $url ) ) ] as $id ) {
+			if ( 0 === $id && '' === trim( $url ) ) {
+				continue;
+			}
+			$map = array_merge(
+                $map,
+                self::read_entry(
+                    [
+						'post_id' => (int) $id,
+						'url' => trim( $url ),
+					],
+					trim( $locale )
+                )['address']
+            );
+		}
+
+		if ( isset( $map[ $source_string ] ) ) {
+			return TranslationWhitespace::trim( (string) $map[ $source_string ] );
+		}
+
+		$needle = PlainText::collapse( $source_string );
+		foreach ( $map as $stored_source => $translated ) {
+			if ( PlainText::collapse( (string) $stored_source ) === $needle ) {
 				return TranslationWhitespace::trim( (string) $translated );
 			}
 		}
@@ -293,10 +385,10 @@ class TranslationStore {
 			return 'stored';
 		}
 
-		$needle = self::normalize( $title );
+		$needle = PlainText::collapse( $title );
 		foreach ( $map as $stored_source => $translated ) {
 			unset( $translated );
-			if ( self::normalize( (string) $stored_source ) === $needle ) {
+			if ( PlainText::collapse( (string) $stored_source ) === $needle ) {
 				return 'stored';
 			}
 		}
@@ -566,7 +658,9 @@ class TranslationStore {
 					return;
 				}
 
-				$entry['pending'] = [];
+				$entry['pending']       = [];
+				$entry['address_hashes'] = [];
+				unset( $entry['stale'] );
 				self::write_entry( $target, $locale, $entry );
 			}
 		);
@@ -589,7 +683,7 @@ class TranslationStore {
 		self::locked(
 			static function () use ( $target, $locale, $seconds ): void {
 				$entry = self::read_entry( $target, $locale );
-				if ( ! $entry['pending'] && ! $entry['map'] ) {
+				if ( ! $entry['pending'] && ! $entry['map'] && ! $entry['address'] ) {
 					return;
 				}
 
@@ -743,21 +837,16 @@ class TranslationStore {
 
 	public static function flush_read_cache(): void {
 		self::$read_cache = [];
+		if ( null !== self::$scoped_reads ) {
+			self::$scoped_reads = [];
+		}
 	}
 
-	private static function merge_translated( array &$entry, string $source_payload, string $translated_payload ): void {
-		$source_entries     = TranslationMarkerPayload::parse( $source_payload );
-		$translated_entries = TranslationMarkerPayload::parse( $translated_payload );
-
-		foreach ( $source_entries as $id => $source_text ) {
-			$translated_text = $translated_entries[ $id ] ?? '';
-			if ( ! TranslationWhitespace::has_translatable_text( $source_text )
-				|| ! TranslationWhitespace::has_translatable_text( $translated_text )
-				|| strlen( $source_text ) > self::MAX_TEXT_LENGTH
-				|| strlen( $translated_text ) > self::MAX_TEXT_LENGTH ) {
+	private static function merge_translated( array &$entry, string $source_payload, string $translated_payload, array $stale ): void {
+		foreach ( self::translated_pairs( $source_payload, $translated_payload ) as $source_text => $translated_text ) {
+			if ( isset( $stale[ self::text_key( (string) $source_text ) ] ) ) {
 				continue;
 			}
-
 			// Bounded map: the oldest pair gives way to the newcomer.
 			if ( ! isset( $entry['map'][ $source_text ] )
 				&& count( $entry['map'] ) >= self::MAX_MAP_ENTRIES ) {
@@ -771,10 +860,41 @@ class TranslationStore {
 		}
 	}
 
-	private static function normalize( string $value ): string {
-		$collapsed = preg_replace( '/\s+/u', ' ', $value );
+	/** Stores the translation of an address wording in the address store; never in the page's own text map. */
+	private static function merge_address( array &$entry, string $source_payload, string $translated_payload, array $stale ): void {
+		foreach ( self::translated_pairs( $source_payload, $translated_payload ) as $source_text => $translated_text ) {
+			if ( isset( $stale[ self::text_key( (string) $source_text ) ] ) ) {
+				continue;
+			}
+			if ( ! isset( $entry['address'][ $source_text ] ) && count( $entry['address'] ) >= self::MAX_ADDRESS_ENTRIES ) {
+				$oldest = array_key_first( $entry['address'] );
+				if ( null !== $oldest ) {
+					unset( $entry['address'][ $oldest ] );
+				}
+			}
 
-		return trim( is_string( $collapsed ) ? $collapsed : $value );
+			$entry['address'][ $source_text ] = $translated_text;
+		}
+	}
+
+	private static function translated_pairs( string $source_payload, string $translated_payload ): array {
+		$source_entries     = TranslationMarkerPayload::parse( $source_payload );
+		$translated_entries = TranslationMarkerPayload::parse( $translated_payload );
+		$pairs              = [];
+
+		foreach ( $source_entries as $id => $source_text ) {
+			$translated_text = $translated_entries[ $id ] ?? '';
+			if ( ! TranslationWhitespace::has_translatable_text( $source_text )
+				|| ! TranslationWhitespace::has_translatable_text( $translated_text )
+				|| strlen( $source_text ) > self::MAX_TEXT_LENGTH
+				|| strlen( $translated_text ) > self::MAX_TEXT_LENGTH ) {
+				continue;
+			}
+
+			$pairs[ $source_text ] = $translated_text;
+		}
+
+		return $pairs;
 	}
 
 	/**
@@ -793,13 +913,51 @@ class TranslationStore {
 		];
 	}
 
+	/**
+	 * Runs $read with each URL resolution and each stored entry read once: a
+	 * read over thousands of visitor URLs otherwise spends nearly all of its
+	 * time in url_to_postid() and in unserializing the same stored entries.
+	 * A locked mutation still reads fresh, and any write drops what was read.
+	 */
+	public static function with_cached_reads( callable $read ) {
+		if ( null !== self::$scoped_reads ) {
+			return $read();
+		}
+
+		self::$scoped_reads = [];
+		try {
+			return $read();
+		} finally {
+			self::$scoped_reads = null;
+		}
+	}
+
+	private static function scoped_read( string $key, callable $read ) {
+		if ( null === self::$scoped_reads || self::$lock_depth > 0 ) {
+			return $read();
+		}
+		if ( ! array_key_exists( $key, self::$scoped_reads ) ) {
+			self::$scoped_reads[ $key ] = $read();
+		}
+
+		return self::$scoped_reads[ $key ];
+	}
+
 	public static function resolve_post_id( string $url ): int {
+		return self::scoped_read( 'post_id:' . $url, static fn (): int => self::resolve_post_id_uncached( $url ) );
+	}
+
+	private static function resolve_post_id_uncached( string $url ): int {
 		if ( '' === $url ) {
 			return 0;
 		}
 
 		// url_to_postid() needs the permalink without the switcher parameter (see url_key).
-		$post_id = (int) url_to_postid( self::without_switcher_param( $url ) );
+		$permalink = self::without_switcher_param( $url );
+		$post_id   = (int) self::scoped_read(
+			'url_to_postid:' . self::resolved_part( $permalink ),
+			static fn (): int => self::url_to_postid( $permalink )
+		);
 		if ( $post_id > 0 ) {
 			return $post_id;
 		}
@@ -812,6 +970,40 @@ class TranslationStore {
 		}
 
 		return 0;
+	}
+
+	/**
+	 * The part of a URL that url_to_postid() resolves: it drops the query and
+	 * the fragment unless a `url_to_postid` filter or a p, page_id or
+	 * attachment_id parameter could claim the URL first.
+	 */
+	private static function resolved_part( string $url ): string {
+		if ( has_filter( 'url_to_postid' ) || preg_match( '#[?&](p|page_id|attachment_id)=(\d+)#', $url ) ) {
+			return $url;
+		}
+
+		return explode( '?', explode( '#', $url )[0] )[0];
+	}
+
+	/**
+	 * Inside cached reads the query url_to_postid() runs skips priming the
+	 * found post's meta and terms; the post it returns is the same.
+	 */
+	private static function url_to_postid( string $url ): int {
+		if ( null === self::$scoped_reads ) {
+			return (int) url_to_postid( $url );
+		}
+
+		$lean = static function ( $query ): void {
+			$query->set( 'update_post_meta_cache', false );
+			$query->set( 'update_post_term_cache', false );
+		};
+		add_action( 'pre_get_posts', $lean, PHP_INT_MAX );
+		try {
+			return (int) url_to_postid( $url );
+		} finally {
+			remove_action( 'pre_get_posts', $lean, PHP_INT_MAX );
+		}
 	}
 
 	private static function same_url( string $left, string $right ): bool {
@@ -849,7 +1041,7 @@ class TranslationStore {
 	}
 
 	private static function url_key( string $url ): string {
-		return md5( TranslationUrl::canonicalize( $url ) );
+		return self::scoped_read( 'url_key:' . $url, static fn (): string => md5( TranslationUrl::canonicalize( $url ) ) );
 	}
 
 	private static function empty_entry(): array {
@@ -861,6 +1053,8 @@ class TranslationStore {
 			'hold_until'  => 0,
 			'map'         => [],
 			'pending'     => [],
+			'address'        => [],
+			'address_hashes' => [],
 		];
 	}
 
@@ -868,6 +1062,8 @@ class TranslationStore {
 		if ( ! is_array( $entry ) ) {
 			return self::empty_entry();
 		}
+
+		$stale = array_filter( is_array( $entry['stale'] ?? null ) ? $entry['stale'] : [], 'is_array' );
 
 		return [
 			'v'           => self::SCHEMA_VERSION,
@@ -877,13 +1073,21 @@ class TranslationStore {
 			'hold_until'  => (int) ( $entry['hold_until'] ?? 0 ),
 			'map'         => is_array( $entry['map'] ?? null ) ? $entry['map'] : [],
 			'pending'     => is_array( $entry['pending'] ?? null ) ? $entry['pending'] : [],
-		];
+			'address'        => is_array( $entry['address'] ?? null ) ? $entry['address'] : [],
+			'address_hashes' => is_array( $entry['address_hashes'] ?? null ) ? $entry['address_hashes'] : [],
+		] + ( $stale ? [ 'stale' => $stale ] : [] );
 	}
 
 	private static function read_entry( array $target, string $locale ): array {
 		if ( $target['post_id'] > 0 ) {
-			self::forget_cached_post_meta( (int) $target['post_id'] );
-			$all = get_post_meta( $target['post_id'], self::POST_META_KEY, true );
+			$all = self::scoped_read(
+				'post:' . (int) $target['post_id'],
+				static function () use ( $target ) {
+					self::forget_cached_post_meta( (int) $target['post_id'] );
+
+					return get_post_meta( $target['post_id'], self::POST_META_KEY, true );
+				}
+			);
 			$all = is_array( $all ) ? $all : [];
 
 			return self::normalize_entry( $all[ $locale ] ?? null );
@@ -924,8 +1128,14 @@ class TranslationStore {
 	}
 
 	private static function read_url_option(): array {
-		self::forget_cached_option( self::URL_OPTION );
-		$urls = get_option( self::URL_OPTION, [] );
+		$urls = self::scoped_read(
+			'urls',
+			static function () {
+				self::forget_cached_option( self::URL_OPTION );
+
+				return get_option( self::URL_OPTION, [] );
+			}
+		);
 
 		return is_array( $urls ) ? $urls : [];
 	}

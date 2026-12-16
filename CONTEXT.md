@@ -6,14 +6,14 @@ WordPress plugin that translates site content and exposes a public language swit
 
 **Site**:
 A WordPress installation identified by an API-issued UUID for metering and translation-cache attribution; host and home URL are display metadata only.
-_Avoid_: domain (when meaning the metered entity), customer, account, siteId (when meaning the old URL-hash cache fingerprint)
+_Avoid_: domain (when meaning the metered entity), customer, account, siteId
 
 **Usage**:
-Token consumption from hosted translation work attributed to a Site, observed for ops rather than enforced as a limit.
-_Avoid_: rate limit (when meaning observed metering), quota, budget (future enforced caps)
+Token consumption from hosted translation work attributed to a Site.
+_Avoid_: rate limit, quota, budget
 
 **Usage event**:
-One recorded unit of observed Usage for a Site — either a successful translation batch item or a successful context scan.
+One recorded unit of Usage for a Site — either a successful translation batch item or a successful context scan.
 _Avoid_: usage record, meter row, billable unit (when meaning the persisted event)
 
 **Switcher offset**:

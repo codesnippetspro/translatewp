@@ -4,7 +4,6 @@ namespace TranslateWP\Components;
 
 class MultisiteSettings {
 
-	private const NETWORK_DEFAULTS_OPTION = 'translatewp_network_settings_defaults';
 	private const OPTION_NAMES = [
 		'translatewp_languages',
 		'translatewp_translations',
@@ -24,12 +23,6 @@ class MultisiteSettings {
 
 	public static function merge_network_defaults( $value, string $option_name ) {
 		return SettingsScope::resolve( $option_name, $value );
-	}
-
-	public static function network_defaults(): array {
-		$defaults = get_site_option( self::NETWORK_DEFAULTS_OPTION, [] );
-
-		return is_array( $defaults ) ? $defaults : [];
 	}
 
 	public static function site_ids(): array {

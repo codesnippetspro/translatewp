@@ -151,7 +151,7 @@ wp_test_set_filter( 'translatewp_pro_addon_active', static fn() => false );
 $response = seed_crawler_site( GOOGLEBOT, 'de' );
 store_translation( SEO_PAIRS );
 $page_id = (int) $GLOBALS['wp_test_queried_object_id'];
-set_transient( 'twp_crawler_map_' . md5( $page_id . '|de|' . TranslationStore::cache_generation_for( 'de' ) ), [ 'Contact' => 'Kontakt', 'Call us today.' => 'Rufen Sie uns heute an.' ], 600 );
+set_transient( 'twp_crawler_lookup_' . md5( $page_id . '|de|' . TranslationStore::cache_generation_for( 'de' ) ), [ 'map' => [ 'Contact' => 'Kontakt', 'Call us today.' => 'Rufen Sie uns heute an.' ], 'complete' => true ], 600 );
 $html = $response->render( SEO_PAGE );
 assert_true( false !== strpos( $html, '<h1>Kontakt</h1>' ), 'The complete page map is served, got ' . $html );
 assert_true( false !== strpos( $html, '<title>Kontaktieren Sie uns noch heute | Harbor Dance Studio</title>' ), 'A title stored after the page was last read is still served translated, got ' . $html );

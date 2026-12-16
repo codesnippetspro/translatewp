@@ -11,6 +11,7 @@ import { useNavigate } from '@/apps/admin/hooks/useNavigate';
 import { useConnectReturnRefresh } from '@/apps/admin/hooks/useConnectReturnRefresh';
 import { getAdminDataQueryOptions } from '@/shared/query-options/admin';
 import { TRANSLATION_MODEL_SETTING_FIELDS, translationAffectingChanges, useAdminSettingsStore } from '@/apps/admin/stores/settingsStore';
+import { engineRefreshes } from '@/shared/lib/lexiconRefresh';
 import { getQuota } from '@/shared/api/quota';
 import { getRetranslationEstimate, getSettingsRevision } from '@/shared/api/admin';
 import { retranslateOnSaveMessage } from '@/shared/lib/retranslationScope';
@@ -159,7 +160,7 @@ export const Admin = () =>
     {
         const { settings, persistedSettings } = useAdminSettingsStore.getState();
         const affecting = translationAffectingChanges(settings, persistedSettings);
-        if (!affecting.length) {
+        if (!affecting.length || await engineRefreshes()) {
             return true;
         }
 

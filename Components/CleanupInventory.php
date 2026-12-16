@@ -33,6 +33,10 @@ class CleanupInventory {
 
 	private const DELETE_CHUNK = 500;
 
+	// Rows that only describe what is in flight: the claims of the translation proxy, and the hold on background work.
+	private const RUNTIME_ROW_PREFIXES = [ 'twp_px_claims_' ];
+	private const RUNTIME_OPTIONS      = [ IndexQueue::HOLD_OPTION, IndexQueue::SPINE_HOLD_OPTION ];
+
 	/**
 	 * Rows under the plugin's prefixes that only TranslateWP Pro writes. While
 	 * the addon is installed they are its data, and its own uninstall removes them.
@@ -53,13 +57,17 @@ class CleanupInventory {
 	public const NETWORK_OPTIONS = [ 'translatewp_network_connect_results', 'translatewp_network_apply_grants', TranslationSwitchNotice::NETWORK_OPTION ];
 
 	public const INFRASTRUCTURE_OPTIONS = [
+		EngineWake::SENT_AT_OPTION,
 		'translatewp_version',
 		Migrations::TRANSLATED_MARKS_OPTION,
 		Migrations::JOB_CLEANUP_OPTION,
 		\TranslateWP\Functionality\Indexer::JOB_POLL_CURSOR_OPTION,
 		Migrations::LEXICON_PRIVATE_CACHE_PURGED_OPTION,
 		\TranslateWP\Functionality\KeepWarm::PENDING_LANGUAGES_OPTION,
+		LexiconRefresh::OPTION,
+		LexiconRefresh::RUN_OPTION,
 		QuotaHandoff::OPTION,
+		\TranslateWP\Functionality\TemplatePacks::OPTION,
 		'translatewp_alt_text_notice',
 		'translatewp_translation_managers',
 		Access::ROLE_MAP_OPTION,
@@ -78,6 +86,8 @@ class CleanupInventory {
 		'translatewp_translation_store_urls',
 		'translatewp_translation_store_work',
 		AnchorMisses::OPTION,
+		CrawlerOutcomes::OPTION,
+		CrawlerOutcomes::LOCK_OPTION,
 		TranslationSwitchNotice::SITE_OPTION,
 	];
 
@@ -108,6 +118,8 @@ class CleanupInventory {
 		Scanning::SCAN_HOOK,
 		Scanning::PRO_FOLLOWUP_HOOK,
 		Indexer::DRAIN_HOOK,
+		Indexer::FRONT_PAGE_READ_HOOK,
+		EngineWake::HOOK,
 		ReadinessReconcile::HOOK,
 		KeepWarm::LEXICON_DEBOUNCE_HOOK,
 		KeepWarm::SETTINGS_DEBOUNCE_HOOK,
@@ -115,6 +127,7 @@ class CleanupInventory {
 		TranslationStoreSync::BACKFILL_HOOK,
 		TranslatedEmails::PREWARM_HOOK,
 		TranslatedEmails::DELIVER_HOOK,
+		\TranslateWP\Functionality\TemplatePacks::HOOK,
 	];
 
 	public static function option_names(): array {
@@ -291,21 +304,46 @@ class CleanupInventory {
 		$names = (array) $wpdb->get_col(
 			$wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE {$where}", $patterns )
 		);
+		// phpcs:enable
 		$names = self::owned( $names, $keep_pro_addon_rows );
+		self::delete_option_rows( $names );
+
+		return count( $names );
+	}
+
+	/**
+	 * The rows the plugin keeps only while it runs: the dedupe claims of the
+	 * translation proxy and the hold on background work. They go when the
+	 * plugin is deactivated or uninstalled, whatever happens to the saved data.
+	 */
+	public static function wipe_runtime_rows(): void {
+		global $wpdb;
+
+		$patterns = array_map( static fn( string $prefix ): string => $wpdb->esc_like( $prefix ) . '%', self::RUNTIME_ROW_PREFIXES );
+		$where    = self::like_clause( 'option_name', count( $patterns ) );
+		// The concatenated clause holds only placeholders.
+		// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
+		$names = (array) $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE {$where}", $patterns ) );
+
+		self::delete_option_rows( array_values( array_unique( array_merge( array_map( 'strval', $names ), self::RUNTIME_OPTIONS ) ) ) );
+	}
+
+	/** Deletes the named rows of the options table and forgets them in the object cache. */
+	private static function delete_option_rows( array $names ): void {
+		global $wpdb;
 
 		foreach ( array_chunk( $names, self::DELETE_CHUNK ) as $chunk ) {
 			$in = self::placeholders( count( $chunk ) );
+			// The statement holds only placeholders.
+			// phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.DirectDatabaseQuery
 			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name IN ({$in})", $chunk ) );
 		}
-		// phpcs:enable
 
 		foreach ( $names as $name ) {
 			wp_cache_delete( $name, 'options' );
 		}
 		wp_cache_delete( 'alloptions', 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
-
-		return count( $names );
 	}
 
 	/**
@@ -351,6 +389,7 @@ class CleanupInventory {
 
 	/** Everything the plugin stored on the current site, for the uninstall. */
 	public static function wipe_site_by_prefix( bool $keep_pro_addon_rows ): void {
+		TranslatedAddresses::uninstall();
 		self::wipe_scheduled_hooks();
 		self::wipe_options_by_prefix( $keep_pro_addon_rows );
 		// With a persistent object cache transients live only in the cache.

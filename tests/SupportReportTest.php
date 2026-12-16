@@ -107,6 +107,21 @@ assert_true( false !== strpos( $text, 'Blocked by CSP: no' ), 'a site whose poli
 assert_true( 1 === preg_match( '#Blocked by CSP: https://api\.translatewp\.ai on /shop/ at \d{4}-\d\d-\d\d \d\d:\d\d UTC#', DebugInfo::text() ), 'a recorded block is named with the page it was seen on' );
 \TranslateWP\Components\ServiceBlockNotice::clear();
 
+// --- the search listing: fill off, then on with counts, and whether Pro filters sitemaps ---
+assert_true( false !== strpos( DebugInfo::text(), "-- Search listing --\nFill: off: not offered by the service\nPro filters sitemaps: no" ), 'a site the service offers no fill says so and lists no counts' );
+\TranslateWP\Components\FillCursor::observe( [ 'noindex' => [ 'perPost' => true, 'blogPublic' => false ], 'finishedCountsFailed' => true ] );
+update_option( \TranslateWP\Components\Serveability::COUNTS_OPTION, [ 'at' => 1790000000, 'pages' => 12, 'languages' => [ 'lv' => [ 'withdrawn' => 3, 'listed' => 9, 'unknown' => 5 ] ] ], false );
+add_filter( 'translatewp_sitemaps_follow_listing', static fn (): bool => true );
+$text = DebugInfo::text();
+assert_true( 1 === preg_match( '/Fill: on since \d{4}-\d\d-\d\d \d\d:\d\d UTC\nPro filters sitemaps: yes\nCounted: 2026-09-21 14:13 UTC, 12 published pages\nlv: listed 9, withdrawn 3, not yet judged 5/', $text ), 'a fill site shows when fill went on, whether Pro filters sitemaps and the counts per language' );
+$GLOBALS['wp_test_filters'] = [];
+$languages = \TranslateWP\Functionality\Indexer::target_languages( null );
+add_filter( 'translatewp_quota_handoff_providers', static fn ( $providers, $language ) => $language === $languages[0] ? [ [ 'provider' => 'openai' ] ] : $providers, 10, 2 );
+assert_true( false !== strpos( DebugInfo::text(), sprintf( "Fill: off: own AI key on 1 of %d languages and not switched on\n", count( $languages ) ) ), 'fill offered to a site with an own AI key on one language names that reason, got: ' . DebugInfo::text() );
+add_filter( 'translatewp_fill_own_key_allowed', static fn ( $allowed, $own ) => [ $languages[0] ] === $own, 10, 2 );
+assert_true( 1 === preg_match( '/Fill: on since \d{4}-\d\d-\d\d \d\d:\d\d UTC\n/', DebugInfo::text() ), 'fill switched on for the own key is on, got: ' . DebugInfo::text() );
+$GLOBALS['wp_test_filters'] = [];
+
 // --- a ticket is Pro-only, goes by email with the report attached, and reports when the mailer refused it ---
 $endpoint = new Transparency( 'translatewp', TRANSLATEWP_VERSION );
 $GLOBALS['wp_test_filters'] = [];

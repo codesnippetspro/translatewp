@@ -13,6 +13,28 @@ const siteLanguages = (): { languages: UrlLanguage[]; homeUrl: string } | null =
     return { languages: Object.values(list as Record<string, UrlLanguage>), homeUrl };
 };
 
+// The source address of the page on screen when it has a translated address:
+// the path after the language folder is then not the source path.
+const ownSourcePath = (url: URL): string | null =>
+{
+    const site = (globalThis as { TranslateWP?: { context?: { source_url?: string } } }).TranslateWP;
+    const sourceUrl = site?.context?.source_url;
+    if (!sourceUrl || typeof window === 'undefined') return null;
+
+    try
+    {
+        const here = new URL(window.location.href);
+        const bare = (pathname: string): string => pathname.replace(/\/+$/, '');
+        if (url.host !== here.host || bare(url.pathname) !== bare(here.pathname)) return null;
+
+        return new URL(sourceUrl).pathname;
+    }
+    catch
+    {
+        return null;
+    }
+};
+
 /**
  * Canonicalise a page URL the same way the server-side store keys pages:
  * force https, drop the trailing slash (bar the root), drop the language
@@ -28,7 +50,9 @@ export function canonicalizePageUrl(href: string): string
         url.hash = '';
         url.searchParams.delete(LANG_QUERY_PARAM);
         const site = siteLanguages();
-        if (site) url.pathname = sourcePathOf(url.pathname, site.languages, site.homeUrl);
+        const own = ownSourcePath(url);
+        if (own) url.pathname = own;
+        else if (site) url.pathname = sourcePathOf(url.pathname, site.languages, site.homeUrl);
         if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '');
         const query = url.searchParams.toString();
         url.search = query ? `?${query}` : '';

@@ -37,9 +37,7 @@ export type MissReportBackoffDeps = {
 
 /**
  * Posts one miss-report chunk (at most {@link MISS_REPORT_MAX_ITEMS} items),
- * retrying on a rate limit for as long as the page's poll window
- * (MISS_REPORT_RETRY_WINDOW_MS) has budget left, and retrying a server error
- * twice with backoff. A structurally invalid request (400/409) never retries.
+ * retrying transient failures.
  */
 export async function postMissChunkWithBackoff({
     post,

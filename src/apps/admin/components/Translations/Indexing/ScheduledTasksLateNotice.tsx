@@ -21,10 +21,10 @@ export const ScheduledTasksLateNotice = ({ late, onSyncNow, isSyncing }: Schedul
         >
             <div className="flex flex-col gap-1">
                 <p className="text-sm font-semibold text-translatewp-neutral m-0">
-                    {__('Scheduled tasks are running late on this site.', 'translate')}
+                    {__('This site is not running its scheduled tasks on time.', 'translate')}
                 </p>
                 <p className="text-sm text-translatewp-muted m-0">
-                    {__('Translations are being indexed as pages are viewed. Indexing keeps progressing this way, just more slowly than usual.', 'translate')}
+                    {__('Translations only move forward when someone visits a page, so they finish more slowly. Ask your web host to make WordPress run its scheduled tasks every few minutes (a server cron job), or use Sync now to push things along.', 'translate')}
                 </p>
             </div>
             <div className="flex items-center gap-3">

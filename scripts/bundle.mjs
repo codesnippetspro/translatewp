@@ -80,7 +80,7 @@ rmSync(resolve(DEST, 'vendor', 'vendor'), { recursive: true, force: true })
 // Command-line entry points of dependencies (vendor/bin) are not used by the plugin.
 rmSync(resolve(DEST, 'vendor', 'bin'), { recursive: true, force: true })
 
-run('node', ['scripts/check-domains.mjs', '--root', DEST, '--shipped'])
+run('node', ['scripts/check-domains.mjs', '--root', DEST, '--shipped', ...process.env.TRANSLATEWP_DENY_FILE ? ['--deny-file', process.env.TRANSLATEWP_DENY_FILE] : []])
 
 console.info('[bundle] creating zip')
 const zipName = `${SLUG}.${plugin.version}.zip`

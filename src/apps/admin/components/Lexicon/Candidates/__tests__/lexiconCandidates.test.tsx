@@ -125,6 +125,58 @@ describe('lexicon candidates', () =>
         expect(container.querySelector('[data-candidate] label')?.textContent).toBe('Fernwick');
     });
 
+    it('when only part of the suggestions loads it says so and shows the part that did, with a Retry', async () =>
+    {
+        mockApi.getScanContextStatus.mockImplementation(async () => ({ status: 'done', lexiconSuggestions: [{ term: 'Tidewell', description: 'Site instruction', category: 'Brand' }] }));
+        mockApi.getLexiconCandidates.mockImplementation(async () => { throw new Error('service unavailable'); });
+        const container = await render();
+
+        expect(container.textContent).toContain('Some suggestions could not be loaded; the ones below are those that did. Try again for the rest.');
+        expect(container.textContent).not.toContain('Suggestions could not be loaded. Try again.');
+        expect(container.querySelectorAll('[data-candidate]')).toHaveLength(1);
+        expect(buttonNamed(container, 'Retry')).toBeTruthy();
+    });
+
+    it('when nothing loads it says the suggestions could not be loaded', async () =>
+    {
+        mockApi.getScanContextStatus.mockImplementation(async () => ({ status: 'done', lexiconSuggestions: [] }));
+        mockApi.getLexiconCandidates.mockImplementation(async () => { throw new Error('service unavailable'); });
+        const container = await render();
+
+        expect(container.textContent).toContain('Suggestions could not be loaded. Try again.');
+    });
+
+    it('a long list can be searched, sorted and narrowed to the selection, and says when selected terms are not shown', async () =>
+    {
+        const reviews = Array.from({ length: 15 }, (_, i) => candidate({ id: `00000000-0000-4000-8000-0000000000${String(i + 10)}`, sourceText: `Term ${String(i + 1).padStart(2, '0')}`, confidence: (i % 5) / 10 }));
+        mockApi.getScanContextStatus.mockImplementation(async () => ({ status: 'done', lexiconSuggestions: [] }));
+        mockApi.getLexiconCandidates.mockImplementation(async (status: string) => ({ candidates: status === 'new' ? reviews : [] }));
+        const container = await render();
+        const status = () => container.querySelector('[data-suggestion-selection]')?.textContent;
+        const labels = () => Array.from(container.querySelectorAll('[data-candidate] label')).map(label => label.textContent);
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        const search = container.querySelector('[data-suggestion-filters] input[type="search"]') as HTMLInputElement;
+
+        expect(status()).toBe('15 selected, 15 matching.');
+        await act(async () => { setValue.call(search, 'Term 1'); search.dispatchEvent(new Event('input', { bubbles: true })); });
+        expect(labels()).toEqual(['Term 10', 'Term 11', 'Term 12', 'Term 13', 'Term 14', 'Term 15']);
+        expect(status()).toBe('15 selected, 6 matching. 9 of them do not match and are still included in the buttons below.');
+        expect(buttonNamed(container, 'Add selected (15)')).toBeTruthy();
+
+        await act(async () => { setValue.call(search, ''); search.dispatchEvent(new Event('input', { bubbles: true })); });
+        const sort = container.querySelector('[data-suggestion-filters] select') as HTMLSelectElement;
+        await act(async () => { sort.value = 'sure'; sort.dispatchEvent(new Event('change', { bubbles: true })); });
+        expect(labels()[0]).toBe('Term 05');
+
+        await act(async () => { buttonNamed(container, 'Select none')!.click(); });
+        const first = container.querySelector('[data-candidate] input') as HTMLInputElement;
+        await act(async () => { first.click(); });
+        const only = Array.from(container.querySelectorAll('[data-suggestion-filters] input[type="checkbox"]'))[0] as HTMLInputElement;
+        await act(async () => { only.click(); });
+        expect(labels()).toEqual(['Term 05']);
+        expect(status()).toBe('1 selected, 1 matching.');
+    });
+
     it('dismisses only named site rows and shares the remaining list with unchanged Settings controls', async () =>
     {
         let site = ['beta', 'Tidewell', 'Fernwick'].map(term => ({ term, description: 'Saved instruction', category: 'Brand' }));

@@ -70,6 +70,7 @@ class NetworkScope {
 					[
 						'full'  => __( 'Full name', 'translate' ),
 						'short' => __( 'Short', 'translate' ),
+						'code'  => __( 'Code only', 'translate' ),
 					]
 				),
 				self::field(

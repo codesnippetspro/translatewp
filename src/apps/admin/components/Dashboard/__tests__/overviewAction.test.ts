@@ -9,6 +9,7 @@ const lang = (locale: string, overrides: Partial<OverviewLanguageStatus> = {}): 
     dead: 0,
     repairing: 0,
     retranslating: 0,
+    heldReasons: [],
     ...overrides,
 });
 
@@ -63,6 +64,23 @@ describe('resolveOverviewAction, one next action per state', () =>
         expect(resolveOverviewAction({ ...base, firstPassDone: true, languages: [inFlight] })).toEqual({ kind: 'translating', count: 7 });
     });
 
+    it('only announces background translation after setup and behind pauses, provider waits and repairs', () =>
+    {
+        const input = {
+            ...base,
+            fill: { running: true, rows: [{ ready: 4, total: 33 }] },
+            languages: [lang('de', { total: 10, readyTotal: 10, ready: 4 })],
+        };
+        expect(resolveOverviewAction(input).kind).toBe('fillingSite');
+        expect(resolveOverviewAction({ ...input, firstPassDone: false }).kind).toBe('readiness');
+        expect(resolveOverviewAction({ ...input, quotaPaused: true }).kind).toBe('quota');
+        expect(resolveOverviewAction({ ...input, hourlyPaused: true }).kind).toBe('hourlyPause');
+        expect(resolveOverviewAction({ ...input, languages: [lang('de', { heldReasons: ['byok_invalid_key'] })] }).kind).toBe('providerWait');
+        expect(resolveOverviewAction({ ...input, languages: [lang('de', { repairing: 2 })] }).kind).toBe('repairing');
+        expect(resolveOverviewAction({ ...input, languages: [lang('de', { retranslating: 1 })] }).kind).toBe('retranslating');
+        expect(resolveOverviewAction({ ...input, fill: { ...input.fill, running: false }, languages: [complete('de')] }).kind).toBe('preview');
+    });
+
     it('names a repair while cold pages are pushed again', () =>
     {
         const action = resolveOverviewAction({ ...base, languages: [lang('de', { total: 10, readyTotal: 10, ready: 8, repairing: 2 })] });
@@ -108,6 +126,13 @@ describe('resolveOverviewAction, one next action per state', () =>
         expect(action).toEqual({ kind: 'retranslateStale', count: 7 });
     });
 
+    it('points to a Lexicon refresh waiting for confirmation, after stale pages', () =>
+    {
+        const sentence = 'This change affects 3 texts on 2 pages in 1 language.';
+        expect(resolveOverviewAction({ ...base, lexiconRefresh: sentence })).toEqual({ kind: 'lexiconRefresh', sentence });
+        expect(resolveOverviewAction({ ...base, staleCount: 7, lexiconRefresh: sentence })).toEqual({ kind: 'retranslateStale', count: 7 });
+    });
+
     it('offers Run sync now when scheduled tasks are late and content is otherwise settled', () =>
     {
         expect(resolveOverviewAction({ ...base, scheduledTasksLate: true }).kind).toBe('sync');
@@ -122,6 +147,57 @@ describe('resolveOverviewAction, one next action per state', () =>
     it('raises the allowance and hides read or retranslate while quota is paused', () =>
     {
         expect(resolveOverviewAction({ ...base, quotaPaused: true, changedPages: 5, staleCount: 5 }).kind).toBe('quota');
+    });
+
+    it('shows the hourly pause, with no allowance action, and hides read or retranslate while it lasts', () =>
+    {
+        expect(resolveOverviewAction({ ...base, hourlyPaused: true, changedPages: 5, staleCount: 5 }).kind).toBe('hourlyPause');
+        expect(resolveOverviewAction({ ...base, hourlyPaused: false, quotaPaused: false }).kind).not.toBe('hourlyPause');
+        expect(resolveOverviewAction({ ...base, quotaPaused: true, hourlyPaused: false }).kind).toBe('quota');
+    });
+
+    it('says which languages wait for the site own AI provider, before any progress', () =>
+    {
+        const languages = [
+            lang('de', { total: 10, readyTotal: 10, ready: 2, heldReasons: ['byok_invalid_key'], repairing: 1 }),
+            complete('fr'),
+            lang('it', { total: 10, readyTotal: 10, ready: 2, heldReasons: ['byok_invalid_key'] }),
+        ];
+        expect(resolveOverviewAction({ ...base, languages, staleCount: 4 })).toEqual({ kind: 'providerWait', waits: [{ reason: 'byok_invalid_key', locales: ['de', 'it'] }] });
+        expect(resolveOverviewAction({ ...base, hourlyPaused: true, languages }).kind).toBe('hourlyPause');
+        expect(resolveOverviewAction({ ...base, languages: [complete('de')] }).kind).not.toBe('providerWait');
+    });
+
+    it('keeps each language with its own provider reasons', () =>
+    {
+        const languages = [
+            lang('de', { total: 10, readyTotal: 10, heldReasons: ['byok_invalid_key'] }),
+            lang('fr', { total: 10, readyTotal: 10, heldReasons: ['byok_model_unavailable'] }),
+            lang('it', { total: 10, readyTotal: 10, heldReasons: ['byok_invalid_key', 'byok_model_unavailable'] }),
+        ];
+        expect(resolveOverviewAction({ ...base, languages })).toEqual({ kind: 'providerWait', waits: [
+            { reason: 'byok_invalid_key', locales: ['de', 'it'] },
+            { reason: 'byok_model_unavailable', locales: ['fr', 'it'] },
+        ] });
+        expect(resolveOverviewAction({ ...base, languages: [lang('de', { total: 10, readyTotal: 10, heldReasons: ['busy', 'site_budget'] })] }).kind).not.toBe('providerWait');
+    });
+
+    it('a rate limit on the own key waits until the earliest end, naming the provider only when the languages share one', () =>
+    {
+        const limited = (locale: string, until: number, provider: string) => lang(locale, { total: 10, readyTotal: 10, heldReasons: ['byok_rate_limited'], keyWait: { until, provider } });
+        expect(resolveOverviewAction({ ...base, languages: [limited('de', 2000, 'openai'), limited('it', 1500, 'openai')] })).toEqual({ kind: 'providerWait', waits: [
+            { reason: 'byok_rate_limited', locales: ['de', 'it'], until: 1500, provider: 'openai' },
+        ] });
+        expect(resolveOverviewAction({ ...base, languages: [limited('de', 2000, 'openai'), limited('it', 1500, 'anthropic')] })).toEqual({ kind: 'providerWait', waits: [
+            { reason: 'byok_rate_limited', locales: ['de', 'it'], until: 1500, provider: '' },
+        ] });
+    });
+
+    it('the daily limit on the own key is a wait for the provider too', () =>
+    {
+        expect(resolveOverviewAction({ ...base, languages: [lang('de', { total: 10, readyTotal: 10, heldReasons: ['byok_daily_limit'] })] })).toEqual({ kind: 'providerWait', waits: [
+            { reason: 'byok_daily_limit', locales: ['de'] },
+        ] });
     });
 
     it('offers Try again when the status failed to load', () =>

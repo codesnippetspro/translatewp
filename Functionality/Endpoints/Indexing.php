@@ -6,6 +6,7 @@ use TranslateWP\Components\PlainText;
 use PluboRoutes\Endpoint\GetEndpoint;
 use PluboRoutes\Endpoint\PostEndpoint;
 use PluboRoutes\Middleware\Cors;
+use TranslateWP\Components\CrawlerOutcomes;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\LoopbackKick;
 use TranslateWP\Components\Sites;
@@ -53,6 +54,7 @@ class Indexing extends BaseApiEndpoints {
 			new GetEndpoint( $this->namespace, 'status', [ $this, 'status' ], [ $this, 'admin_permissions_check' ] ),
 			new GetEndpoint( $this->namespace, 'search', [ $this, 'search_content' ], [ $this, 'admin_permissions_check' ] ),
 			new GetEndpoint( $this->namespace, 'pages', [ $this, 'pages' ], [ $this, 'admin_permissions_check' ] ),
+			new GetEndpoint( $this->namespace, 'search-engines', [ $this, 'search_engines' ], [ $this, 'admin_permissions_check' ] ),
 			new PostEndpoint( $this->namespace, 'readiness', [ $this, 'readiness' ], [ $this, 'admin_write_permissions_check' ] ),
 			new PostEndpoint( $this->namespace, 'retranslate-page', [ $this, 'retranslate_page' ], [ $this, 'retranslate_write_permissions_check' ] ),
 			new PostEndpoint( $this->namespace, 'retranslate-all', [ $this, 'retranslate_all' ], [ $this, 'retranslate_write_permissions_check' ] ),
@@ -67,15 +69,13 @@ class Indexing extends BaseApiEndpoints {
 
 	/**
 	 * Queue the spine for reading in the admin tab. No language is
-	 * needed and nothing is sent to the service.
+	 * needed and nothing is sent to the service. The status is read on
+	 * its own route, so a slow status never holds the reading back.
 	 */
 	public function read_site( $request ) {
 		unset( $request );
 
-		return [
-			'queued' => $this->indexer->enqueue_read_rows(),
-			'status' => $this->indexer->status(),
-		];
+		return [ 'queued' => $this->indexer->enqueue_read_rows() ];
 	}
 
 	/**
@@ -106,13 +106,10 @@ class Indexing extends BaseApiEndpoints {
 			$languages = array_values( array_filter( array_map( 'sanitize_text_field', array_map( 'strval', $raw_languages ) ) ) );
 		}
 
-		return [
-			'queued' => $this->indexer->start_translation( $languages, rest_sanitize_boolean( $request->get_param( 'force' ) ) ),
-			'status' => $this->indexer->status(),
-		];
+		return [ 'queued' => $this->indexer->start_translation( $languages, rest_sanitize_boolean( $request->get_param( 'force' ) ) ) ];
 	}
 
-	/** The site's own loopback kick; signature and freshness are the permission. */
+	/** The site's own loopback kick. */
 	public function drain_now_permissions_check( $request ) {
 		return LoopbackKick::verify( (string) $request->get_param( 'ts' ), (string) $request->get_param( 'sig' ) );
 	}
@@ -158,6 +155,7 @@ class Indexing extends BaseApiEndpoints {
 						'language'   => $row['language'],
 						'objectType' => $row['object_type'],
 						'objectId'   => (string) $row['object_id'],
+						'anonymousOnly' => Indexer::is_commerce_page( (int) $row['object_id'] ),
 					];
 				},
 				$rows
@@ -223,6 +221,7 @@ class Indexing extends BaseApiEndpoints {
 				'language'   => (string) $row['language'],
 				'objectType' => (string) $row['object_type'],
 				'objectId'   => (string) $row['object_id'],
+				'anonymousOnly' => Indexer::is_commerce_page( (int) $row['object_id'] ),
 			],
 		];
 	}
@@ -354,26 +353,52 @@ class Indexing extends BaseApiEndpoints {
 	 * for the same page and language are collapsed on read so the newest row
 	 * wins. The totals drive the site-wide "Retranslate everything" cost guard.
 	 */
+	/** What search engines got in the last seven days, and the latest pages they got in the original language. */
+	public function search_engines( $request ) {
+		unset( $request );
+
+		return CrawlerOutcomes::summary();
+	}
+
 	public function pages( $request ) {
 		unset( $request );
 
+		return TranslationStore::with_cached_reads(
+			fn (): array => $this->indexer->with_queue_snapshot( fn (): array => $this->list_pages() )
+		);
+	}
+
+	private function list_pages(): array {
 		$this->indexer->collapse_stale_duplicates();
 
 		$pages          = [];
 		$order          = [];
 		$total_segments = 0;
 		$total_rows     = 0;
+		$canonical      = [];
+		$rows           = $this->indexer->page_rows( true );
 
-		foreach ( $this->indexer->page_rows( true ) as $row ) {
+		// The store reads each page's post meta: load it in one batch.
+		$post_ids = [];
+		foreach ( $rows as $row ) {
+			$raw_url = (string) $row['url'];
+			$canonical[ $raw_url ] ??= TranslationUrl::canonicalize( $raw_url );
+			$post_ids[] = 'miss' === (string) $row['object_type']
+				? TranslationStore::resolve_post_id( '' !== $canonical[ $raw_url ] ? $canonical[ $raw_url ] : $raw_url )
+				: (int) $row['object_id'];
+		}
+		update_meta_cache( 'post', array_values( array_unique( array_filter( $post_ids ) ) ) );
+
+		foreach ( $rows as $row ) {
 			$id            = (int) $row['id'];
 			$object_type   = (string) $row['object_type'];
 			$object_id     = (int) $row['object_id'];
 			$raw_url       = (string) $row['url'];
-			$canonical_url = TranslationUrl::canonicalize( $raw_url );
+			$canonical_url = $canonical[ $raw_url ] ??= TranslationUrl::canonicalize( $raw_url );
 			$url           = '' !== $canonical_url ? $canonical_url : $raw_url;
 			$language      = (string) $row['language'];
 			$post_id       = 'miss' === $object_type ? 0 : $object_id;
-			$segments      = TranslationStore::segment_count( $url, $language, $post_id );
+			$segments      = '' !== $language ? TranslationStore::segment_count( $url, $language, $post_id ) : 0;
 
 			if ( '' !== $language ) {
 				$total_segments += $segments;

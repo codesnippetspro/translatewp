@@ -206,7 +206,7 @@ $scanning->run_scan();
 $status = $scanning->scan_status( make_request( 'GET' ) );
 assert_true( 'done' === ( $status['status'] ?? '' ), 'Retry must succeed after a transient failure, got ' . wp_json_encode( $status ) );
 
-// --- P8.3 wiring: overdue scan kicks inline on the status route ---
+// --- Wiring: overdue scan kicks inline on the status route ---
 wp_test_reset( scan_site_options() );
 seed_published_posts();
 $scanning = new Scanning( 'translatewp', TRANSLATEWP_VERSION );
@@ -215,7 +215,7 @@ $GLOBALS['wp_test_scheduled']['translatewp_context_scan_run'] = time() - 120;
 $status = $scanning->scan_status( make_request( 'GET' ) );
 assert_true( 'done' === ( $status['status'] ?? '' ), 'Overdue scan must run inline on the status route, got ' . wp_json_encode( $status ) );
 
-// --- P8.2: payload carries locally-collected samples + a private hint ---
+// --- Payload carries locally-collected samples + a private hint ---
 wp_test_reset( scan_site_options() );
 seed_published_posts();
 $GLOBALS['wp_test_remote_get_response'] = new WP_Error( 'http_request_failed', 'loopback broken' );

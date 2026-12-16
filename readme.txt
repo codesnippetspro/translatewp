@@ -3,9 +3,9 @@ Contributors: codesnippetspro, 0aksmith, ver3, johnpixle, carolinaop, tallblokeu
 Donate link: https://translatewp.ai/
 Tags: translation, multilingual, language switcher, localization, ai translation
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.1.2
+Stable tag: 1.2.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -15,7 +15,7 @@ Translate WordPress with AI, guide its wording with your Lexicon, and add a lang
 
 **TranslateWP** helps you make your WordPress site available in more languages. Connect your site, choose your translation languages and add a language switcher. AI translates your page content using your site's context and writing preferences.
 
-Prepare translations ahead of visits or translate content when it is requested. Finished translations are reused, and changes to your source content are picked up for translation again. Your original pages stay in place: no duplicate pages, no translation tables.
+Prepare translations ahead of visits or translate content when it is requested. Finished translations are reused, and changes to your source content are picked up for translation again. You keep editing your original posts and pages. TranslateWP does not create a separate copy for each language.
 
 **Need to edit translations or use your own AI provider?** Orbital (Pro) adds the translation editor, advanced SEO tools, the Side tab switcher and your own AI providers through the separate TranslateWP Pro addon.
 
@@ -127,7 +127,7 @@ Your cache must keep different language addresses separate. If your site still u
 
 = Are translations stored as duplicate WordPress pages? =
 
-No. TranslateWP adds no translation tables and no duplicate pages. Your original posts and pages remain the content you edit.
+No. Your original posts and pages remain the content you edit.
 
 = Can I use my own AI provider? =
 
@@ -173,6 +173,10 @@ Using your own AI provider on Pro also makes the provider's terms and privacy po
 
 == Upgrade Notice ==
 
+= 1.2.0 =
+
+Your pages can be ready in other languages before the first visit. Translations update automatically after edits, and you can track progress by language.
+
 = 1.1.2 =
 
 Keeps the language list on screen on phones, gives search engines translated sharing titles, and tells you when a security header blocks translations.
@@ -203,7 +207,38 @@ AI translation, Lexicon, language switchers and role controls for WordPress. Bac
 
 == Changelog ==
 
-= 1.1.2 =
+= 1.2.0 (2026-12-16) =
+
+* New: pages are translated in the background, in the order visitors and search engines ask for them, without an admin screen open.
+* New: after setup, the front page and main pages are translated first.
+* New: the first translation at setup does not count toward your plan's allowance.
+* New: a Lexicon change no longer retranslates anything on save. The Lexicon page shows how many texts on how many pages and languages it affects, and one button refreshes exactly those. Texts you corrected by hand are kept.
+* New: changes to tone, style, site context or date and number formats work the same way.
+* New: support for translated page addresses such as /de/uber-uns/. Pro users can enable and manage them through WP-CLI or the REST API.
+* New: an Elementor widget to place the language switcher.
+* New: the language switcher can show language codes only (for example EN, DE).
+* New: background fill translates the pages nobody has opened yet, so every page can reach search engines.
+* New: while background fill is on, a page's language links list only the languages search engines are shown the translation in.
+* New: the Dashboard says when a language waits for your own AI provider, and when a provider that limited its requests lets translation continue.
+* New: on account, cart and checkout pages, WordPress and WooCommerce phrases such as buttons, labels and messages show in the visitor's language, also in languages WordPress.org has no WooCommerce translation for.
+* New: the support report says why background fill is off.
+* Improved: large sites. The Indexing tab, "Read my site" and visitor page recording stay fast on lists of tens of thousands of entries.
+* Improved: search engines get category, tag and shop pages with language links and a correct canonical, and a page with only a few texts still missing is sent translated.
+* Improved: an edited page is translated again by itself within minutes, even when nobody visits it, and the blog's posts page follows.
+* Improved: the blog's posts page is translated even when no menu links to it.
+* Improved: setup ends with the time you saved.
+* Improved: links on a translated page lead to pages in the same language.
+* Improved: the language switcher shows while you edit in Elementor.
+* Improved: every kind of page gets its canonical and language links, including pages another plugin draws; search and not-found pages get none.
+* Improved: pages that failed under an earlier version get one fresh try after the update.
+* Improved: "Retry failed" finishes without the Dashboard open.
+* Improved: the export of your site's TranslateWP data names the AI provider and model behind each translation.
+* Fixed: on account, cart, checkout and order pages, and for signed-in visitors, the plugin only shows translations the site already has and sends no page text for translation.
+* Fixed: translations keep the spaces before and after the original text.
+* Fixed: the classic language switcher widget shows in Elementor, and switchers keep the width of their content.
+* Compatibility: tested with WordPress 7.2.
+
+= 1.1.2 (2026-11-20) =
 
 * New: a notice in the TranslateWP admin when a security header on your site (Content-Security-Policy) blocks the translation service, with what to change. Visitors no longer see a "Translating…" state that never ends in that case.
 * New: search engines also get translated sharing titles (Open Graph and Twitter tags), including titles set by SEO plugins. With TranslateWP Pro, page descriptions are included.
@@ -218,11 +253,11 @@ AI translation, Lexicon, language switchers and role controls for WordPress. Bac
 * Improved: accessibility of the setup wizard and the Translations screens. The languages table shows each language's status, and Support has its own page.
 * A dismissable notice about the current Black Friday offer is shown to administrators on TranslateWP screens.
 
-= 1.1.1 =
+= 1.1.1 (2026-11-16) =
 
 * Fixed: on translated pages, prices with a decimal comma could be shown with the wrong value (for example 14,50 shown as 1.450). Prices and other number-only text are no longer sent for translation, and earlier wrong results are no longer shown.
 
-= 1.1.0 =
+= 1.1.0 (2026-11-16) =
 
 * Refresh settings navigation with a sidebar, clearer page headings and improved screen reader labels.
 * Make more admin text available for translation and add Settings, Docs and Support links on the Plugins page.
@@ -250,19 +285,19 @@ AI translation, Lexicon, language switchers and role controls for WordPress. Bac
 * Use consistent number controls with minus and plus buttons, keyboard steps and drag adjustment.
 * Keep Lexicon terms, language names and edit/delete actions readable on phones.
 
-= 1.0.3 =
+= 1.0.3 (2026-10-27) =
 
 * Keep Lexicon terms and categories out of public pages and WordPress's public routes; preserve access for authorized editors.
 * Fill the page translation store when a visitor and the background indexer request the same text at the same time.
 * Preserve crawler settings when saving languages.
 * Add full right-to-left layout support and improve admin accessibility.
 
-= 1.0.2 =
+= 1.0.2 (2026-10-23) =
 
 * Keep saved switcher anchors stable when the WordPress admin bar or page layout wrappers change.
 * Preserve the correct heading when moving a switcher beside repeated headings.
 
-= 1.0.1 =
+= 1.0.1 (2026-10-22) =
 
 * Open framed WordPress sign-in in a new tab and resume setup when the connection completes.
 * Offer a sign-in link when the browser blocks or refuses the new tab.
@@ -270,7 +305,7 @@ AI translation, Lexicon, language switchers and role controls for WordPress. Bac
 * Matte switchers now use the selected border color (light gray by default) and preserve background transparency.
 * Show matching TranslateWP and Code Snippets attribution in the Plugins screen.
 
-= 1.0.0 =
+= 1.0.0 (2026-10-20) =
 
 * AI translation with site context, writing controls and a Lexicon for preferred terminology.
 * Six switcher placements in the free plugin, with language addresses and hreflang.

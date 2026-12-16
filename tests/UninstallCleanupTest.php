@@ -98,6 +98,8 @@ function seed_site( bool $delete_on_uninstall ): array {
 			'translatewp_network_settings_scope'         => [ 'groups' => [] ],
 			'translatewp_network_settings_defaults'      => [ 'translatewp_advanced' => [ 'delete_on_uninstall' => true ] ],
 			'translatewp_held_email_42'                  => HELD_EMAIL,
+			'translatewp_background_hold'                => 2000000000,
+			'twp_px_claims_0123456789abcdef0123'         => '{"hash":2000000000}',
 			'translatewp_pro_capabilities_last_known'    => [ 'alt_text' => true ],
 			'translatewp_pro_welcome_seen'               => 1,
 			'_transient_translatewp_pro_eligibility'     => [ 'entitled' => true ],
@@ -175,7 +177,18 @@ foreach ( $scheduled as $hook ) {
 
 // --- setting on, Pro not installed: no plugin row and no plugin event is left ---
 seed_site( true );
+$packs = WP_LANG_DIR . '/translatewp';
+if ( ! is_dir( $packs ) ) {
+	mkdir( $packs, 0777, true );
+}
+foreach ( [ 'woocommerce-tlh.mo', 'default-tlh.mo', 'woocommerce-tlh-' . md5( 'assets/client/blocks/cart.js' ) . '.json' ] as $pack ) {
+	file_put_contents( $packs . '/' . $pack, 'x' );
+}
+file_put_contents( WP_LANG_DIR . '/de_DE.mo', 'x' );
 Lyfecycle::uninstall();
+assert_true( ! is_dir( $packs ) && is_file( WP_LANG_DIR . '/de_DE.mo' ), 'the delete removes the language packs the plugin wrote, and only those' );
+unlink( WP_LANG_DIR . '/de_DE.mo' );
+rmdir( WP_LANG_DIR );
 $left = plugin_rows( $GLOBALS['uninstall_test_options'] );
 assert_true( [] === $left, 'a delete with the setting on left plugin rows: ' . implode( ', ', $left ) );
 foreach ( OTHER_ROWS as $name => $value ) {
@@ -227,8 +240,11 @@ assert_true( '' === ( $site['id'] ?? '' ) && '' === ( $site['token'] ?? '' ), 'a
 // The Disconnect button also forgets the cached Pro eligibility of the account.
 $changed_by_disconnect = [ 'translatewp_site', '_transient_translatewp_pro_eligibility', '_transient_timeout_translatewp_pro_eligibility', 'translatewp_pro_capabilities_last_known' ];
 $delivered             = [ 'translatewp_held_email_42' ];
-$kept                  = array_diff_key( $seeded, array_flip( array_merge( $changed_by_disconnect, $delivered ) ) );
+// What only describes work in flight goes with the plugin's schedules, even when the data is kept.
+$runtime               = [ 'translatewp_background_hold', 'twp_px_claims_0123456789abcdef0123' ];
+$kept                  = array_diff_key( $seeded, array_flip( array_merge( $changed_by_disconnect, $delivered, $runtime ) ) );
 assert_true( $kept === array_diff_key( $GLOBALS['uninstall_test_options'], array_flip( $changed_by_disconnect ) ), 'a delete with the setting off changed options: ' . implode( ', ', array_keys( array_diff_key( $kept, $GLOBALS['uninstall_test_options'] ) ) ) );
+assert_true( [] === array_intersect_key( array_flip( $runtime ), $GLOBALS['uninstall_test_options'] ), 'the claims and the hold on background work must go even when the data is kept' );
 assert_true( ! isset( $GLOBALS['uninstall_test_options']['translatewp_held_email_42'] ) && 1 === count( $GLOBALS['uninstall_test_mails'] ), 'a held order email must be sent with the setting off too' );
 
 // --- setting off, the disconnect fails: the credentials and every option stay ---
@@ -237,7 +253,7 @@ $GLOBALS['uninstall_test_remote_response'] = [ 'response' => [ 'code' => 503 ], 
 Lyfecycle::uninstall();
 unset( $GLOBALS['uninstall_test_remote_response'] );
 assert_true( CREDENTIALS === ( $GLOBALS['uninstall_test_options']['translatewp_site'] ?? null ), 'credentials must stay when the disconnect fails' );
-assert_true( array_diff_key( $seeded, array_flip( $delivered ) ) === $GLOBALS['uninstall_test_options'], 'a delete with the setting off and a failed disconnect changed options: ' . implode( ', ', array_keys( array_diff_key( $seeded, $GLOBALS['uninstall_test_options'] ) ) ) );
+assert_true( array_diff_key( $seeded, array_flip( array_merge( $delivered, $runtime ) ) ) === $GLOBALS['uninstall_test_options'], 'a delete with the setting off and a failed disconnect changed options: ' . implode( ', ', array_keys( array_diff_key( $seeded, $GLOBALS['uninstall_test_options'] ) ) ) );
 assert_true( 1 === preg_match( '/disconnect failed.*503/', uninstall_log() ), 'the failed disconnect must be logged' );
 assert_true( [] === plugin_hooks(), 'a delete with the setting off left events scheduled: ' . implode( ', ', plugin_hooks() ) );
 assert_true( 0 === $GLOBALS['wpdb']->count_type( 'twp_index_item' ), 'index queue posts remain after a delete with the setting off' );

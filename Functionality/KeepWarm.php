@@ -5,7 +5,9 @@ namespace TranslateWP\Functionality;
 use TranslateWP\Components\PageExclusion;
 use TranslateWP\Components\CacheVersions;
 use TranslateWP\Components\DebouncedTask;
+use TranslateWP\Components\EngineWake;
 use TranslateWP\Components\IndexQueue;
+use TranslateWP\Components\LexiconRefresh;
 use TranslateWP\Components\SiteConnection;
 use TranslateWP\Components\TranslationProxySettings;
 use TranslateWP\Components\TranslationStore;
@@ -44,10 +46,11 @@ class KeepWarm {
 		add_action( 'translatewp_lexicon_changed', [ $this, 'schedule_lexicon_stale_mark' ] );
 		add_action(
 			'translatewp_translation_affecting_settings_saved',
-			[ $this, 'schedule_settings_rebuild' ],
+			[ $this, 'on_translation_affecting_change' ],
 			10,
 			1
 		);
+		add_action( 'translatewp_default_language_moved', [ $this, 'schedule_settings_rebuild' ] );
 		add_action( self::LEXICON_DEBOUNCE_HOOK, [ $this, 'mark_lexicon_stale' ] );
 		add_action( 'translatewp_localizer_settings_saved', [ $this, 'mark_localizer_stale' ] );
 		add_action( self::SETTINGS_DEBOUNCE_HOOK, [ $this, 'rebuild_after_settings_change' ] );
@@ -91,7 +94,7 @@ class KeepWarm {
 			return;
 		}
 
-		$url = get_permalink( $post_id );
+		$url = Indexer::object_url( $post_id, $post_type );
 		if ( ! is_string( $url ) || '' === $url ) {
 			return;
 		}
@@ -100,9 +103,18 @@ class KeepWarm {
 		$modified_at = self::modified_at( $post_id );
 		$queue       = new IndexQueue();
 
-		if ( null !== $queue->reread_for_rewarm( $post_type, $post_id, $url, $page_title, $modified_at ) ) {
+		$purpose = Indexer::automatic_purpose();
+
+		$queued = 'post' === $post_type && $this->reread_blog_listing( $modified_at, $purpose, $queue );
+		$reread = $queue->reread_for_rewarm( $post_type, $post_id, $url, $page_title, $modified_at, $purpose );
+		if ( null !== $reread ) {
+			if ( $reread || $queued ) {
+				EngineWake::request();
+			}
 			return;
 		}
+
+		$queued = ( new Indexer( '', '', $queue ) )->queue_front_page_read( $post_id ) > 0 || $queued;
 
 		$rows = [];
 		foreach ( $languages as $language ) {
@@ -113,12 +125,33 @@ class KeepWarm {
 				'page_title'  => $page_title,
 				'language'    => $language,
 				'priority'    => Indexer::PRIORITY_DEFAULT,
+				'purpose'     => $purpose,
 			];
 		}
 
 		if ( $queue->enqueue_rewarm( $rows, $modified_at ) > 0 ) {
 			Indexer::schedule_drain();
+			$queued = true;
 		}
+		if ( $queued ) {
+			EngineWake::request();
+		}
+	}
+
+	/** Reads the posts page again, or the blog home when posts are on the front page, when it was read before the post changed. */
+	private function reread_blog_listing( int $modified_at, string $purpose, IndexQueue $queue ): bool {
+		$posts_page = 'page' === get_option( 'show_on_front', 'posts' ) ? (int) get_option( 'page_for_posts', 0 ) : 0;
+		if ( 'page' === get_option( 'show_on_front', 'posts' ) && 0 === $posts_page ) {
+			return false;
+		}
+
+		$type = $posts_page > 0 ? (string) get_post_type( $posts_page ) : 'home';
+		$url  = Indexer::object_url( $posts_page, $type );
+		if ( ! is_string( $url ) || '' === $url ) {
+			return false;
+		}
+
+		return true === $queue->reread_for_rewarm( $type, $posts_page, $url, Indexer::object_title( $posts_page, $type ), $modified_at, $purpose, true );
 	}
 
 	/** The object's last save as a Unix timestamp, 0 when unknown. */
@@ -148,6 +181,14 @@ class KeepWarm {
 
 	public function mark_lexicon_stale(): void {
 		CacheVersions::bump_lexicon_version();
+	}
+
+	public function on_translation_affecting_change( $languages = [] ): void {
+		$languages = is_array( $languages ) ? array_values( array_map( 'strval', $languages ) ) : [];
+		if ( LexiconRefresh::begin_all( $languages ) ) {
+			return;
+		}
+		$this->schedule_settings_rebuild( $languages );
 	}
 
 	/**
@@ -188,6 +229,7 @@ class KeepWarm {
 
 	public function mark_localizer_stale(): void {
 		CacheVersions::bump_localizer_version();
+		LexiconRefresh::begin_all();
 	}
 
 	/**
@@ -201,7 +243,7 @@ class KeepWarm {
 		}
 
 		$queue = new IndexQueue();
-		$rows  = $queue->stale_rows( $group );
+		$rows  = $queue->stale_rows( $group, true );
 		if ( ! $rows ) {
 			return 0;
 		}

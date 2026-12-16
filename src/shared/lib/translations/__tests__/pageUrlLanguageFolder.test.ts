@@ -36,4 +36,15 @@ describe('the page key of an address in a language folder', () =>
         delete (window as { TranslateWP?: unknown }).TranslateWP;
         expect(canonicalizePageUrl('http://example.com/about/?lang=de#x')).toBe('https://example.com/about');
     });
+
+    it('is the source address the server names when the page has a translated address', () =>
+    {
+        window.history.pushState(null, '', '/de/uber-uns/');
+        (window as unknown as { TranslateWP: { context: Record<string, unknown> } }).TranslateWP.context.source_url = 'https://example.com/about/';
+
+        expect(canonicalizePageUrl('https://localhost/de/uber-uns/')).toBe('https://localhost/about');
+        expect(canonicalizePageUrl('https://localhost/de/about/')).toBe('https://localhost/about');
+        expect(canonicalizePageUrl('https://localhost/de/other/')).toBe('https://localhost/other');
+        window.history.pushState(null, '', '/');
+    });
 });

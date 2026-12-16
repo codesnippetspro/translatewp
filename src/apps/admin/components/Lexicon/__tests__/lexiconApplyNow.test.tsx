@@ -6,6 +6,7 @@ import { deleteWordPressLexiconTerm } from '@/shared/api/wordpress';
 
 let mockLexiconResponse: unknown;
 let mockStaleResponse: unknown;
+let mockRefreshResponse: unknown;
 let mockSiteScanResponse: unknown;
 const mockInvalidateQueries = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
 
@@ -19,6 +20,8 @@ jest.mock('@tanstack/react-query', () => ({
             ? { data: mockSiteScanResponse, isFetching: false }
             : Array.isArray(options?.queryKey) && options.queryKey[0] === 'getStaleTranslations'
             ? { data: mockStaleResponse, isFetching: false }
+            : Array.isArray(options?.queryKey) && options.queryKey[0] === 'getLexiconRefresh'
+            ? { data: mockRefreshResponse, isFetching: false }
             : { data: mockLexiconResponse, isFetching: false }
     ),
     useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),
@@ -71,7 +74,7 @@ const renderLexicon = async (): Promise<string> =>
 // only while some are waiting.
 describe('Lexicon retranslate action', () =>
 {
-    beforeEach(() => { mockSiteScanResponse = undefined; mockInvalidateQueries.mockClear(); });
+    beforeEach(() => { mockSiteScanResponse = undefined; mockRefreshResponse = undefined; mockInvalidateQueries.mockClear(); });
     afterEach(async () =>
     {
         await act(async () =>
@@ -150,13 +153,28 @@ describe('Lexicon retranslate action', () =>
         expect(text).toContain('5 translated pages in German, Italian still use the previous terms');
     });
 
-    it('counts the languages instead of listing them past three', async () =>
+    it('past three languages names the first three and counts the rest', async () =>
     {
         mockLexiconResponse = { items: [term(1)], pagination: pagination(1) };
         mockStaleResponse = { lexicon: { de: 3, it: 2, fr: 1, es: 1 }, localizer: {} };
 
         const text = await renderLexicon();
 
-        expect(text).toContain('7 translated pages in 4 languages still use the previous terms');
+        expect(text).toContain('7 translated pages in German, Italian, French and 1 more still use the previous terms');
+    });
+
+    it('with the engine on, shows the refresh of the texts that hold the term instead of the whole-page retranslation', async () =>
+    {
+        mockLexiconResponse = { items: [term(1)], pagination: pagination(1) };
+        mockStaleResponse = { lexicon: { de: 3, it: 2 }, localizer: {} };
+        mockRefreshResponse = { engine: true, run: null, plan: { id: 'p1', state: 'found', texts: 120, pages: 40, languages: 6, translations: 700, rows: 0, lookedAt: 900, wide: '', sentence: 'This change affects 120 texts on 40 pages in 6 languages.' } };
+        window.TranslateWP = { ...window.TranslateWP, can: { edit: false, retranslate: true, settings: false, lexicon: true } } as typeof window.TranslateWP;
+
+        const text = await renderLexicon();
+
+        expect(text).toContain('This change affects 120 texts on 40 pages in 6 languages.');
+        expect(text).toContain('Refresh these texts');
+        expect(text).not.toContain('Retranslate with current terms');
+        expect(text).not.toContain('still use the previous terms');
     });
 });

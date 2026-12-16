@@ -2,6 +2,8 @@
 
 namespace TranslateWP\Components;
 
+use TranslateWP\Functionality\Indexer;
+
 /**
  * One-time migrations keyed by a stored plugin version marker. Fresh
  * installs seed the marker on activation so they never run migrations;
@@ -29,12 +31,15 @@ class Migrations {
 		'0.10.19'      => 'migrate_drop_retired_records',
 		'0.10.21'      => 'migrate_0_10_21',
 		'1.0.0'        => 'migrate_1_0_0',
+		'1.1.3'        => 'migrate_1_1_3',
+		'1.2.0'        => 'migrate_1_2_0',
 	];
 
 	public static function maybe_run(): void {
 		$stored = (string) get_option( self::VERSION_OPTION, '' );
 
 		self::seed_job_cleanup_once();
+		self::mark_cold_exhausted_revival_once( '' === $stored );
 		self::backfill_translated_marks();
 		if ( '' === $stored ) {
 			update_option( self::LEXICON_PRIVATE_CACHE_PURGED_OPTION, time(), true );
@@ -53,6 +58,7 @@ class Migrations {
 		}
 
 		update_option( self::VERSION_OPTION, TRANSLATEWP_VERSION );
+		\TranslateWP\Functionality\TemplatePacks::schedule_install();
 		ActionLog::record( '' === $stored ? 'Plugin installed at ' . TRANSLATEWP_VERSION : 'Plugin updated from ' . $stored . ' to ' . TRANSLATEWP_VERSION );
 	}
 
@@ -63,12 +69,16 @@ class Migrations {
 		update_option( self::JOB_CLEANUP_OPTION, array_keys( ( new IndexQueue() )->remembered_jobs() ), false );
 	}
 
+	/** Schedules the one fresh try for rows that died under 1.1.x after the warm-cache retries; the readiness pass does it. A fresh install has none. */
+	private static function mark_cold_exhausted_revival_once( bool $fresh_install ): void {
+		if ( false === get_option( IndexQueue::REVIVE_COLD_OPTION, false ) ) {
+			update_option( IndexQueue::REVIVE_COLD_OPTION, $fresh_install ? 'done' : 'pending', false );
+		}
+	}
+
 	/**
-	 * 0.10.29 counts a page translation as done by a mark the reconcile sets.
-	 * Rows completed before the mark existed carry none; they finished under
-	 * the old plugin, so they are marked once and the Dashboard opens with its
-	 * figure. Keyed to its own marker, not the version, so a site that ran a
-	 * pre-release build of 0.10.29 is backfilled too.
+	 * Marks rows completed before the translated mark existed, once. Keyed to
+	 * its own marker, not the version.
 	 */
 	private static function backfill_translated_marks(): void {
 		if ( get_option( self::TRANSLATED_MARKS_OPTION ) ) {
@@ -95,6 +105,14 @@ class Migrations {
 		( new IndexQueue() )->delete_unindexable_rows();
 	}
 
+	private static function migrate_1_1_3(): void {
+		Indexer::schedule_front_page_read();
+	}
+
+	private static function migrate_1_2_0(): void {
+		TranslatedAddresses::install();
+	}
+
 	private static function purge_lexicon_private_cache_once(): void {
 		if ( get_option( self::LEXICON_PRIVATE_CACHE_PURGED_OPTION ) ) {
 			return;
@@ -110,6 +128,7 @@ class Migrations {
 			update_option( self::JOB_CLEANUP_OPTION, [], false );
 		}
 		update_option( self::VERSION_OPTION, TRANSLATEWP_VERSION );
+		TranslatedAddresses::install();
 	}
 
 	private static function migrate_drop_retired_records(): void {

@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { Button, Spinner } from '@wordpress/components';
 import { __, _n, sprintf } from '@wordpress/i18n';
+import { dateI18n, getSettings } from '@wordpress/date';
+import { applyFilters } from '@wordpress/hooks';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { applyLexiconNow, applyLocalizerNow, getStaleTranslations } from '@/shared/api/admin';
 import { getQuota } from '@/shared/api/quota';
 import { quotaCostSentence } from '@/shared/lib/retranslationScope';
+import { lexiconRefreshNextAction, lexiconRefreshQueryOptions } from '@/shared/lib/lexiconRefresh';
 import { buildAdminUrl } from '@/apps/admin/hooks/useNavigate';
 import { PENDING_PAGES_SECTION } from '@/apps/admin/components/Translations/Indexing/RetranslatePages';
 import { ConfirmDialog } from '@/shared/components/confirmDialog';
@@ -28,8 +31,11 @@ import {
     type IndexStatus,
     type PageCountUnit,
 } from '@/apps/admin/components/Translations/Indexing/extractionDriver';
-import { indexProgressMessage } from '@/apps/admin/components/Translations/Indexing/indexProgressMessage';
-import { resolveOverviewAction, type OverviewLanguageStatus } from '@/apps/admin/components/Dashboard/overviewAction';
+import { indexFailureReason, indexProgressMessage } from '@/apps/admin/components/Translations/Indexing/indexProgressMessage';
+import { resolveOverviewAction, type OverviewLanguageStatus, type ProviderWait } from '@/apps/admin/components/Dashboard/overviewAction';
+import { nameList } from '@/shared/lib/nameList';
+import { formatNumber } from '@/shared/lib/formatNumber';
+import { siteProgress } from '@/apps/admin/components/Dashboard/siteProgress';
 
 const languageName = (locale: string): string => getLanguageNameFromLocale(locale) || locale;
 
@@ -58,13 +64,38 @@ const IndexingDetailLink = () => (
     </a>
 );
 
-const PendingPagesLink = ({ className = '' }: { className?: string }) => (
+const PendingPagesLink = ({ className = '', label }: { className?: string; label?: string }) => (
     <a href={buildAdminUrl('', `indexing/${PENDING_PAGES_SECTION}`)} className={`text-sm text-translatewp-primary underline ${className}`.trim()}>
-        {__('See the pages still pending', 'translate')}
+        {label ?? __('See the pages still pending', 'translate')}
     </a>
 );
 
 const PREVIEW_NAMES_LIMIT = 5;
+const STRIP_LANGUAGES = 6;
+const PREVIEW_BUTTONS = 8;
+
+
+// The provider's name comes from Pro, which holds the provider list; without it the sentence names no provider.
+const providerLabel = (provider: string | undefined): string =>
+    provider ? String(applyFilters('translatewp.slot.providerLabel', '', provider) ?? '') : '';
+
+const siteTime = (until: number): string =>
+{
+    const formats = getSettings().formats;
+    const sameDay = dateI18n('Y-m-d', until * 1000) === dateI18n('Y-m-d', Date.now());
+    return dateI18n(sameDay ? formats.time : `${formats.date} ${formats.time}`, until * 1000);
+};
+
+const rateLimitSentence = (wait: ProviderWait): string =>
+{
+    if (wait.until === undefined) return indexFailureReason('byok_rate_limited');
+    const label = providerLabel(wait.provider);
+    return label
+        /* translators: 1: the AI provider's name, 2: the time translation continues, in the site's time format. */
+        ? sprintf(__('Your %1$s key is rate limited. Translation continues at %2$s.', 'translate'), label, siteTime(wait.until))
+        /* translators: %s: the time translation continues, in the site's time format. */
+        : sprintf(__('Your AI provider key is rate limited. Translation continues at %s.', 'translate'), siteTime(wait.until));
+};
 
 export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus }) =>
 {
@@ -164,8 +195,10 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
         onError: () => setActionFailed(true),
     });
 
+    const { data: refresh } = useQuery(lexiconRefreshQueryOptions());
+    const engineRefresh = refresh?.engine === true;
     const staleMutation = useMutation({
-        mutationFn: async () => { await applyLexiconNow(); await applyLocalizerNow(); },
+        mutationFn: async () => { if (engineRefresh) return; await applyLexiconNow(); await applyLocalizerNow(); },
         onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['getStaleTranslations'] }); await refreshStatus(); },
         onError: () => setActionFailed(true),
     });
@@ -182,11 +215,13 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
             dead: row?.dead ?? 0,
             repairing: row?.repairing ?? 0,
             retranslating: row?.retranslating ?? 0,
+            heldReasons: Object.keys(row?.held_reasons ?? {}).filter(reason => (row?.held_reasons?.[reason] ?? 0) > 0),
+            ...(row?.key_wait ? { keyWait: row.key_wait } : {}),
         };
     });
 
-    const lexiconStale = stale ? Object.values(stale.lexicon).reduce((sum, count) => sum + count, 0) : 0;
-    const staleCount = stale
+    const lexiconStale = stale && !engineRefresh ? Object.values(stale.lexicon).reduce((sum, count) => sum + count, 0) : 0;
+    const staleCount = stale && !engineRefresh
         ? lexiconStale + Object.values(stale.localizer).reduce((sum, count) => sum + count, 0)
         : 0;
 
@@ -196,12 +231,15 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
         addressChanged: (connectStatus?.addressChange ?? null) !== null,
         statusFailed,
         quotaPaused: jobEvents?.events[0]?.kind === 'quota_block',
+        hourlyPaused: jobEvents?.events[0]?.kind === 'rate_limit_block',
         scheduledTasksLate: status?.scheduledTasksLate ?? false,
         hasTargetLanguage: targetLanguages.length > 0,
         readPages: status?.read?.pages ?? 0,
         changedPages: status?.changedPages ?? 0,
         staleCount,
+        lexiconRefresh: lexiconRefreshNextAction(refresh),
         firstPassDone: status?.firstPassDone ?? false,
+        fill: status?.fill ? { running: status.fill.running, rows: siteProgress(status) } : undefined,
         languages,
     });
 
@@ -263,6 +301,40 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                     </a>
                 ) : null;
 
+            case 'hourlyPause':
+                return (
+                    <span className="text-sm text-translatewp-muted" role="status">
+                        {__('Paused until the hourly limit resets; nothing to do.', 'translate')}
+                    </span>
+                );
+
+            case 'providerWait':
+                return (
+                    <div className="flex flex-col gap-2" role="status">
+                        {action.waits.map(wait => (
+                            <div key={wait.reason} className="flex flex-col gap-1">
+                                <span className="text-sm font-semibold text-translatewp-neutral">
+                                    {sprintf(
+                                        /* translators: %s: language names or a language count. */
+                                        __('Translation into %s waits for your AI provider.', 'translate'),
+                                        nameList(wait.locales.map(languageName))
+                                    )}
+                                </span>
+                                <span className="text-sm text-translatewp-muted">
+                                    {wait.reason === 'byok_rate_limited'
+                                        ? rateLimitSentence(wait)
+                                        : wait.reason === 'byok_model_unavailable' || wait.reason === 'byok_daily_limit'
+                                            ? indexFailureReason(wait.reason)
+                                            : __('Your provider rejected the API key. Check the key; the waiting pages continue on their own.', 'translate')}
+                                </span>
+                            </div>
+                        ))}
+                        <Button variant="secondary" className="rounded-sm! w-fit" href={buildAdminUrl('settings', 'ai-model')}>
+                            {__('Open AI models', 'translate')}
+                        </Button>
+                    </div>
+                );
+
             case 'addLanguage':
                 return (
                     <div className="flex flex-wrap items-center gap-3">
@@ -300,12 +372,21 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                         </span>
                         <span className="text-sm text-translatewp-muted" data-readiness-figure>{readinessFigure(summary)}</span>
                         <span className="flex flex-wrap items-center gap-2 text-sm text-translatewp-muted">
-                            {languages.map(language => (
+                            {[...languages].sort((a, b) => Number(languageReady(a.ready)) - Number(languageReady(b.ready))).slice(0, STRIP_LANGUAGES).map(language => (
                                 <span key={language.locale} className="flex items-center gap-1">
                                     {getCountryFlagFromLocale(language.locale)}
                                     <span>{languageReady(language.ready) ? languageName(language.locale) : `${languageName(language.locale)}…`}</span>
                                 </span>
                             ))}
+                            {languages.length > STRIP_LANGUAGES && (
+                                <a href={buildAdminUrl('', 'indexing')} className="text-sm text-translatewp-primary underline" data-more-languages>
+                                    {sprintf(
+                                        /* translators: %s: number of languages not listed. */
+                                        _n('+%s more', '+%s more', languages.length - STRIP_LANGUAGES, 'translate'),
+                                        formatNumber(languages.length - STRIP_LANGUAGES)
+                                    )}
+                                </a>
+                            )}
                             <PendingPagesLink />
                         </span>
                         {summary.unconfirmed && (
@@ -339,12 +420,9 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                     <div className="flex flex-col gap-1" role="status">
                         <span className="text-sm font-semibold text-translatewp-neutral">
                             {sprintf(
-                                /* translators: 1: language names or a language count, 2: page translations done, 3: page translations in total. */
+                                /* translators: 1: language names, 2: page translations done, 3: page translations in total. */
                                 __('Applying your change to %1$s: %2$d of %3$d page translations', 'translate'),
-                                action.locales.length > 3
-                                    /* translators: %d: number of languages. */
-                                    ? sprintf(_n('%d language', '%d languages', action.locales.length, 'translate'), action.locales.length)
-                                    : action.locales.map(languageName).join(', '),
+                                nameList(action.locales.map(languageName)),
                                 action.done,
                                 action.total
                             )}
@@ -353,14 +431,32 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                     </div>
                 );
 
+            case 'fillingSite':
+                return (
+                    <div className="flex flex-col gap-1" role="status" data-filling-site>
+                        <span className="text-sm font-semibold text-translatewp-neutral">
+                            {__('Your main pages are ready. Translating the rest of your site in the background.', 'translate')}
+                        </span>
+                        <span className="text-sm text-translatewp-muted">
+                            {sprintf(
+                                /* translators: 1: page translations ready, 2: page translations of the whole site. */
+                                __('%1$s of %2$s page translations are ready. You can leave this page.', 'translate'),
+                                formatNumber(action.ready),
+                                formatNumber(action.total)
+                            )}
+                        </span>
+                        <PendingPagesLink className="self-end text-end" label={__('See what is left', 'translate')} />
+                    </div>
+                );
+
             case 'translating':
                 return (
                     <div className="flex flex-col gap-1" role="status">
                         <span className="text-sm font-semibold text-translatewp-neutral">
                             {sprintf(
-                                /* translators: %d: number of page translations. */
-                                _n('Translating %d page translation', 'Translating %d page translations', action.count, 'translate'),
-                                action.count
+                                /* translators: %s: number of page translations left. */
+                                __('Updating translations after your changes (%s left).', 'translate'),
+                                formatNumber(action.count)
                             )}
                         </span>
                         <PendingPagesLink className="self-end text-end" />
@@ -432,6 +528,22 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                     </div>
                 );
 
+            case 'lexiconRefresh':
+                return (
+                    <div className="flex flex-wrap items-center gap-3">
+                        <span className="text-sm">{action.sentence}</span>
+                        {refresh?.plan?.scope === 'all' ? (
+                            <a href={buildAdminUrl('settings', 'translation')} className="text-sm text-translatewp-primary underline">
+                                {__('Review it in the translation settings', 'translate')}
+                            </a>
+                        ) : (
+                            <a href={buildAdminUrl('lexicon')} className="text-sm text-translatewp-primary underline">
+                                {__('Review it on the Lexicon page', 'translate')}
+                            </a>
+                        )}
+                    </div>
+                );
+
             case 'sync':
                 return (
                     <div className="flex flex-col gap-1">
@@ -454,7 +566,7 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                 return (
                     <div className="flex flex-wrap items-center gap-3" data-preview-style={flagsOnly ? 'flags' : 'names'}>
                         <span className="text-sm font-semibold text-translatewp-neutral">{__('Preview in', 'translate')}</span>
-                        {action.locales.map(locale => (
+                        {action.locales.slice(0, PREVIEW_BUTTONS).map(locale => (
                             <Button
                                 key={locale}
                                 variant='secondary'
@@ -470,6 +582,25 @@ export const OverviewNextAction = ({ liveStatus }: { liveStatus?: IndexStatus })
                                 {!flagsOnly && <span>{languageName(locale)}</span>}
                             </Button>
                         ))}
+                        {action.locales.length > PREVIEW_BUTTONS && (
+                            <select
+                                className="rounded-sm border border-translatewp-border px-2 py-1 text-sm"
+                                aria-label={__('Preview in another language', 'translate')}
+                                value=""
+                                onChange={event => { if (event.target.value) window.open(previewUrl(event.target.value), '_blank', 'noopener'); }}
+                            >
+                                <option value="">
+                                    {sprintf(
+                                        /* translators: %s: number of languages not shown as buttons. */
+                                        _n('%s more language…', '%s more languages…', action.locales.length - PREVIEW_BUTTONS, 'translate'),
+                                        formatNumber(action.locales.length - PREVIEW_BUTTONS)
+                                    )}
+                                </option>
+                                {action.locales.slice(PREVIEW_BUTTONS).map(locale => (
+                                    <option key={locale} value={locale}>{languageName(locale)}</option>
+                                ))}
+                            </select>
+                        )}
                     </div>
                 );
             }

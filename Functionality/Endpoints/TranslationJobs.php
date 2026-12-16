@@ -60,14 +60,14 @@ class TranslationJobs extends BaseApiEndpoints {
 			$this->namespace,
 			self::PROXY_ROUTE_CREATE_JOB,
 			[ $this, 'create_job' ],
-			[ $this, 'public_permissions_check' ]
+			[ $this, 'personal_writes_check' ]
 		);
 
 		$push_batch = new PostEndpoint(
 			$this->namespace,
 			self::PROXY_ROUTE_PUSH_BATCH,
 			[ $this, 'push_batch' ],
-			[ $this, 'public_permissions_check' ]
+			[ $this, 'personal_writes_check' ]
 		);
 
 		$cancel = new PostEndpoint(
@@ -88,7 +88,7 @@ class TranslationJobs extends BaseApiEndpoints {
 			$this->namespace,
 			'miss',
 			[ $this, 'report_misses' ],
-			[ $this, 'public_permissions_check' ]
+			[ $this, 'personal_writes_check' ]
 		);
 
 		$anchor_missing = new PostEndpoint(
@@ -135,12 +135,7 @@ class TranslationJobs extends BaseApiEndpoints {
 	}
 
 	/**
-	 * Public miss-proxy (C5, sanctioned public-endpoint exception — see the
-	 * plugin AGENTS.md): a visitor reports uncached segment groups; the
-	 * server recomputes each fingerprint from the submitted content with the
-	 * site's own settings (the client never supplies a hash), dedupes per
-	 * segment×language, throttles per IP, and enqueues server-side re-warm
-	 * through the index queue.
+	 * Public: visitors report uncached segment groups.
 	 */
 	public function report_misses( $request ) {
 		return $this->handle_misses( $request, true );
@@ -208,6 +203,7 @@ class TranslationJobs extends BaseApiEndpoints {
 		$queued_ids  = [];
 		$total_bytes = 0;
 		$items       = [];
+		$candidates  = [];
 		$hashes      = [];
 		$subscription_hashes = [];
 
@@ -226,25 +222,20 @@ class TranslationJobs extends BaseApiEndpoints {
 			if ( '' === $group_id || strlen( $group_id ) > self::MAX_GROUP_ID_LENGTH
 				|| '' === trim( $marker_payload ) || strlen( $marker_payload ) > self::MISS_MAX_ITEM_BYTES
 				|| strlen( $context_key ) > self::MAX_CONTEXT_KEY_LENGTH
-				|| ! TranslationFingerprint::is_allowed_context_kind( $context_kind ) ) {
+				|| ! ( $subscribe ? TranslationFingerprint::is_allowed_context_kind( $context_kind ) : TranslationFingerprint::is_site_context_kind( $context_kind ) )
+				|| ! TranslationFingerprint::context_pairs_with_kind( $context_key, $context_kind ) ) {
 				$skipped++;
 				continue;
 			}
 
-			// Cap the TOTAL stored payload, not just per item — 40 items each
-			// near the per-item max would otherwise store ~2.5MB of queue rows.
-			// Once the cap is reached, skip the remaining items instead of
-			// failing a batch that already has other valid items in it.
+			// Items past the total cap are skipped, not failed.
 			if ( $total_bytes + strlen( $marker_payload ) > self::MISS_MAX_TOTAL_BYTES ) {
 				$skipped++;
 				continue;
 			}
 			$total_bytes += strlen( $marker_payload );
 
-			// The fingerprint is recomputed server-side from the submitted
-			// content and the site's own settings — never taken from the client.
-			// contextKey rides along as translation metadata but is kept out of
-			// the fingerprint so identical text shares one cache entry.
+			// contextKey is kept out of the fingerprint.
 			$hash = TranslationFingerprint::compute_hash(
 				$marker_payload,
 				$source_lang,
@@ -254,13 +245,7 @@ class TranslationJobs extends BaseApiEndpoints {
 			);
 			$subscription_hashes[] = $hash;
 
-			$claim = TranslationProxyDedupe::claim_segment( $site_id, $language, $hash );
-			if ( is_wp_error( $claim ) ) {
-				$deduped++;
-				continue;
-			}
-
-			$items[]  = array_merge(
+			$candidates[] = array_merge(
 				[
 					'groupId'       => $group_id,
 					'markerPayload' => $marker_payload,
@@ -275,6 +260,20 @@ class TranslationJobs extends BaseApiEndpoints {
 					],
 				]
 			);
+		}
+
+		// One claim for the whole request. A segment already held, or met earlier in this request, is not asked for again.
+		$candidate_hashes = array_map( static fn( array $item ): string => $item['cache']['hash'], $candidates );
+		$claimed          = TranslationProxyDedupe::claim_segments( $site_id, $language, $candidate_hashes );
+		$free             = array_flip( $claimed ?? $candidate_hashes );
+		foreach ( $candidates as $candidate ) {
+			$hash = $candidate['cache']['hash'];
+			if ( ! isset( $free[ $hash ] ) ) {
+				$deduped++;
+				continue;
+			}
+			unset( $free[ $hash ] );
+			$items[]  = $candidate;
 			$hashes[] = $hash;
 		}
 		$item_limit = TranslationProxyRateLimit::miss_items_limit( $site_id, $language );
@@ -508,6 +507,18 @@ class TranslationJobs extends BaseApiEndpoints {
 		return true;
 	}
 
+	public function personal_writes_check( $request ) {
+		$origin = $this->public_permissions_check( $request );
+		if ( true !== $origin ) {
+			return $origin;
+		}
+		if ( \TranslateWP\Components\PersonalRequest::proxy_write( (string) $request->get_param( 'url' ) ) ) {
+			return new \WP_Error( 'personal_page', 'Text from this page stays on the site', [ 'status' => 403 ] );
+		}
+
+		return true;
+	}
+
 	public function push_batch( $request ) {
 		$body_limit = $this->enforce_body_size_limit( $request );
 		if ( is_wp_error( $body_limit ) ) {
@@ -560,18 +571,20 @@ class TranslationJobs extends BaseApiEndpoints {
 		$page_url       = $this->sanitize_page_url( (string) $request->get_param( 'url' ) );
 		$claimed_hashes = [];
 
-		foreach ( $items as $item ) {
-			$claim = TranslationProxyDedupe::claim_segment(
+		if ( $items ) {
+			$claimed_hashes = TranslationProxyDedupe::claim_segments(
 				$site_id,
 				$target_lang,
-				(string) ( $item['cache']['hash'] ?? '' )
+				array_map( static fn( array $item ): string => (string) ( $item['cache']['hash'] ?? '' ), $items )
 			);
-			if ( is_wp_error( $claim ) ) {
-				TranslationProxyDedupe::release_segments( $site_id, $target_lang, $claimed_hashes );
-				return $claim;
+			if ( null === $claimed_hashes ) {
+				return new \WP_Error( 'storage_unavailable', 'Segment claim storage failed', [ 'status' => 503 ] );
 			}
+			if ( count( $claimed_hashes ) !== count( $items ) ) {
+				TranslationProxyDedupe::release_segments( $site_id, $target_lang, $claimed_hashes );
 
-			$claimed_hashes[] = (string) $item['cache']['hash'];
+				return new \WP_Error( 'duplicate_segment', 'Segment already queued for this site and target language', [ 'status' => 409 ] );
+			}
 		}
 
 		$forward_items = [];
@@ -981,6 +994,10 @@ class TranslationJobs extends BaseApiEndpoints {
 
 			if ( ! TranslationFingerprint::is_allowed_context_kind( $context_kind ) ) {
 				return new \WP_Error( 'invalid_parameter', 'contextKind is invalid', [ 'status' => 400 ] );
+			}
+
+			if ( ! TranslationFingerprint::context_pairs_with_kind( $context_key, $context_kind ) ) {
+				return new \WP_Error( 'invalid_parameter', 'contextKey is invalid', [ 'status' => 400 ] );
 			}
 
 			if (

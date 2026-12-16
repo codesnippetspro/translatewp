@@ -1,0 +1,583 @@
+[
+ {
+  "groupId": "grp_00000001",
+  "markerPayload": "⟪item_0001⟫Skip links",
+  "contextKey": "div > div",
+  "contextKind": "text-flow",
+  "hash": "d9d19eec08d42217f7275aad45253234057e40b5acb99a8ebac59cb6fd2bc7d4"
+ },
+ {
+  "groupId": "grp_00000002",
+  "markerPayload": "⟪item_0001⟫ Skip to primary navigation",
+  "contextKey": "div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "2303547e6620ba473bec407404e069241707d0d7df4a83cf1376265b2fe0103c"
+ },
+ {
+  "groupId": "grp_00000003",
+  "markerPayload": "⟪item_0001⟫ Skip to content",
+  "contextKey": "div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "22875b5f3f40959a2c0be80aff9edbece68df1f07cc08cd343dae5f3d4fadec1"
+ },
+ {
+  "groupId": "grp_00000004",
+  "markerPayload": "⟪item_0001⟫GRUPAS",
+  "contextKey": "div > header > div > div > div > div > div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "a37c9eb6d52c590cfde44b544c582a3e387b2c78c6e6e84474b0110602a27310"
+ },
+ {
+  "groupId": "grp_00000005",
+  "markerPayload": "⟪item_0001⟫\n\tSTREET DANCE ⟪item_0002⟫  UZŅEMŠANA  ",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div > div > div > h2",
+  "contextKind": "text-flow",
+  "hash": "2e2eb33c26adb532961f772dd9b6ab7d33422f3dff27f8c2321007accd618476"
+ },
+ {
+  "groupId": "grp_00000006",
+  "markerPayload": "⟪item_0001⟫\n\tVecuma grupām no 4-16+",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "79d5505dcd4eeeba184b13df535e230227cfdeb912573d463364eb6c0853cc65"
+ },
+ {
+  "groupId": "grp_00000007",
+  "markerPayload": "⟪item_0001⟫\n\tHIP HOP FREESTYLE",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div > div > div > h2",
+  "contextKind": "text-flow",
+  "hash": "9a02bdcbff5122edc07e7d686673b26c69682c12ca480cb4a5699fc7c06df55e"
+ },
+ {
+  "groupId": "grp_00000008",
+  "markerPayload": "⟪item_0001⟫\n\tBez vecuma ierobežojuma",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "2897ecb0b2f71bfa84611fbf1547e0c134640761c64300189df60434da783149"
+ },
+ {
+  "groupId": "grp_00000009",
+  "markerPayload": "⟪item_0001⟫\n\tHOUSE",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div > div > div > h2",
+  "contextKind": "text-flow",
+  "hash": "e093be64e8d64e30ae2ef80420831a3a2bc8e75c221cd4de012f0f3a6a8bf10d"
+ },
+ {
+  "groupId": "grp_00000011",
+  "markerPayload": "⟪item_0001⟫\n\tHEELS DANCE",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div > div > div > h2",
+  "contextKind": "text-flow",
+  "hash": "f928312badf59d096174db5087dd5d0f8979cc2ec93383ee91117585d45df8e5"
+ },
+ {
+  "groupId": "grp_00000012",
+  "markerPayload": "⟪item_0001⟫\n\tNo 16 gadiem",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "7fd13bf0c463f5b369db0967ac531ba655b030823d46079ad4b258d3cbc3e544"
+ },
+ {
+  "groupId": "grp_00000013",
+  "markerPayload": "⟪item_0001⟫\n\tPOPPING",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div > div > div > h2",
+  "contextKind": "text-flow",
+  "hash": "c1d3649225d3c3dc1170aba99d592f6bc8d36d993af3c11e599a703d1ca9a4f6"
+ },
+ {
+  "groupId": "grp_00000015",
+  "markerPayload": "⟪item_0001⟫\n\tBREAKING",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div > div > div > h2",
+  "contextKind": "text-flow",
+  "hash": "c069cff10416e2220983a15498b39fe933553b5ee71547be070212a06ccd69ee"
+ },
+ {
+  "groupId": "grp_00000017",
+  "markerPayload": "⟪item_0001⟫\n\tLAIKMETĪGĀ DEJA",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div > div > div > h2",
+  "contextKind": "text-flow",
+  "hash": "9e58ea6936cb39d3d3e447520f8d3f5cddcdbfcef4842a40ecb02b2527edb54c"
+ },
+ {
+  "groupId": "grp_00000019",
+  "markerPayload": "⟪item_0001⟫\n\tJAZZ FUNK",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div > div > div > h2",
+  "contextKind": "text-flow",
+  "hash": "51bedfa9f5e77cbd97cde01a1cbf45ec4a805b8ea7b8ea565a164fd09567792d"
+ },
+ {
+  "groupId": "grp_00000021",
+  "markerPayload": "⟪item_0001⟫\n\tEXPERIMENTAL",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div > div > div > h2",
+  "contextKind": "text-flow",
+  "hash": "cfebe16f94b292bbe1a2735020cf88f10a8995586470a335452b32c0f5e64686"
+ },
+ {
+  "groupId": "grp_00000023",
+  "markerPayload": "⟪item_0001⟫GRAFIKS",
+  "contextKey": "div > header > div > div > div > div > div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "71296190c8e4bb0f24224f62bc1f4790bdb28f21bdb7eeedc9de4a3f019d7889"
+ },
+ {
+  "groupId": "grp_00000024",
+  "markerPayload": "⟪item_0001⟫VASARA",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > ul > li",
+  "contextKind": "text-flow",
+  "hash": "c55c80e4e34e6c84a0d284b4f253c5b983743fe02112955b29a32cfcf728d9af"
+ },
+ {
+  "groupId": "grp_00000025",
+  "markerPayload": "⟪item_0001⟫ATVĒRTĀS KLASES",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > ul > li",
+  "contextKind": "text-flow",
+  "hash": "f5cde5c97cc37dcc12bab59cf5d3c2a0ad47329475e93319bdc47a7cc1a3c692"
+ },
+ {
+  "groupId": "grp_00000026",
+  "markerPayload": "⟪item_0001⟫CENAS",
+  "contextKey": "div > header > div > div > div > div > div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "2b34c73e23a254d185eb55bad0faa066756f88db0bfca09fc78c2425ad35755d"
+ },
+ {
+  "groupId": "grp_00000027",
+  "markerPayload": "⟪item_0001⟫AKTUALITĀTES",
+  "contextKey": "div > header > div > div > div > div > div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "80e35c734d748cd4cfd3000c0fb2622ce5e830a886fc2be8ebdb7265521f9932"
+ },
+ {
+  "groupId": "grp_00000028",
+  "markerPayload": "⟪item_0001⟫PAR MUMS",
+  "contextKey": "div > header > div > div > div > div > div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "d9b97ad580e00fac4d2d67ac29027d483ebf94e3d96d73267f4a834742e9cb5b"
+ },
+ {
+  "groupId": "grp_00000029",
+  "markerPayload": "⟪item_0001⟫KONTAKTI",
+  "contextKey": "div > header > div > div > div > div > div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "1d9f5b92eb996ddadf4375dcf36b71a5d9589326f9e4da10c8dd036c5f7871a1"
+ },
+ {
+  "groupId": "grp_00000030",
+  "markerPayload": "⟪item_0001⟫Info: +371 29 212 343",
+  "contextKey": "div > header > div > div > div > div",
+  "contextKind": "text-flow",
+  "hash": "a23314dbf76a1478eac73c4f0a9d7d9de9d99d1f68101b28b97340885238dec6"
+ },
+ {
+  "groupId": "grp_00000031",
+  "markerPayload": "⟪item_0001⟫scroll",
+  "contextKey": "div > header > div > div > div > div > div",
+  "contextKind": "text-flow",
+  "hash": "79f5e12e0b2f9d8f42bbf690d102798f7e7458012a7a31ad8c189dac3e349c5d"
+ },
+ {
+  "groupId": "grp_00000032",
+  "markerPayload": "⟪item_0001⟫  Pieteikties ⟪item_0002⟫dejām",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > h1",
+  "contextKind": "text-flow",
+  "hash": "15c607c65715eff70b1fe5e0d8d4185b9cb6af5f90eb5dfad2b31b17b1b3ad0a"
+ },
+ {
+  "groupId": "grp_00000033",
+  "markerPayload": "⟪item_0001⟫  Vai radies kāds jautājums pirms pieteikšanās? Sazinieties ar mums attālināti, izmantojot kontaktu formu.",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "3685c939e383ac06926d2f0a278947a719fda74848cc188c3e15cfd93de52ddd"
+ },
+ {
+  "groupId": "grp_00000034",
+  "markerPayload": "⟪item_0001⟫  Saziņai",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "ecff0cd447edd6c1ccab8afed6eb305a0924a43fa7163e7e9bb3e9065b5d5d7c"
+ },
+ {
+  "groupId": "grp_00000035",
+  "markerPayload": "⟪item_0001⟫ Facebook",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "fc436113077fa3f20d62939b154e987cc6c416381c68ba3068df24e642b028ad"
+ },
+ {
+  "groupId": "grp_00000036",
+  "markerPayload": "⟪item_0001⟫ Instagram",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "a0ead45fad21bc5116b2382403f7057ae554db72e5305d30554af39c9b758f6c"
+ },
+ {
+  "groupId": "grp_00000037",
+  "markerPayload": "⟪item_0001⟫ YouTube",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "d3a89daa7b7578f669992ed2835754eba35096fe9b24405bd60fabebb5ecada6"
+ },
+ {
+  "groupId": "grp_00000038",
+  "markerPayload": "⟪item_0001⟫Pieteikums nepilngadīgai personai⟪item_0002⟫Jā⟪item_0003⟫Nē",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > form > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "8d9455363a63f3580bd3618ccfeb69dfe4901870fafb8cc910b5f2efb54d4625"
+ },
+ {
+  "groupId": "grp_00000039",
+  "markerPayload": "⟪item_0001⟫Interesējošais deju stils⟪item_0002⟫Street Dance - Ielu dejas⟪item_0003⟫Contemporary - Laikmetīgā deja⟪item_0004⟫Heels - Deja Augstpapēžu kurpēs⟪item_0005⟫Hip-Hop⟪item_0006⟫House⟪item_0007⟫Popping⟪item_0008⟫Breaking⟪item_0009⟫Jazz Funk⟪item_0010⟫Experimental",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > form > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "f17c8657d779a7c478b94ca38dd1634289bdea501dabdb6203352310f544aedc"
+ },
+ {
+  "groupId": "grp_00000040",
+  "markerPayload": "⟪item_0001⟫Dejošanas pieredze⟪item_0002⟫Bez pieredzes⟪item_0003⟫Ar pieredzi (1-2 gadi)⟪item_0004⟫Ar pieredzi (3-4 gadi)⟪item_0005⟫Ar pieredzi (5+ gadi)",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > form > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "4acf379868a70435468e5d13fde91c29bedb2c7f0e67799aae35b120492ba8dd"
+ },
+ {
+  "groupId": "grp_00000041",
+  "markerPayload": "⟪item_0001⟫Atstājot atzīmētu lodziņu, Jūs piekrītat mūsu ⟪item_0002⟫privātuma politikai⟪item_0003⟫, lai ar Jums sazinātos.",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > form > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "0f3f055dc6a66737aa84b1e8afac740de224572bec456fc5bea7f017d873198e"
+ },
+ {
+  "groupId": "grp_00000042",
+  "markerPayload": "⟪item_0001⟫Toggle navigation",
+  "contextKey": "div > header > div > div",
+  "contextKind": "text-flow",
+  "hash": "dbf145299f43d9c0e237d9b5e638666b13cbc8dc8fc12b785fa8de37f4a516db"
+ },
+ {
+  "groupId": "grp_00000051",
+  "markerPayload": "⟪item_0001⟫Published in:⟪item_0002⟫Jaunumi",
+  "contextKey": "div > main > div > div > header > div > div",
+  "contextKind": "text-flow",
+  "hash": "c525d094939f5c4768f8733d0f6c0a9f6c93e30ec5be4b810a72ba585850768c"
+ },
+ {
+  "groupId": "grp_00000052",
+  "markerPayload": "⟪item_0001⟫Jaunā deju sezona 2026/27",
+  "contextKey": "div > main > div > div > header > h1",
+  "contextKind": "text-flow",
+  "hash": "bf053825c59ca6faf9cf7b4eb38e07308e7b91a5d194af48896b3a5cd1a98563"
+ },
+ {
+  "groupId": "grp_00000053",
+  "markerPayload": "⟪item_0001⟫Sākusies pieteikšanās jaunajai deju sezonai, kura sāksies septembrī! Pieteikuma anketa ir pieejama šeit ⟪item_0002⟫https://forms.gle/nzxCwR9E6BzBNSCj7",
+  "contextKey": "div > main > div > article > div > section > div > div > div > div > div > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "53dca8a281a4421e2a5d82ced62d1fb0a109203e2ff6c85fc15a7fc8f2c8d67d"
+ },
+ {
+  "groupId": "grp_00000054",
+  "markerPayload": "⟪item_0001⟫Pēc tās aizpildīšanas saņemsiet apstiprinājuma e-pastu ar informāciju par atlasēm un izmēģinājuma nodarbībām, kā arī sazināsimies ar Jums telefoniski, lai atbildētu uz interesējošiem jautājumiem.",
+  "contextKey": "div > main > div > article > div > section > div > div > div > div > div > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "0e50a1a0a22650a6695175dc1f8bb6cd99efdfd5d154ec080d4bf84e737ba7d5"
+ },
+ {
+  "groupId": "grp_00000055",
+  "markerPayload": "⟪item_0001⟫Tiekamies nodarbībās!",
+  "contextKey": "div > main > div > article > div > section > div > div > div > div > div > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "d20c733338751e74e9571263dbfa5cad6fba436dd313bed24582850e45625cfb"
+ },
+ {
+  "groupId": "grp_00000056",
+  "markerPayload": "⟪item_0001⟫Share On",
+  "contextKey": "div > main > div > article > footer > div",
+  "contextKind": "text-flow",
+  "hash": "497d005c016516e9ea71e913f3a7245c17045fb36b60f8953a6c0729678bd3c1"
+ },
+ {
+  "groupId": "grp_00000057",
+  "markerPayload": "⟪item_0001⟫Previous Article⟪item_0002⟫\n\t\t\t\tPrevious Article\t\t\t⟪item_0003⟫Starptautiskā intensīvā deju nometne HORIZON 2026",
+  "contextKey": "div > main > div > article > footer > nav > div",
+  "contextKind": "text-flow",
+  "hash": "27c89068b18591cd31f707006fbab2ae619176126c293731e163cbc077b6b589"
+ },
+ {
+  "groupId": "grp_00000058",
+  "markerPayload": "⟪item_0001⟫  ouu čau!",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > h1",
+  "contextKind": "text-flow",
+  "hash": "ecab7fcb4b225e4f3e4383730673901aa91493d44c6e1eaf0d2994f05e5b2ceb"
+ },
+ {
+  "groupId": "grp_00000059",
+  "markerPayload": "⟪item_0001⟫ATSŪTI",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > h1",
+  "contextKind": "text-flow",
+  "hash": "266e4c2ba43daf4e2c70798956bc2334784ab394d464e5230efac07f1f8e9a68"
+ },
+ {
+  "groupId": "grp_00000060",
+  "markerPayload": "⟪item_0001⟫MUMS ZIŅU",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > h1",
+  "contextKind": "text-flow",
+  "hash": "7174730f9267d1521f3b421f1644c0dd19f4e933a1189f113f9b5bd1cb04e7f7"
+ },
+ {
+  "groupId": "grp_00000061",
+  "markerPayload": "⟪item_0001⟫Kārtības noteikumi",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > div > div > div > div > div > div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "e9f780135f3ce42abf059934166e599c14757d99562d62fef5bd61eaf6ca9e8a"
+ },
+ {
+  "groupId": "grp_00000062",
+  "markerPayload": "⟪item_0001⟫Uzņemšanas kārtība",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > div > div > div > div > div > div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "73429fa85eddd6a6c2016e43205bd924ca9502ceca8fd374ca542c3ffef27b43"
+ },
+ {
+  "groupId": "grp_00000063",
+  "markerPayload": "⟪item_0001⟫Privātuma politika",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > div > div > div > div > div > div > ul > li",
+  "contextKind": "text-flow",
+  "hash": "45dc21b0718613f72963ace5b31db71a3455ab21bc1d8834f2a66fe3059810b9"
+ },
+ {
+  "groupId": "grp_00000064",
+  "markerPayload": "⟪item_0001⟫  Kontakti",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > div > div > div > div > div > div > h6",
+  "contextKind": "text-flow",
+  "hash": "a39a8039f406260eeb4bbe47522b1b0f18be22e30b2c2ac92bd97dd9f45d7cb6"
+ },
+ {
+  "groupId": "grp_00000065",
+  "markerPayload": "⟪item_0001⟫(Info)\n\n",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > div > div > div > div > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "4ad487a8e5e0ad2e33ba2f899817f070bd7330decae6f6bfe765bf37d99a8b23"
+ },
+ {
+  "groupId": "grp_00000066",
+  "markerPayload": "⟪item_0001⟫ (Centra filiāle)\n\n",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > div > div > div > div > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "1dd337dc2902ee4a252a417790cfd0eb00a3dca6692e19a33e5e038ca9b10a43"
+ },
+ {
+  "groupId": "grp_00000067",
+  "markerPayload": "⟪item_0001⟫[email protected]",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > div > div > div > div > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "c336de1854ba0f0be901cf9160ee984e75dc7f3709db72b5014c23a564c58ab9"
+ },
+ {
+  "groupId": "grp_00000068",
+  "markerPayload": "⟪item_0001⟫  Adrese",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > div > div > div > div > div > div > h6",
+  "contextKind": "text-flow",
+  "hash": "e2dbd95fb69e8638bb4e5e35574a05816890138b6049ce5d3cfec4a62c0718b1"
+ },
+ {
+  "groupId": "grp_00000069",
+  "markerPayload": "⟪item_0001⟫Lāčplēša iela 60, Rīga, 2. stāvs",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > div > div > div > div > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "d9b153935d720b5498b6a99e79c73e728e5e8a2fe711c4526cd25df99e2fca19"
+ },
+ {
+  "groupId": "grp_00000070",
+  "markerPayload": "⟪item_0001⟫Izvēlaties ziņas tēmu⟪item_0002⟫Studijas zāles īre⟪item_0003⟫Jaunu dalībnieku uzņemšana⟪item_0004⟫Privātie treniņi⟪item_0005⟫Atvērtās nodarbības⟪item_0006⟫Grupas nodarbības⟪item_0007⟫Meistarklases⟪item_0008⟫Nometnes⟪item_0009⟫Sadarbība⟪item_0010⟫Cits",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > div > form > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "ced1e942a7b068daf466992eb1d1961d8d30b02e5ed2b7701dcc1eec550e44ab"
+ },
+ {
+  "groupId": "grp_00000072",
+  "markerPayload": "⟪item_0001⟫  © 2025 Studio Space. Visas tiesības aizsargātas.",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > p",
+  "contextKind": "text-flow",
+  "hash": "dc00607877136d6fd6b1317a5b4bdeb4e3267748113bd3b28b405fcac529d5ad"
+ },
+ {
+  "groupId": "grp_00000073",
+  "markerPayload": "⟪item_0001⟫Street adults",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div@title",
+  "contextKind": "attribute",
+  "hash": "347879973de2b75127fa2fc2e35245de2d3d94d38f8daaeaee5a9f53b92ccbed"
+ },
+ {
+  "groupId": "grp_00000074",
+  "markerPayload": "⟪item_0001⟫Hip Hop",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div@title",
+  "contextKind": "attribute",
+  "hash": "dac942a524237f8df2a33bb7b625a9297b962d201ad6ca60deb40e7315693d0a"
+ },
+ {
+  "groupId": "grp_00000075",
+  "markerPayload": "⟪item_0001⟫Voguing",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div@title",
+  "contextKind": "attribute",
+  "hash": "9854c48a26b463f4519db48ceade1a4a7bd0d1875f48738fb32ce4a08f6d5e9d"
+ },
+ {
+  "groupId": "grp_00000076",
+  "markerPayload": "⟪item_0001⟫Heels",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div@title",
+  "contextKind": "attribute",
+  "hash": "413f43ed4944e66292853e043f0380b9582f8eefc09722e867965ae53ff816d2"
+ },
+ {
+  "groupId": "grp_00000077",
+  "markerPayload": "⟪item_0001⟫Popping",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div@title",
+  "contextKind": "attribute",
+  "hash": "2d3fb3bf01d3deb0e0ad06c0b9a830a166b666b8fa916329b51f4847bd7ab3b2"
+ },
+ {
+  "groupId": "grp_00000078",
+  "markerPayload": "⟪item_0001⟫Breaking",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div@title",
+  "contextKind": "attribute",
+  "hash": "95fe5258474267c8e5da480834533b77f3fae7fec9c5de6ceb2558bc0547ccdb"
+ },
+ {
+  "groupId": "grp_00000079",
+  "markerPayload": "⟪item_0001⟫Laikmetīgā deja",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div@title",
+  "contextKind": "attribute",
+  "hash": "c80f309a72f2e9d2c610d424c601afe6d255c2911cd2c9304762b27e36c1b65a"
+ },
+ {
+  "groupId": "grp_00000080",
+  "markerPayload": "⟪item_0001⟫Jazz Funk",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div@title",
+  "contextKind": "attribute",
+  "hash": "f6a4bf453bcace018efa94e8fc845cb47e3142fcc4051c7b1cca5efb01901ef2"
+ },
+ {
+  "groupId": "grp_00000081",
+  "markerPayload": "⟪item_0001⟫Experimental",
+  "contextKey": "div > header > div > div > div > div > div > ul > li > div > div > section > div > div > div > div > div > div > div > div > div > div@title",
+  "contextKind": "attribute",
+  "hash": "f8b5bcc47b432488a8a26a8edba6b98e72bd276844bc3169f65b0f61f5e403da"
+ },
+ {
+  "groupId": "grp_00000082",
+  "markerPayload": "⟪item_0001⟫Contact form",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > form@aria-label",
+  "contextKind": "attribute",
+  "hash": "b7eaccb4c74fe6ec69f96ebe2b2f997fb891c0d4c69138e745287252bf2a8e77"
+ },
+ {
+  "groupId": "grp_00000083",
+  "markerPayload": "⟪item_0001⟫Jūsu vārds",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > form > div > div > p@placeholder",
+  "contextKind": "attribute",
+  "hash": "d481d4911b923ed9ab75d7a7e736201edf90fc9331022571d7ac81eaad04a493"
+ },
+ {
+  "groupId": "grp_00000084",
+  "markerPayload": "⟪item_0001⟫E-pasts",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > form > div > div > p@placeholder",
+  "contextKind": "attribute",
+  "hash": "518346cd1d42f4379c53e18c1fb77344d69211a48eac6844321d72742f9ecc04"
+ },
+ {
+  "groupId": "grp_00000085",
+  "markerPayload": "⟪item_0001⟫Telefons (nav obligāti)",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > form > div > div > p@placeholder",
+  "contextKind": "attribute",
+  "hash": "b3135269f14521c1e5ea8b571aa7a80267a0b5e631c15954a649bb3e3c286ebd"
+ },
+ {
+  "groupId": "grp_00000086",
+  "markerPayload": "⟪item_0001⟫Vecums",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > form > div > div > div > p@placeholder",
+  "contextKind": "attribute",
+  "hash": "b03ab05b23d23ec9abb60673753ce4cfd7186052f85d199f12a557d9cf644ede"
+ },
+ {
+  "groupId": "grp_00000087",
+  "markerPayload": "⟪item_0001⟫Dejotāja Vārds & Uzvārds",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > form > div > div > div > p@placeholder",
+  "contextKind": "attribute",
+  "hash": "35ec8bec33880982be7cbe3d453b00d4bc659a7c0de78388582c140ab0880a8a"
+ },
+ {
+  "groupId": "grp_00000088",
+  "markerPayload": "⟪item_0001⟫Dejotāja telefons",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > form > div > div > div > p@placeholder",
+  "contextKind": "attribute",
+  "hash": "05356c8acc53eeacf4d6e865af1c48787ff6863dba93a147d0127f4db5276b66"
+ },
+ {
+  "groupId": "grp_00000089",
+  "markerPayload": "⟪item_0001⟫Dejotāja e-pasts",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > form > div > div > div > p@placeholder",
+  "contextKind": "attribute",
+  "hash": "756f4400723cf19e1352c403d841d5ef2e694d44d95a575fa31cf25e6dc8934d"
+ },
+ {
+  "groupId": "grp_00000090",
+  "markerPayload": "⟪item_0001⟫PIETEIKTIES",
+  "contextKey": "div > header > div > div > div > div > div > div > div > div > div > div > div > div > div > div > form > div > div > p@value",
+  "contextKind": "attribute",
+  "hash": "ea05cec5693df0c9f7b7c2c07ad73318d6ec5ac4e018d12c8e77047bab99baa1"
+ },
+ {
+  "groupId": "grp_00000091",
+  "markerPayload": "⟪item_0001⟫Facebook",
+  "contextKey": "div > main > div > article > footer > div > span > ul > li@aria-label",
+  "contextKind": "attribute",
+  "hash": "4d7ed24982451b9753e7ef05df2582a7b1715cefc59a987f8fd9572abdd0b67f"
+ },
+ {
+  "groupId": "grp_00000092",
+  "markerPayload": "⟪item_0001⟫X",
+  "contextKey": "div > main > div > article > footer > div > span > ul > li@aria-label",
+  "contextKind": "attribute",
+  "hash": "5687047eeb8aa2d896142e636b5c9fe7c890aa9e02808faf511c5c4eaef792f1"
+ },
+ {
+  "groupId": "grp_00000093",
+  "markerPayload": "⟪item_0001⟫Pinterest",
+  "contextKey": "div > main > div > article > footer > div > span > ul > li@aria-label",
+  "contextKind": "attribute",
+  "hash": "62e46d4f4550fd8a7efefb32eab692d1104b90dc395455801c405adb8af9bf1a"
+ },
+ {
+  "groupId": "grp_00000094",
+  "markerPayload": "⟪item_0001⟫Linkedin",
+  "contextKey": "div > main > div > article > footer > div > span > ul > li@aria-label",
+  "contextKind": "attribute",
+  "hash": "83cb3833af2667310e08e0626a1bf98a584580918451791c0abe70012835d59c"
+ },
+ {
+  "groupId": "grp_00000096",
+  "markerPayload": "⟪item_0001⟫Vārds",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > div > form > div > div > p@placeholder",
+  "contextKind": "attribute",
+  "hash": "6a84be5129e4aca67cd9a837082d1cd37050a6c4c23ca8c728e4fa0ca4848a32"
+ },
+ {
+  "groupId": "grp_00000099",
+  "markerPayload": "⟪item_0001⟫Papildus jautājumi vai informācija",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > div > form > div > div > p@placeholder",
+  "contextKind": "attribute",
+  "hash": "abb68d5c1e40ada7ada8d092b35ad948ec01cda302141833c63acbb5ab6443d5"
+ },
+ {
+  "groupId": "grp_00000100",
+  "markerPayload": "⟪item_0001⟫NOSŪTĪT",
+  "contextKey": "div > footer > section > div > div > div > div > div > div > div > form > div > div > p@value",
+  "contextKind": "attribute",
+  "hash": "4b0015477fff19cbe70d8f28411cfccae63457486c9210ee93646b58d64439ff"
+ },
+ {
+  "groupId": "seo:seo:title",
+  "markerPayload": "⟪item_0001⟫Jaunā deju sezona 2026/27 - Deju studija SPACE",
+  "contextKey": "seo:title",
+  "contextKind": "attribute",
+  "hash": "fa141a8d7047c2a20649ea1093660ba3b3d3682c1ceec0d2667ca555593c76c3"
+ }
+]

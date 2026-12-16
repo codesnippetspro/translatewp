@@ -75,7 +75,7 @@ class InMemoryIndexQueue extends IndexQueue {
 		return $inserted;
 	}
 
-	public function claim_rows( array $ids ): array {
+	public function claim_rows( array $ids, ?string $stage = null ): array {
 		$claimed = [];
 		foreach ( array_map( 'intval', $ids ) as $id ) {
 			$key = $this->find( $id );
@@ -101,7 +101,7 @@ class InMemoryIndexQueue extends IndexQueue {
 		return $claimed;
 	}
 
-	public function enqueue_push( array $row ) {
+	public function enqueue_push( array $row, int $retranslate = 0 ) {
 		$key      = $row['object_type'] . '|' . $row['object_id'] . '|' . $row['language'];
 		$existing = $this->rows[ $key ] ?? null;
 		if ( null !== $existing ) {
@@ -445,6 +445,59 @@ $not_found_rows = array_values( array_filter( $queue->rows, static fn( $row ) =>
 assert_true( [] !== $not_found_rows && 'not_found' === $not_found_rows[0]['object_type'] && false !== strpos( (string) $not_found_rows[0]['url'], '/translatewp-page-not-found/' ) && 'Page not found' === $not_found_rows[0]['page_title'], 'The 404 row names its type, an address no page answers, and its title, got ' . wp_json_encode( $not_found_rows[0] ?? null ) );
 assert_true( ! in_array( 30, $spine_ids, true ), 'Non-menu page 30 must stay out of the spine' );
 
+$posts_page_spine = static function ( string $show_on_front, int $posts_page, string $posts_page_status = 'publish' ): array {
+	wp_test_reset( connected_options() );
+	update_option( 'page_on_front', 10 );
+	update_option( 'show_on_front', $show_on_front );
+	update_option( 'page_for_posts', $posts_page );
+	$GLOBALS['wp_test_nav_menus']      = [ 'main' ];
+	$GLOBALS['wp_test_nav_menu_items'] = [ 'main' => [ (object) [ 'type' => 'post_type', 'object_id' => 11 ] ] ];
+	$GLOBALS['wp_test_post_type_map']  = [ 10 => 'page', 11 => 'page', 30 => 'page' ];
+	$GLOBALS['wp_test_post_statuses']  = [ 30 => $posts_page_status ];
+	$queue = new InMemoryIndexQueue();
+	make_indexer( $queue )->enqueue_for_languages( [ 'es' ] );
+	$rows = [];
+	foreach ( $queue->rows as $row ) {
+		$rows[ (int) $row['object_id'] ] = (string) $row['object_type'];
+	}
+	ksort( $rows );
+
+	return $rows;
+};
+assert_true( [ -1 => 'not_found', 10 => 'page', 11 => 'page', 30 => 'page' ] === $posts_page_spine( 'page', 30 ), 'A static front page site reads its posts page ahead though no menu links it, got ' . wp_json_encode( $posts_page_spine( 'page', 30 ) ) );
+assert_true( [ -1 => 'not_found', 10 => 'page', 11 => 'page' ] === $posts_page_spine( 'page', 0 ), 'A static front page without a posts page adds nothing' );
+assert_true( [ -1 => 'not_found', 10 => 'page', 11 => 'page' ] === $posts_page_spine( 'page', 30, 'draft' ), 'A posts page that is not published stays out' );
+assert_true( [ -1 => 'not_found', 0 => 'home', 11 => 'page' ] === $posts_page_spine( 'posts', 30 ), 'A site showing its posts on the front page reads the home once, not a left-over posts page, got ' . wp_json_encode( $posts_page_spine( 'posts', 30 ) ) );
+
+// --- Spine: with WooCommerce active the cart, checkout and account pages are read ahead; without it nothing changes ---
+if ( ! function_exists( 'wc_get_page_id' ) ) {
+	function wc_get_page_id( string $page ): int {
+		return (int) ( $GLOBALS['wp_test_wc_pages'][ $page ] ?? -1 );
+	}
+}
+$spine_for = static function ( array $wc_pages ): array {
+	wp_test_reset( connected_options() );
+	update_option( 'page_on_front', 10 );
+	update_option( 'show_on_front', 'page' );
+	$GLOBALS['wp_test_wc_pages']      = $wc_pages;
+	$GLOBALS['wp_test_nav_menus']     = [ 'main' ];
+	$GLOBALS['wp_test_nav_menu_items'] = [ 'main' => [ (object) [ 'type' => 'post_type', 'object_id' => 10 ] ] ];
+	$GLOBALS['wp_test_post_type_map'] = [ 10 => 'page', 40 => 'page', 41 => 'page', 42 => 'page' ];
+	$queue   = new InMemoryIndexQueue();
+	$indexer = make_indexer( $queue );
+	$indexer->enqueue_for_languages( [ 'es' ] );
+	$ids = array_values( array_unique( array_column( $queue->rows, 'object_id' ) ) );
+	sort( $ids );
+
+	return $ids;
+};
+assert_true( [ -1, 10, 40, 41, 42 ] === $spine_for( [ 'cart' => 40, 'checkout' => 41, 'myaccount' => 42 ] ), 'The cart, checkout and account pages join the spine when WooCommerce names them' );
+assert_true( [ -1, 10 ] === $spine_for( [] ), 'A site without those pages keeps the plain spine' );
+assert_true( [ -1, 10, 40 ] === $spine_for( [ 'cart' => 40, 'checkout' => -1 ] ), 'A page WooCommerce does not have (id -1) is left out' );
+$GLOBALS['wp_test_wc_pages'] = [ 'cart' => 40 ];
+assert_true( Indexer::is_commerce_page( 40 ) && ! Indexer::is_commerce_page( 10 ) && ! Indexer::is_commerce_page( 0 ), 'Only the shop pages are marked as read anonymously' );
+$GLOBALS['wp_test_wc_pages'] = [];
+
 // --- Spine: a password-protected page and a page excluded in the editor stay out; switched on, the protected one joins ---
 $seed_protected_spine = static function ( bool $translate_protected ): array {
 	wp_test_reset( connected_options() );
@@ -555,7 +608,7 @@ $ssrf_ids = array_values( array_unique( array_column( $queue->rows, 'object_id' 
 assert_true( [ -1, 10 ] === $ssrf_ids, 'SSRF guard: only the front page itself enqueues, no fetched links, got ' . wp_json_encode( $ssrf_ids ) );
 unset( $GLOBALS['wp_test_permalinks'] );
 
-// --- P8.3 wiring: overdue drain kicks inline on the indexing status route ---
+// --- Wiring: overdue drain kicks inline on the indexing status route ---
 wp_test_reset( connected_options() );
 $queue   = new InMemoryIndexQueue();
 $indexer = make_indexer( $queue );
@@ -777,19 +830,14 @@ $indexer->submit_extraction( $claimed[0]['id'], [ [
 	'contextKind'   => 'text-flow',
 	'cache'         => [ 'siteId' => '00000000-0000-4000-8000-000000000001', 'hash' => $row_hash ],
 ] ] );
-$claim_key = \TranslateWP\Components\TranslationProxyStorage::segment_claim_key(
-	'00000000-0000-4000-8000-000000000001',
-	'es',
-	$row_hash
-);
-$GLOBALS['wp_test_transients'][ $claim_key ] = 1;
-$GLOBALS['wp_test_transient_expirations'][ $claim_key ] = time() + 130;
-assert_true( false !== get_transient( $claim_key ), 'Claim must be held before the failing drain' );
+$site_for_claim = '00000000-0000-4000-8000-000000000001';
+\TranslateWP\Components\TranslationProxyStorage::claim_segments( $site_for_claim, 'es', [ $row_hash ] );
+assert_true( \TranslateWP\Components\TranslationProxyStorage::segment_claimed( $site_for_claim, 'es', $row_hash ), 'Claim must be held before the failing drain' );
 
 $GLOBALS['wp_test_batch_post_failures'] = 1;
 $result = $indexer->drain_tick();
 assert_true( 1 === $result['failed'], 'Failing drain must fail the row, got ' . wp_json_encode( $result ) );
-assert_true( false === get_transient( $claim_key ), 'Failing drain must release the dedupe claim' );
+assert_true( ! \TranslateWP\Components\TranslationProxyStorage::segment_claimed( $site_for_claim, 'es', $row_hash ), 'Failing drain must release the dedupe claim' );
 
 $GLOBALS['wp_test_batch_post_failures'] = 0;
 $second = $indexer->drain_tick();
@@ -863,7 +911,7 @@ assert_true( [ 21 ] === $indexer->priority_pins(), 'Pins must persist in the opt
 $claimed = $indexer->claim_extract_batch( 1 );
 assert_true( 21 === $claimed[0]['object_id'], 'Pinned object must be claimed first after reprioritize' );
 
-// --- D61 inline drain: pushes ONLY the requested rows, foreign rows untouched ---
+// --- Inline drain: pushes ONLY the requested rows, foreign rows untouched ---
 wp_test_reset( connected_options() );
 $queue   = new InMemoryIndexQueue();
 $indexer = make_indexer( $queue );
@@ -880,7 +928,7 @@ foreach ( $batch_bodies as $post ) {
 	}
 }
 
-// --- D61 inline drain: budget exhaustion releases without attempt charge ---
+// --- Inline drain: budget exhaustion releases without attempt charge ---
 wp_test_reset( connected_options() );
 $queue = new InMemoryIndexQueue();
 $tick  = 0;
@@ -895,7 +943,7 @@ assert_true( 0 === $inline['processed'] && 1 === $inline['released'], 'Budget ex
 $released_row = array_values( $queue->rows )[0];
 assert_true( 'pending' === $released_row['status'] && 0 === $released_row['attempts'], 'Released inline row must be pending with no attempt charge' );
 
-// --- D61 semaphore: cap, release, and TTL auto-release ---
+// --- Semaphore: cap, release, and TTL auto-release ---
 wp_test_reset( connected_options() );
 assert_true( true === Indexer::acquire_inline_slot(), 'First slot acquires' );
 assert_true( true === Indexer::acquire_inline_slot(), 'Second slot acquires' );
@@ -905,7 +953,7 @@ assert_true( true === Indexer::acquire_inline_slot(), 'Released slot must be reu
 $GLOBALS['wp_test_transient_expirations'][ Indexer::INLINE_SLOT_TRANSIENT ] = time() - 1;
 assert_true( true === Indexer::acquire_inline_slot(), 'Expired slot transient must auto-release (crash-leak protection)' );
 
-// --- D61 scheduler mode: no fastcgi_finish_request (CLI) -> cron fallback, no slot taken ---
+// --- Scheduler mode: no fastcgi_finish_request (CLI) -> cron fallback, no slot taken ---
 wp_test_reset( connected_options() );
 assert_true( 'cron' === Indexer::schedule_inline_drain( [ 1 ] ), 'Non-FPM must fall back to cron' );
 assert_true( false === get_transient( Indexer::INLINE_SLOT_TRANSIENT ), 'Cron fallback must not consume a slot' );

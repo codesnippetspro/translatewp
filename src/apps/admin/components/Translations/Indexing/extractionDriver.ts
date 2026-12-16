@@ -79,6 +79,8 @@ export type ExtractRow = {
     language: string;
     objectType: string;
     objectId: string;
+    /** A page that can show a customer's own content (cart, checkout, account): read as an anonymous visitor only, never with the admin's cookies. */
+    anonymousOnly?: boolean;
 };
 
 export type IndexPushItem = {
@@ -106,6 +108,8 @@ export type LanguageIndexStatus = {
     confirming?: number;
     repairing?: number;
     retranslating?: number;
+    held_reasons?: Record<string, number>;
+    key_wait?: { until: number; provider: string };
     complete: boolean;
     reported: boolean;
 };
@@ -154,6 +158,7 @@ export type IndexStatus = {
     pins: PinnedObject[];
     /** Set by the live readiness hook when its last refresh failed; the counts are the last confirmed ones. */
     unconfirmed?: boolean;
+    fill?: { pages: number; ready: Record<string, number>; running: boolean } | null;
 };
 
 export const setPins = async (objectIds: string[]): Promise<{ pins: PinnedObject[] }> =>
@@ -179,12 +184,12 @@ export const fetchIndexStatus = async (): Promise<IndexStatus> =>
     await apiFetch({ path: '/translatewp/v1/indexing/status', method: 'GET' }) as IndexStatus;
 
 /** Queue the spine for reading; no language, no service call. */
-export const readSite = async (): Promise<{ queued: number; status: IndexStatus }> =>
-    await apiFetch({ path: '/translatewp/v1/indexing/read-site', method: 'POST', data: {} }) as { queued: number; status: IndexStatus };
+export const readSite = async (): Promise<{ queued: number }> =>
+    await apiFetch({ path: '/translatewp/v1/indexing/read-site', method: 'POST', data: {} }) as { queued: number };
 
 /** Fan the read pages out into the target languages and start translating. */
-export const startTranslation = async (input: { languages?: string[]; force?: boolean } = {}): Promise<{ queued: number; status: IndexStatus }> =>
-    await apiFetch({ path: '/translatewp/v1/indexing/start-translation', method: 'POST', data: input }) as { queued: number; status: IndexStatus };
+export const startTranslation = async (input: { languages?: string[]; force?: boolean } = {}): Promise<{ queued: number }> =>
+    await apiFetch({ path: '/translatewp/v1/indexing/start-translation', method: 'POST', data: input }) as { queued: number };
 
 /** Queue only the pages changed since they were read for a fresh reading. */
 export const rereadChanged = async (): Promise<{ requeued: number; status: IndexStatus }> =>
@@ -345,13 +350,12 @@ export function defaultLocale(languages: Language[] = readAdminExtractionConfig(
 /**
  * Build the push items for one queue row exactly the way the visitor pipeline
  * would: same extractor configuration, same grouping/fingerprinting, same
- * size filter and hash dedupe. Fingerprint parity is the whole point, a
- * warm-up that hashes differently warms nothing.
+ * size filter and hash dedupe.
  */
 export async function extractRowItems(
     row: ExtractRow,
     parseHtml: (html: string) => Document = html => new DOMParser().parseFromString(html, 'text/html'),
-    fetchPage: (url: string, expectNotFound?: boolean) => Promise<string> = async (url, expectNotFound = false) =>
+    fetchPage: (url: string, expectNotFound?: boolean, anonymousOnly?: boolean) => Promise<string> = async (url, expectNotFound = false, anonymousOnly = false) =>
     {
         const controller = new AbortController();
         const timeout = window.setTimeout(() => controller.abort(), PAGE_FETCH_TIMEOUT_MS);
@@ -360,9 +364,9 @@ export async function extractRowItems(
         let authenticated = false;
         try {
             try {
-                response = await fetch(url, { credentials: 'omit', signal: controller.signal });
+                response = await fetch(url, { credentials: 'omit', signal: controller.signal, ...(anonymousOnly ? { cache: 'no-store' as const } : {}) });
             } catch (error) {
-                if (!(error instanceof TypeError)) throw error;
+                if (anonymousOnly || !(error instanceof TypeError)) throw error;
                 authenticated = true;
                 response = await fetch(url, { credentials: 'same-origin', signal: controller.signal });
             }
@@ -371,7 +375,7 @@ export async function extractRowItems(
                 destination.origin !== new URL(url, window.location.href).origin
                 || destination.pathname.endsWith('/wp-login.php')
             );
-            if (!authenticated && (response.status === 401 || response.status === 403 || accessRedirect)) {
+            if (!anonymousOnly && !authenticated && (response.status === 401 || response.status === 403 || accessRedirect)) {
                 response = await fetch(url, { credentials: 'same-origin', signal: controller.signal });
             }
         }
@@ -408,7 +412,7 @@ export async function extractRowItems(
     config: AdminExtractionConfig = readAdminExtractionConfig(),
 ): Promise<IndexPushItem[]>
 {
-    const parsed = parseHtml(await fetchPage(row.url, row.objectType === NOT_FOUND_OBJECT_TYPE));
+    const parsed = parseHtml(await fetchPage(row.url, row.objectType === NOT_FOUND_OBJECT_TYPE, row.anonymousOnly === true));
     const extractor = new DOMExtractor({ noTranslateIds: ['wpadminbar'] });
     const entries = extractor.extract(parsed.body, config.extractionOptions);
 
@@ -617,56 +621,10 @@ export type IndexSiteHandlers = {
     onProgress: (progress: ExtractionProgress) => void;
     onTotal: (total: number, unit: PageCountUnit) => void;
     extract?: typeof extractRowItems;
+    /** The caller polls the status itself, so the read fetches none. */
+    statusPolled?: boolean;
 };
 
-type PendingExtractEstimate = {
-    total: number;
-    unit: PageCountUnit;
-};
-
-/**
- * Rows are claimed one per page per target language, so summing pending_extract
- * across languages counts rows, not pages. Languages enqueued together still
- * share the same page set, so an equal pending count across all of them is
- * that shared distinct-page total; once languages drift apart there is no way
- * to recover distinct pages from the aggregate, so the row sum is reported as
- * rows instead of pages.
- */
-function totalPendingExtract(status: IndexStatus): PendingExtractEstimate
-{
-    const pending = Object.values(status.languages).map(language => language.pending_extract);
-
-    if (!pending.length)
-    {
-        return { total: 0, unit: 'pages' };
-    }
-
-    const sharedAcrossLanguages = pending.every(count => count === pending[0]);
-    if (sharedAcrossLanguages)
-    {
-        return { total: pending[0], unit: 'pages' };
-    }
-
-    return { total: pending.reduce((sum, count) => sum + count, 0), unit: 'rows' };
-}
-
-/**
- * Active languages in list order, source included, so progress copy can name
- * every language a site owner sees.
- */
-export function activeLanguageLocales(): string[]
-{
-    return readAdminExtractionConfig().languages
-        .filter(language => language?.active)
-        .map(language => language.locale);
-}
-
-/**
- * The whole Index-my-site run as one pass: queue the warm-up index, drain the
- * extract stage in this tab (reusing runExtractionLoop), then sync what was
- * extracted. Stopping the caller's shouldContinue halts extraction cleanly and
- * the run still syncs the pages already extracted.
- */
 /**
  * The Read your site pass: queue the spine for reading and extract
  * it in this tab. Nothing is translated; the fan-out happens when languages
@@ -677,10 +635,22 @@ export async function runReadSite(handlers: IndexSiteHandlers): Promise<Extracti
     handlers.onPhase('fetching');
 
     const response = await readSite();
-    handlers.onStatus(response.status);
-    handlers.onTotal(response.status.read?.pending ?? response.queued, 'pages');
+    handlers.onTotal(response.queued, 'pages');
+    // The status can take long on a large site: reading starts without it,
+    // and a status that lands after the run is older than the caller's own.
+    let running = true;
+    if (!handlers.statusPolled)
+    {
+        void fetchIndexStatus().then((status) =>
+        {
+            if (!running) return;
+            handlers.onStatus(status);
+            handlers.onTotal(status.read?.pending ?? response.queued, 'pages');
+        }).catch(() => undefined);
+    }
 
-    const progress = await runExtractionLoop(handlers.shouldContinue, handlers.onProgress, handlers.extract);
+    const progress = await runExtractionLoop(handlers.shouldContinue, handlers.onProgress, handlers.extract)
+        .finally(() => { running = false; });
 
     handlers.onPhase('done');
 
@@ -697,29 +667,7 @@ export async function runReadSiteAgain(handlers: IndexSiteHandlers): Promise<Ext
     const progress = await runReadSite(handlers);
 
     handlers.onPhase('translating');
-    const started = await startTranslation({ force: true });
-    handlers.onStatus(started.status);
-
-    handlers.onPhase('done');
-
-    return progress;
-}
-
-export async function runIndexSite(handlers: IndexSiteHandlers): Promise<ExtractionProgress>
-{
-    handlers.onPhase('fetching');
-
-    const enqueueResponse = await enqueueIndex();
-    handlers.onStatus(enqueueResponse.status);
-    const pendingExtract = totalPendingExtract(enqueueResponse.status);
-    handlers.onTotal(pendingExtract.total, pendingExtract.unit);
-
-    const progress = await runExtractionLoop(handlers.shouldContinue, handlers.onProgress, handlers.extract);
-
-    handlers.onPhase('translating');
-
-    const syncResponse = await syncNow();
-    handlers.onStatus(syncResponse.status);
+    await startTranslation({ force: true });
 
     handlers.onPhase('done');
 

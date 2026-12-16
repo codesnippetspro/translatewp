@@ -112,7 +112,7 @@ $GLOBALS['wp_test_remote_get_response'] = [
 ];
 assert_true( true === SiteConnection::needs_onboarding(), '401 must require onboarding (reconnect)' );
 
-// --- Deliberate restart (P3 settings action) defeats the heal gate ---
+// --- Deliberate restart (settings action) defeats the heal gate ---
 wp_test_reset( $connected_options );
 $GLOBALS['wp_test_remote_get_response'] = [
 	'response' => [ 'code' => 200 ],

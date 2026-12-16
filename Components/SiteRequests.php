@@ -30,6 +30,7 @@ class SiteRequests {
 
 		$headers = [
 			'Authorization'         => 'Bearer ' . $token,
+			'X-TranslateWP-Engine'  => '1',
 			'X-TranslateWP-Version' => defined( 'TRANSLATEWP_VERSION' ) ? (string) TRANSLATEWP_VERSION : '',
 		];
 
@@ -148,6 +149,11 @@ class SiteRequests {
 				'Site is not connected',
 				[ 'status' => 503 ]
 			);
+		}
+		// Every request that spends the site's own key, whoever attached it, carries the key's terms (its daily limit).
+		if ( isset( $body['byok'] ) ) {
+			$filtered = apply_filters( 'translatewp_own_key_request_body', $body, $path );
+			$body     = is_array( $filtered ) && isset( $filtered['byok'] ) ? $filtered : $body;
 		}
 
 		$response = wp_remote_post(

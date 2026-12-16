@@ -2,9 +2,11 @@
 
 namespace TranslateWP\Functionality;
 
+use TranslateWP\Components\CrawlerTranslation;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\ReadinessBudget;
 use TranslateWP\Components\SiteConnection;
+use TranslateWP\Components\TranslationProxySettings;
 use TranslateWP\Components\TranslationReadiness;
 
 class ReadinessReconcile {
@@ -17,16 +19,21 @@ class ReadinessReconcile {
 
 	private const CHECK_SECONDS = 600;
 	private const CATCH_UP_SECONDS = 60;
-	// A scheduled pass proves a sixth of the site, bounded by time rather than
-	// by count: as many look-ups as fit in forty seconds, every minute. A site
-	// is walked in six passes while the service answers within the budget.
 	private const PASS_SECONDS = 40;
+	private const ARCHIVE_SECONDS = 10;
+	private const SHARED_MAP_SECONDS = 10;
 	private const GRACE_SECONDS = 120;
-	private const DEAD_BACKOFF_SECONDS = 600;
+	public const DEAD_BACKOFF_SECONDS = 600;
 
 	private Indexer $indexer;
 	private $lookup;
 	private $clock;
+	/**
+	 * Push rows the last pass marked translated.
+	 *
+	 * @var int[]
+	 */
+	private array $translated = [];
 
 	public function __construct( $plugin_name = '', $plugin_version = '', ?Indexer $indexer = null, ?callable $lookup = null, ?callable $clock = null, bool $register_hooks = true ) {
 		unset( $plugin_name, $plugin_version );
@@ -43,38 +50,49 @@ class ReadinessReconcile {
 		if ( ! SiteConnection::is_connected() || false !== get_transient( self::CHECK_TRANSIENT ) ) {
 			return;
 		}
-		// How often an unattended site re-checks. A first pass has thousands of
-		// segments to prove, so a site with work outstanding may want this far
-		// shorter than the steady-state ten minutes.
-		// A site larger than one pass is walked a pass a minute until it is
-		// covered; a site one pass covers keeps the steady ten minutes.
-		$batches  = TranslationReadiness::batch_count( $this->indexer->page_rows() );
-		$steady   = $batches <= self::batches_per_pass( $batches ) ? self::CHECK_SECONDS : self::CATCH_UP_SECONDS;
-		$interval = max( 5, (int) apply_filters( 'translatewp_readiness_reconcile_interval', $steady ) );
-		set_transient( self::CHECK_TRANSIENT, 1, $interval );
+		// This runs on every request, so it does no work that grows with the
+		// site. The pass sets the real wait once it has counted the batches.
+		$this->record_check( self::CATCH_UP_SECONDS );
 		if ( ! wp_next_scheduled( self::HOOK ) ) {
 			wp_schedule_single_event( time(), self::HOOK );
 		}
 	}
 
 	public function run(): void {
-		if ( ! SiteConnection::is_connected() ) {
+		if ( ! SiteConnection::is_connected() || \TranslateWP\Components\EngineSwitch::off() ) {
 			return;
 		}
+		( new IndexQueue() )->name_unnamed_rows( self::ARCHIVE_SECONDS );
+		if ( ( new IndexQueue() )->revive_cold_exhausted( 100, Indexer::automatic_purpose() ) + ( new IndexQueue() )->repair_translated_addresses( 100, Indexer::automatic_purpose() ) > 0 ) {
+			\TranslateWP\Components\EngineWake::request();
+		}
+		( new IndexQueue() )->archive_old_visitor_rows( self::ARCHIVE_SECONDS );
 		// Unattended, one batch per ten minutes would take half a day to walk a
 		// large site; the scheduled pass proves a share of it each time.
 		$batches = TranslationReadiness::batch_count( $this->indexer->page_rows() );
+		// A site larger than one pass is walked a pass a minute until it is
+		// covered; a site one pass covers keeps the steady ten minutes.
+		$covered = $batches <= self::batches_per_pass( $batches );
+		$this->record_check( $covered ? self::CHECK_SECONDS : self::CATCH_UP_SECONDS );
 		$per_pass = static fn ( int $value ): int => max( $value, self::batches_per_pass( $batches ) );
 		$seconds  = static fn ( float $value ): float => $value > 0 ? $value : (float) self::PASS_SECONDS;
 		add_filter( 'translatewp_readiness_batches_per_pass', $per_pass );
 		add_filter( 'translatewp_readiness_pass_seconds', $seconds );
 		try {
-			$result = $this->reconcile( (int) get_option( self::CURSOR_OPTION, 0 ), new ReadinessBudget( self::PASS_SECONDS ) );
+				$budget = new ReadinessBudget( self::PASS_SECONDS );
+			$result = $this->reconcile( (int) get_option( self::CURSOR_OPTION, 0 ), $budget );
+			\TranslateWP\Components\Serveability::refresh( $budget, $this->translated, $this->lookup );
 		} finally {
 			remove_filter( 'translatewp_readiness_batches_per_pass', $per_pass );
 			remove_filter( 'translatewp_readiness_pass_seconds', $seconds );
 		}
 		update_option( self::CURSOR_OPTION, (int) ( $result['cursor'] ?? 0 ) );
+		CrawlerTranslation::rebuild_shared_maps( TranslationProxySettings::target_languages(), self::SHARED_MAP_SECONDS, $this->lookup );
+	}
+
+	private function record_check( int $seconds ): void {
+		$interval = max( 5, (int) apply_filters( 'translatewp_readiness_reconcile_interval', $seconds ) );
+		set_transient( self::CHECK_TRANSIENT, 1, $interval );
 	}
 
 	public static function batches_per_pass( int $batches ): int {
@@ -108,6 +126,7 @@ class ReadinessReconcile {
 			}
 		}
 		$this->indexer->mark_translated( $translated );
+		$this->translated = $translated;
 		foreach ( $ids as $id ) {
 			$row = $by_id[ (int) $id ] ?? null;
 			if ( ! is_array( $row ) || (int) $row['updated'] > $now - self::GRACE_SECONDS ) {

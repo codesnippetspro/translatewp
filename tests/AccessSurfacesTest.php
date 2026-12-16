@@ -97,7 +97,6 @@ function reachable_routes(): array {
 
 const GRANTED_ROUTES = [
 	'Admin GET get-post-types',
-	'Admin GET get-roles',
 	'Admin GET get-data',
 	'Admin POST update-data',
 	'Admin POST create-lexicon-term',
@@ -112,6 +111,7 @@ const GRANTED_ROUTES = [
 	'LexiconCandidates GET lexicon-candidates',
 	'LexiconCandidates POST lexicon-candidates/action',
 	'KeepWarmEndpoints GET stale-translations',
+	'KeepWarmEndpoints GET lexicon-refresh',
 ];
 
 // --- an administrator reaches every route ---
@@ -200,7 +200,7 @@ assert_true( is_wp_error( $grants->save_managers( new WP_REST_Request( 'POST', '
 
 // --- the front end: the manager tools follow the same capability ---
 $source = (string) file_get_contents( dirname( __DIR__ ) . '/Entities/Scripts/TranslateWP.php' );
-assert_true( false !== strpos( $source, "+ self::manager_flags()" ) && false !== strpos( $source, "'canManage' => \$access::can_manage_translations()" ), 'the front-end manager flags follow the capabilities' );
+assert_true( false !== strpos( $source, "+ self::page_manager_flags()" ) && false !== strpos( $source, "'canManage' => \$access::can_manage_translations()" ), 'the front-end manager flags follow the capabilities' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "AccessSurfacesTest: {$failures} assertion(s) failed\n" );

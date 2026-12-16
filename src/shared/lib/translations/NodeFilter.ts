@@ -3,8 +3,8 @@ import { isPrintedPhpDiagnostic } from '@/shared/lib/translations/printedPhpDiag
 import { SKIP_TAGS, TRANSLATABLE_VALUE_INPUT_TYPES } from '@/shared/lib/translations/constants';
 
 /**
- * Stateless utility class that encapsulates all "is this translatable?" decisions. Keeping these rules isolated makes them easy to test and extend
- * 
+ * Decides whether a node is translatable.
+ *
  * Every public method accepts configurable class/id opt-out lists without making NodeFilter stateful
  */
 

@@ -224,6 +224,11 @@ assert_true( 1 === count( $dupe_response['pages'] ), 'duplicate rows for one pag
 assert_true( 1 === count( $dupe_response['pages'][0]['languages'] ), 'the collapsed entry must keep a single language entry' );
 assert_true( 1 === count( $queue->list_rows() ), 'the stale duplicate row must be deleted on read, leaving one row' );
 assert_true( 'miss' === ( $dupe_response['pages'][0]['objectType'] ?? '' ), 'the newest row must own the collapsed page identity' );
+assert_true( 1 === (int) ( $dupe_response['totals']['rows'] ?? 0 ), 'a row deleted by the collapse must not be counted in the same response, got ' . (int) ( $dupe_response['totals']['rows'] ?? 0 ) );
+assert_true(
+	(string) $queue->list_rows()[0]['id'] === ( $dupe_response['pages'][0]['languages']['de']['id'] ?? '' ),
+	'the language entry must be the row the collapse kept'
+);
 
 // --- the endpoint collapses /pricing and /pricing/ (same language) to one entry ---
 wp_test_reset( connected_options() );
