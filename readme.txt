@@ -175,7 +175,7 @@ Using your own AI provider on Pro also makes the provider's terms and privacy po
 
 = 1.2.0 =
 
-Pages are now translated in the background and your first translation at setup is free. If you use your own AI provider, background fill stays off on it until you switch it on under Settings, AI models. If you use TranslateWP Pro, update it to 1.2.0 at the same time.
+Your pages can be ready in other languages before the first visit. Translations update automatically after edits, and you can track progress by language.
 
 = 1.1.2 =
 
