@@ -129,11 +129,22 @@ class FillCursor {
 		];
 		$excluded = array_fill_keys( get_posts( $query + [ 'has_password' => true ] ), true );
 		$flags    = [
-			[ 'key' => PageExclusion::META_KEY, 'compare' => 'NOT IN', 'value' => [ '', '0' ] ],
+			[
+				'key'     => PageExclusion::META_KEY,
+				'compare' => 'NOT IN',
+				'value'   => [ '', '0' ],
+			],
 		];
 		if ( $settings['noindex_per_post'] ) {
-			$flags[] = [ 'key' => '_yoast_wpseo_meta-robots-noindex', 'value' => '1' ];
-			$flags[] = [ 'key' => 'rank_math_robots', 'compare' => 'LIKE', 'value' => serialize( 'noindex' ) ];
+			$flags[] = [
+				'key'   => '_yoast_wpseo_meta-robots-noindex',
+				'value' => '1',
+			];
+			$flags[] = [
+				'key'     => 'rank_math_robots',
+				'compare' => 'LIKE',
+				'value'   => serialize( 'noindex' ),
+			];
 		}
 		foreach ( $flags as $flag ) {
 			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- IDs matching one exclusion flag.
@@ -167,7 +178,11 @@ class FillCursor {
 		$types    = Indexer::indexable_post_types();
 		$settings = self::settings();
 		if ( ! $types || ( $settings['noindex_blog_public'] && '0' === (string) get_option( 'blog_public', '1' ) ) ) {
-			return [ 'pages' => 0, 'ready' => $ready, 'running' => false ];
+			return [
+				'pages'   => 0,
+				'ready'   => $ready,
+				'running' => false,
+			];
 		}
 
 		$excluded   = self::coverage_exclusions( $types, $settings );
