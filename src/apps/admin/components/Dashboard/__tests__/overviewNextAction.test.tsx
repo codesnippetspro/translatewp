@@ -174,7 +174,42 @@ describe('the Overview next action, resolved and rendered', () =>
         }));
         const container = await render();
         expect(textOf(container)).not.toContain('first pass');
-        expect(textOf(container)).toContain('Translating 3 page translations');
+        expect(textOf(container)).toContain('Updating translations after your changes (3 left).');
+        expect(textOf(container)).not.toContain('rest of your site');
+    });
+
+    it('shows the published total before more pages have been read and links to the pending pages', async () =>
+    {
+        mockDriver.fetchIndexStatus.mockResolvedValue(status({
+            firstPassDone: true,
+            read: { pages: 4 },
+            languages: { de: row({ total: 4, ready: 4, readyTotal: 4, readyComplete: true }) },
+            fill: { pages: 33, running: true, ready: { de: 3, it: 2, es: 2 } },
+        }));
+        const container = await render();
+        expect(textOf(container)).toContain('Your main pages are ready. Translating the rest of your site in the background.');
+        expect(textOf(container)).toContain('7 of 99 page translations are ready. You can leave this page.');
+        expect(container.querySelector('[data-filling-site] a')?.textContent).toBe('See what is left');
+        expect(container.querySelector('[data-filling-site] a')?.getAttribute('href')).toContain('pending-pages');
+    });
+
+    it.each([
+        { running: true, ready: 32, text: '98 of 99 page translations are ready. You can leave this page.' },
+        { running: false, ready: 33, text: 'Preview in' },
+        { running: true, ready: 33, text: 'Preview in' },
+        { running: false, ready: 30, text: 'Updating translations after your changes (3 left).' },
+    ])('selects the activity for $ready ready in the last language, running: $running', async ({ running, ready, text }) =>
+    {
+        mockDriver.fetchIndexStatus.mockResolvedValue(status({
+            firstPassDone: true,
+            read: { pages: 34 },
+            languages: { de: row({ total: 34, ready: ready === 33 ? 34 : 33, readyTotal: 34, readyComplete: ready === 33 }) },
+            fill: { pages: 33, running, ready: { de: ready, it: 33, es: 33 } },
+        }));
+        const container = await render();
+        expect(textOf(container)).toContain(text);
+        if (!running || ready === 33) expect(textOf(container)).not.toContain('rest of your site');
+        if (ready === 33) expect(textOf(container)).not.toContain('Updating translations');
     });
 
     it('says the own key is rate limited, by the provider\'s name when Pro gives it, and when translation continues', async () =>
@@ -208,7 +243,7 @@ describe('the Overview next action, resolved and rendered', () =>
         let container = await render();
         expect(textOf(container)).toContain('Translation into German waits for your AI provider.');
         expect(textOf(container)).toContain('Your provider rejected the API key. Check the key; the waiting pages continue on their own.');
-        expect(textOf(container)).not.toContain('Translating 3 page translations');
+        expect(textOf(container)).not.toContain('Updating translations after your changes');
         expect(Array.from(container.querySelectorAll('a')).some((link) => link.textContent === 'Open AI models' && (link.getAttribute('href') ?? '').includes('ai-model'))).toBe(true);
         document.body.innerHTML = '';
 

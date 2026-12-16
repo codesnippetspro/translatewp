@@ -9,6 +9,7 @@ use TranslateWP\Components\EngineSwitch;
 use TranslateWP\Components\FillCursor;
 use TranslateWP\Components\IndexQueue;
 use TranslateWP\Components\Options;
+use TranslateWP\Components\PageExclusion;
 use TranslateWP\Functionality\Indexer;
 
 require dirname( __DIR__ ) . '/vendor/autoload.php';
@@ -92,7 +93,7 @@ function fc_fill_pushes(): array {
 
 /** Reads page $id as the engine would: its read row is claimed and given an extraction, and the fill fans it out. */
 function fc_read( IndexQueue $queue, int $id ): void {
-	$read = (int) $queue->read_row_id( 'page', $id );
+	$read = (int) $queue->read_row_id( get_post_type( $id ), $id );
 	$queue->claim_rows( [ $read ], IndexQueue::STAGE_EXTRACT );
 	$queue->append_extraction( $read, [ [ 'groupId' => 'g' . $id, 'markerPayload' => '⟪item_0001⟫Public text ' . $id, 'contextKey' => 'p', 'contextKind' => 'text-flow' ] ], true );
 	fc_indexer( $queue )->translate_reread_page( $read );
@@ -580,6 +581,125 @@ $queue = fc_site( [ 'fr' ], [], true );
 $GLOBALS['wp_test_fill_pages'] = [];
 $answer = EngineStep::run();
 fc_check( 0 === $answer['pending']['refill'] && 'done' === $answer['state'], 'nothing left to walk: no refill and done: ' . wp_json_encode( $answer ) );
+
+$queue   = fc_site( [ 'it', 'es' ], [] );
+$indexer = fc_indexer( $queue );
+$pages   = [];
+foreach ( [ 'page', 'post' ] as $type ) {
+	$id = wp_insert_post( [ 'post_type' => $type, 'post_status' => 'publish' ] );
+	$pages[ $type ] = $id;
+	$GLOBALS['wp_test_fill_pages'][ $id ] = [ $type, '2026-12-01 10:00:00' ];
+	$GLOBALS['wp_test_post_type_map'][ $id ] = $type;
+}
+$coverage = static function ( int $es, int $it, bool $running, string $step, int $total = 2 ) use ( $indexer ): void {
+	$fill = $indexer->status()['fill'] ?? null;
+	fc_check( [ 'pages' => $total, 'ready' => [ 'es' => $es, 'it' => $it ], 'running' => $running ] === $fill, $step . ': ' . wp_json_encode( $fill ) );
+};
+$coverage( 0, 0, true, 'published pages before discovery' );
+FillCursor::step( $queue, $indexer );
+fc_check( ! empty( fc_pass()['walked'] ), 'the walk has ended with reads outstanding' );
+$coverage( 0, 0, true, 'reads keep the pass running' );
+foreach ( $pages as $id ) {
+	fc_read( $queue, $id );
+}
+$coverage( 0, 0, true, 'untranslated pushes keep the pass running' );
+$finish = static function ( array $ids ) use ( $queue ): void {
+	$queue->claim_rows( $ids, IndexQueue::STAGE_PUSH );
+	foreach ( $ids as $id ) {
+		$queue->complete( $id );
+	}
+	$queue->mark_translated( $ids );
+};
+$pushes = $queue->list_rows();
+$last   = array_column( array_filter( $pushes, static fn ( $row ) => 'page' === $row['object_type'] && 'it' === $row['language'] ), 'id' );
+$finish( array_values( array_diff( array_column( $pushes, 'id' ), $last ) ) );
+$finish( [
+	$queue->enqueue_push( [ 'object_type' => 'not_found', 'object_id' => -1, 'language' => 'it', 'priority' => 100, 'payload' => '[]' ] ),
+	$queue->enqueue_push( [ 'object_type' => 'miss', 'object_id' => $pages['page'], 'language' => 'it', 'priority' => 100, 'payload' => '[]' ] ),
+] );
+$coverage( 2, 1, true, 'one result outstanding despite the 404 and a visitor translation' );
+$finish( $last );
+$coverage( 2, 2, false, 'finished pass keeps published counts' );
+fc_check( $indexer->status()['fill'] === fc_indexer( $queue )->status()['fill'], 'refresh preserves finished coverage' );
+
+$edit = [];
+foreach ( [ 'it', 'es' ] as $language ) {
+	$edit[] = $queue->enqueue_push( [ 'object_type' => 'page', 'object_id' => $pages['page'], 'language' => $language, 'priority' => 100, 'payload' => '[]' ] );
+}
+$coverage( 1, 1, false, 'editing a page is not another fill pass' );
+$finish( $edit );
+$coverage( 2, 2, false, 'edited page ready again' );
+
+$page    = $pages['page'];
+$indexed = $indexer->status()['languages'];
+$yoast   = '_yoast_wpseo_meta-robots-noindex';
+$robots  = 'rank_math_robots';
+wp_update_post( [ 'ID' => $page, 'post_password' => 'restricted' ] );
+$coverage( 1, 1, false, 'protected pages and their stale translations are omitted', 1 );
+Options::update( 'translations.settings', [ PageExclusion::PROTECTED_SETTING => true ] );
+$coverage( 1, 1, false, 'allowing protected translations does not add them to fill', 1 );
+update_post_meta( $page, PageExclusion::META_KEY, '1' );
+update_post_meta( $page, $yoast, '1' );
+update_post_meta( $page, $robots, [ 'nofollow', 'noindex' ] );
+$coverage( 1, 1, false, 'overlapping exclusions remove one page only', 1 );
+wp_update_post( [ 'ID' => $page, 'post_password' => '' ] );
+update_post_meta( $page, $yoast, '2' );
+update_post_meta( $page, $robots, [ 'index', 'nofollow' ] );
+$coverage( 1, 1, false, 'editor exclusion alone removes a translated page', 1 );
+update_post_meta( $page, PageExclusion::META_KEY, '0' );
+update_post_meta( $pages['post'], PageExclusion::META_KEY, '' );
+$coverage( 2, 2, false, 'cleared exclusions and index flags restore coverage' );
+update_post_meta( $page, $yoast, '1' );
+$coverage( 1, 1, false, 'Yoast noindex removes a translated page', 1 );
+update_post_meta( $pages['post'], $robots, [ 'nofollow', 'noindex' ] );
+$coverage( 0, 0, false, 'Rank Math noindex also removes the post', 0 );
+update_option( 'blog_public', '0' );
+FillCursor::observe( [ 'noindex' => [ 'perPost' => false, 'blogPublic' => false ] ] );
+$coverage( 2, 2, false, 'both noindex checks disabled' );
+update_post_meta( $page, PageExclusion::META_KEY, '1' );
+$coverage( 1, 1, false, 'editor exclusion still applies with noindex off', 1 );
+FillCursor::observe( [ 'noindex' => [ 'perPost' => false, 'blogPublic' => true ] ] );
+$coverage( 0, 0, false, 'site hidden from search with site-wide check enabled', 0 );
+update_option( 'blog_public', '1' );
+$coverage( 1, 1, false, 'visible site resumes per-page counting', 1 );
+FillCursor::observe( false );
+$status = $indexer->status();
+fc_check( null === $status['fill'] && $indexed === $status['languages'], 'without fill the original indexed counts remain unchanged' );
+delete_post_meta( $page, PageExclusion::META_KEY );
+delete_post_meta( $page, $yoast );
+delete_post_meta( $pages['post'], $robots );
+FillCursor::observe( FC_SETTINGS );
+
+$extra   = $queue->list_rows();
+$extra[] = [ 'translated' => true ] + $pushes[0];
+foreach ( [ [ 'page', $pages['post'] ], [ 'page', 99999 ] ] as [ $type, $id ] ) {
+	$extra[] = [ 'object_type' => $type, 'object_id' => $id, 'language' => 'es', 'translated' => true ];
+}
+$extra[] = [ 'object_type' => 'page', 'object_id' => $pages['page'], 'language' => 'fr', 'translated' => true ];
+fc_check( $indexer->status()['fill'] === FillCursor::coverage( $queue, $extra ), 'duplicates, visitor results, the 404, stale IDs, wrong types and inactive targets add nothing' );
+wp_update_post( [ 'ID' => $page, 'post_status' => 'draft', 'post_password' => 'restricted' ] );
+update_post_meta( $page, PageExclusion::META_KEY, '1' );
+$fill = $indexer->status()['fill'];
+fc_check( 1 === $fill['pages'] && [ 'es' => 1, 'it' => 1 ] === $fill['ready'], 'unpublishing removes the page from both counts' );
+Options::update( 'languages.list', Options::get( 'languages.list' ) + [ 'fr' => [ 'locale' => 'fr', 'active' => true ] ] );
+$fill = $indexer->status()['fill'];
+fc_check( $fill['running'] && [ 'es' => 1, 'fr' => 0, 'it' => 1 ] === $fill['ready'], 'new target starts at zero and needs a new pass' );
+FillCursor::observe( false );
+fc_check( null === $indexer->status()['fill'], 'disabled fill leaves indexed readiness alone' );
+fc_check( null === fc_indexer( fc_site( [], [] ) )->status()['fill'], 'no coverage without a target language' );
+
+$queue   = fc_site( [ 'it', 'es', 'fr', 'de' ], [] );
+$indexer = fc_indexer( $queue );
+Options::update( 'translations.settings', [ PageExclusion::PROTECTED_SETTING => true ] );
+$protected = wp_insert_post( [ 'post_type' => 'page', 'post_status' => 'publish', 'post_password' => 'restricted' ] );
+$GLOBALS['wp_test_fill_pages'][ $protected ] = [ 'page', '2026-12-01 10:00:00' ];
+wp_insert_post( [ 'post_type' => 'attachment', 'post_status' => 'publish', 'post_password' => 'restricted' ] );
+wp_insert_post( [ 'post_type' => 'page', 'post_status' => 'private', 'post_password' => 'restricted' ] );
+$empty = [ 'pages' => 0, 'ready' => [ 'de' => 0, 'es' => 0, 'fr' => 0, 'it' => 0 ], 'running' => true ];
+fc_check( $empty === $indexer->status()['fill'], 'only a protected page before discovery' );
+fc_check( 0 === FillCursor::step( $queue, $indexer ) && ! fc_fill_reads(), 'the protected page is never queued for fill' );
+$empty['running'] = false;
+fc_check( $empty === $indexer->status()['fill'], 'no missing translations after skipping the protected page' );
 
 if ( $failures > 0 ) {
 	fwrite( STDERR, "FillCursorTest failed with $failures assertion(s)\n" );

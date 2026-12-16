@@ -37,6 +37,16 @@ test('a few languages are all listed', async () => {
 	expect(container.textContent).not.toContain('View all');
 });
 
+test('published totals include targets without indexed rows and exclude inactive targets after completion', async () => {
+	mockFetchIndexStatus.mockResolvedValue({
+		languages: { de: language(34, 34), es: language(5, 6) },
+		fill: { running: false, pages: 33, ready: { de: 33, fr: 0 } },
+	});
+	await act(async () => { root.render(<IndexingSummary />); });
+
+	expect(shown()).toEqual(['Français0 of 33 pages', 'Deutsch33 of 33 pages']);
+});
+
 test('many languages show failures first, then most pages left, and count all of them', async () => {
 	await render({
 		de: language(14, 14), fr: language(12, 14), it: language(0, 14), es: language(5, 14, 3),

@@ -64,6 +64,23 @@ describe('resolveOverviewAction, one next action per state', () =>
         expect(resolveOverviewAction({ ...base, firstPassDone: true, languages: [inFlight] })).toEqual({ kind: 'translating', count: 7 });
     });
 
+    it('only announces background translation after setup and behind pauses, provider waits and repairs', () =>
+    {
+        const input = {
+            ...base,
+            fill: { running: true, rows: [{ ready: 4, total: 33 }] },
+            languages: [lang('de', { total: 10, readyTotal: 10, ready: 4 })],
+        };
+        expect(resolveOverviewAction(input).kind).toBe('fillingSite');
+        expect(resolveOverviewAction({ ...input, firstPassDone: false }).kind).toBe('readiness');
+        expect(resolveOverviewAction({ ...input, quotaPaused: true }).kind).toBe('quota');
+        expect(resolveOverviewAction({ ...input, hourlyPaused: true }).kind).toBe('hourlyPause');
+        expect(resolveOverviewAction({ ...input, languages: [lang('de', { heldReasons: ['byok_invalid_key'] })] }).kind).toBe('providerWait');
+        expect(resolveOverviewAction({ ...input, languages: [lang('de', { repairing: 2 })] }).kind).toBe('repairing');
+        expect(resolveOverviewAction({ ...input, languages: [lang('de', { retranslating: 1 })] }).kind).toBe('retranslating');
+        expect(resolveOverviewAction({ ...input, fill: { ...input.fill, running: false }, languages: [complete('de')] }).kind).toBe('preview');
+    });
+
     it('names a repair while cold pages are pushed again', () =>
     {
         const action = resolveOverviewAction({ ...base, languages: [lang('de', { total: 10, readyTotal: 10, ready: 8, repairing: 2 })] });
