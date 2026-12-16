@@ -15,7 +15,7 @@ Translate WordPress with AI, guide its wording with your Lexicon, and add a lang
 
 **TranslateWP** helps you make your WordPress site available in more languages. Connect your site, choose your translation languages and add a language switcher. AI translates your page content using your site's context and writing preferences.
 
-Prepare translations ahead of visits or translate content when it is requested. Finished translations are reused, and changes to your source content are picked up for translation again. Your original pages stay in place: no duplicate pages, no translation tables.
+Prepare translations ahead of visits or translate content when it is requested. Finished translations are reused, and changes to your source content are picked up for translation again. You keep editing your original posts and pages. TranslateWP does not create a separate copy for each language.
 
 **Need to edit translations or use your own AI provider?** Orbital (Pro) adds the translation editor, advanced SEO tools, the Side tab switcher and your own AI providers through the separate TranslateWP Pro addon.
 
@@ -127,7 +127,7 @@ Your cache must keep different language addresses separate. If your site still u
 
 = Are translations stored as duplicate WordPress pages? =
 
-No. TranslateWP adds no translation tables and no duplicate pages. Your original posts and pages remain the content you edit.
+No. Your original posts and pages remain the content you edit.
 
 = Can I use my own AI provider? =
 
@@ -207,14 +207,14 @@ AI translation, Lexicon, language switchers and role controls for WordPress. Bac
 
 == Changelog ==
 
-= 1.2.0 (2026-12-12) =
+= 1.2.0 (2026-12-16) =
 
 * New: pages are translated in the background, in the order visitors and search engines ask for them, without an admin screen open.
 * New: after setup, the front page and main pages are translated first.
 * New: the first translation at setup does not count toward your plan's allowance.
 * New: a Lexicon change no longer retranslates anything on save. The Lexicon page shows how many texts on how many pages and languages it affects, and one button refreshes exactly those. Texts you corrected by hand are kept.
 * New: changes to tone, style, site context or date and number formats work the same way.
-* New: translated page addresses (for example /de/uber-uns/), off until you turn them on.
+* New: support for translated page addresses such as /de/uber-uns/. Pro users can enable and manage them through WP-CLI or the REST API.
 * New: an Elementor widget to place the language switcher.
 * New: the language switcher can show language codes only (for example EN, DE).
 * New: background fill translates the pages nobody has opened yet, so every page can reach search engines.
@@ -233,6 +233,7 @@ AI translation, Lexicon, language switchers and role controls for WordPress. Bac
 * Improved: pages that failed under an earlier version get one fresh try after the update.
 * Improved: "Retry failed" finishes without the Dashboard open.
 * Improved: the export of your site's TranslateWP data names the AI provider and model behind each translation.
+* Fixed: on account, cart, checkout and order pages, and for signed-in visitors, the plugin only shows translations the site already has and sends no page text for translation.
 * Fixed: translations keep the spaces before and after the original text.
 * Fixed: the classic language switcher widget shows in Elementor, and switchers keep the width of their content.
 * Compatibility: tested with WordPress 7.2.
