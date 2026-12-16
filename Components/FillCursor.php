@@ -119,7 +119,37 @@ class FillCursor {
 		return self::live_reads( $queue ) > 0;
 	}
 
-	/** @return array{pages: int, ready: array<string, int>, running: bool}|null */
+	private static function coverage_exclusions( array $types, array $settings ): array {
+		$query    = [
+			'post_type'      => $types,
+			'post_status'    => 'publish',
+			'posts_per_page' => -1,
+			'fields'         => 'ids',
+			'orderby'        => 'none',
+		];
+		$excluded = array_fill_keys( get_posts( $query + [ 'has_password' => true ] ), true );
+		$flags    = [
+			[ 'key' => PageExclusion::META_KEY, 'compare' => 'NOT IN', 'value' => [ '', '0' ] ],
+		];
+		if ( $settings['noindex_per_post'] ) {
+			$flags[] = [ 'key' => '_yoast_wpseo_meta-robots-noindex', 'value' => '1' ];
+			$flags[] = [ 'key' => 'rank_math_robots', 'compare' => 'LIKE', 'value' => serialize( 'noindex' ) ];
+		}
+		foreach ( $flags as $flag ) {
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- IDs matching one exclusion flag.
+			foreach ( get_posts( $query + [ 'meta_query' => [ $flag ] ] ) as $id ) {
+				$excluded[ $id ] = true;
+			}
+		}
+
+		return $excluded;
+	}
+
+	/**
+	 * Published page coverage by target language.
+	 *
+	 * @return array{pages: int, ready: array<string, int>, running: bool}|null
+	 */
 	public static function coverage( IndexQueue $queue, array $rows ): ?array {
 		if ( ! self::on() ) {
 			return null;
@@ -133,10 +163,18 @@ class FillCursor {
 		$running = empty( $pass['walked'] ) || $pass['languages'] !== $languages
 			|| $queue->live_push_rows( Indexer::FILL_PURPOSE ) > 0 || self::live_reads( $queue ) > 0;
 
-		$ready      = array_fill_keys( $languages, 0 );
-		$translated = array_fill_keys( Indexer::indexable_post_types(), [] );
+		$ready    = array_fill_keys( $languages, 0 );
+		$types    = Indexer::indexable_post_types();
+		$settings = self::settings();
+		if ( ! $types || ( $settings['noindex_blog_public'] && '0' === (string) get_option( 'blog_public', '1' ) ) ) {
+			return [ 'pages' => 0, 'ready' => $ready, 'running' => false ];
+		}
+
+		$excluded   = self::coverage_exclusions( $types, $settings );
+		$translated = array_fill_keys( $types, [] );
 		foreach ( $rows as $row ) {
-			if ( $row['translated'] && isset( $translated[ $row['object_type'] ], $ready[ $row['language'] ] ) && $row['object_id'] > 0 ) {
+			if ( $row['translated'] && $row['object_id'] > 0 && ! isset( $excluded[ $row['object_id'] ] )
+				&& isset( $translated[ $row['object_type'] ], $ready[ $row['language'] ] ) ) {
 				$translated[ $row['object_type'] ][ $row['object_id'] ][ $row['language'] ] = true;
 			}
 		}
@@ -162,7 +200,7 @@ class FillCursor {
 		}
 
 		return [
-			'pages'   => Serveability::published_pages(),
+			'pages'   => Serveability::published_pages() - count( $excluded ),
 			'ready'   => $ready,
 			'running' => $running,
 		];
